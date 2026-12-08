@@ -36,12 +36,14 @@ jobs:
             composeApp/google-services.json.example > composeApp/google-services.json
 
       - name: Run unit tests
-        run: ./gradlew :composeApp:testDebugUnitTest
+        run: ./gradlew :shared:testDebugUnitTest :composeApp:testDebugUnitTest
 
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: test-reports
-          path: composeApp/build/reports/tests/testDebugUnitTest
+          path: |
+            shared/build/reports/tests/testDebugUnitTest
+            composeApp/build/reports/tests/testDebugUnitTest
           retention-days: 7

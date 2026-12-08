@@ -1,12 +1,10 @@
 package org.gmautostop.hitchlogmp
 
 import androidx.compose.runtime.Composable
-import cocoapods.FirebaseFirestore.FIRFirestore
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.datetime.LocalDate
 import platform.Foundation.NSCalendar
 import platform.Foundation.NSData
@@ -19,8 +17,6 @@ import platform.Foundation.writeToFile
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIDevice
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 class IOSPlatform: Platform {
     override val name: String = UIDevice.currentDevice.systemName() + " " + UIDevice.currentDevice.systemVersion
@@ -75,13 +71,6 @@ actual fun shareFileBytes(content: ByteArray, mimeType: String, fileName: String
 private fun ByteArray.toNSData(): NSData {
     return this.usePinned { pinned ->
         NSData.create(bytes = pinned.addressOf(0), length = this.size.toULong())
-    }
-}
-
-actual suspend fun awaitFirestorePendingWrites() = suspendCancellableCoroutine { cont ->
-    FIRFirestore.firestore().waitForPendingWritesWithCompletion { error ->
-        if (error != null) cont.resumeWithException(Exception(error.localizedDescription))
-        else cont.resume(Unit)
     }
 }
 

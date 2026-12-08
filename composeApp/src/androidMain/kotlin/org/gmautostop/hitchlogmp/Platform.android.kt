@@ -7,9 +7,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.core.content.FileProvider
-import com.google.firebase.Firebase
-import com.google.firebase.firestore.firestore
-import kotlinx.coroutines.tasks.await
 import kotlinx.datetime.LocalDate
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -137,10 +134,6 @@ private object AndroidShareHelper : KoinComponent {
         val context: Context by inject()
         return context
     }
-}
-
-actual suspend fun awaitFirestorePendingWrites() {
-    Firebase.firestore.waitForPendingWrites().await()
 }
 
 actual fun isGoogleAuthUiSupported(): Boolean = true

@@ -1,0 +1,23 @@
+package org.gmautostop.hitchlogmp.di
+
+import dev.gitlive.firebase.Firebase
+import dev.gitlive.firebase.auth.auth
+import org.gmautostop.hitchlogmp.data.AuthService
+import org.gmautostop.hitchlogmp.data.FirestoreRepository
+import org.gmautostop.hitchlogmp.data.FirestoreSyncTracker
+import org.gmautostop.hitchlogmp.data.LastOpenedLogPreferences
+import org.gmautostop.hitchlogmp.domain.repository.Repository
+import org.koin.core.module.dsl.singleOf
+import org.koin.dsl.bind
+import org.koin.dsl.module
+
+/** Data-layer bindings shared by every client of :shared (mobile app, future web console). */
+val dataModule = module {
+    single {
+        AuthService(Firebase.auth)
+    }
+
+    singleOf(::FirestoreSyncTracker)
+    singleOf(::FirestoreRepository).bind<Repository>()
+    single { LastOpenedLogPreferences() }
+}

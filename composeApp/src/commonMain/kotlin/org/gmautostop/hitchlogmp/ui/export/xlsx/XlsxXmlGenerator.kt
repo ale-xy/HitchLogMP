@@ -1,6 +1,6 @@
 package org.gmautostop.hitchlogmp.ui.export.xlsx
 
-import org.gmautostop.hitchlogmp.domain.getExcelColumnName
+import org.gmautostop.hitchlogmp.export.getExcelColumnName
 
 object XlsxXmlGenerator {
     

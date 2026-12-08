@@ -1,4 +1,4 @@
-package org.gmautostop.hitchlogmp.domain
+package org.gmautostop.hitchlogmp.export
 
 import kotlin.js.Promise
 

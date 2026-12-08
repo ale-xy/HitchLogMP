@@ -9,7 +9,7 @@ import org.gmautostop.hitchlogmp.toLocalDateTime
 import org.gmautostop.hitchlogmp.toTimestamp
 
 @Serializable
-data class FirestoreHitchLogRecord(
+internal data class FirestoreHitchLogRecord(
     val id: String = "",
     val timestamp: Timestamp = Timestamp.now(),
     val type: HitchLogRecordType = HitchLogRecordType.FREE_TEXT,

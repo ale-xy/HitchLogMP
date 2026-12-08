@@ -1,4 +1,4 @@
-package org.gmautostop.hitchlogmp.domain
+package org.gmautostop.hitchlogmp.export
 
 import kotlinx.coroutines.await
 import org.khronos.webgl.Uint8Array

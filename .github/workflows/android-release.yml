@@ -29,7 +29,7 @@ jobs:
           echo '${{ secrets.GOOGLE_SERVICES_JSON }}' > composeApp/google-services.json
       
       - name: Run unit tests
-        run: ./gradlew :composeApp:testDebugUnitTest
+        run: ./gradlew :shared:testDebugUnitTest :composeApp:testDebugUnitTest
 
       - name: Extract version from tag
         id: version

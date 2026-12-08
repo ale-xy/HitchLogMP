@@ -1,6 +1,6 @@
 package org.gmautostop.hitchlogmp.ui.export.xlsx
 
-import org.gmautostop.hitchlogmp.domain.createZipArchive
+import org.gmautostop.hitchlogmp.export.createZipArchive
 
 object XlsxArchiver {
     suspend fun createXlsxBytes(workbook: XlsxWorkbook): ByteArray {

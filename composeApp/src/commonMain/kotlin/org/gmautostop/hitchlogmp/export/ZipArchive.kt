@@ -1,4 +1,4 @@
-package org.gmautostop.hitchlogmp.domain
+package org.gmautostop.hitchlogmp.export
 
 /**
  * Converts a zero-based column index to Excel column name (A, B, ..., Z, AA, AB, ...).

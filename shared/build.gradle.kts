@@ -1,0 +1,73 @@
+import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.kotlinMultiplatform)
+    alias(libs.plugins.androidLibrary)
+    alias(libs.plugins.kotlinSerialization)
+}
+
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.add("-Xexplicit-backing-fields")
+    }
+
+    js(IR) {
+        browser()
+        compilations.all {
+            compileTaskProvider.configure {
+                compilerOptions.freeCompilerArgs.add("-Xir-property-lazy-initialization")
+            }
+        }
+    }
+
+    androidTarget {
+        @OptIn(ExperimentalKotlinGradlePluginApi::class)
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+
+    iosArm64()
+    iosSimulatorArm64()
+
+    sourceSets {
+        androidMain.dependencies {
+            implementation(project.dependencies.platform(libs.firebase.bom))
+        }
+
+        commonMain.dependencies {
+            // Exposed in the public API (Timestamp in domain models, Flow, LocalDateTime, Koin Module)
+            api(libs.gitlive.firebase.firestore)
+            api(libs.kotlinx.coroutines.core)
+            api(libs.kotlinx.datetime)
+            api(project.dependencies.platform(libs.koin.bom))
+            api(libs.koin.core)
+
+            implementation(libs.gitlive.firebase.auth)
+            implementation(libs.logging)
+            implementation(libs.kotlinx.serialization.json)
+            implementation(libs.multiplatform.settings.no.arg)
+        }
+
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+    }
+}
+
+// macOS Finder drops .DS_Store into the klib cache at any time, corrupting IC.
+fileTree(layout.buildDirectory).matching { include("**/.DS_Store") }.forEach { it.delete() }
+
+android {
+    namespace = "org.gmautostop.hitchlogmp.shared"
+    compileSdk = libs.versions.android.compileSdk.get().toInt()
+
+    defaultConfig {
+        minSdk = libs.versions.android.minSdk.get().toInt()
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}

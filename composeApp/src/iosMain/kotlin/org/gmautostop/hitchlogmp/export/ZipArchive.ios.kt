@@ -1,4 +1,4 @@
-package org.gmautostop.hitchlogmp.domain
+package org.gmautostop.hitchlogmp.export
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -7,7 +7,7 @@ import no.synth.kmpzip.zip.ZipEntry
 import no.synth.kmpzip.zip.ZipOutputStream
 
 actual suspend fun createZipArchive(files: Map<String, ByteArray>): ByteArray {
-    return withContext(Dispatchers.IO) {
+    return withContext(Dispatchers.Default) {
         val outputStream = ByteArrayOutputStream()
         ZipOutputStream(outputStream).use { zip ->
             files.forEach { (path, bytes) ->

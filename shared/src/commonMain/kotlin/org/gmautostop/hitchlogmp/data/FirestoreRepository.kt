@@ -35,7 +35,7 @@ private class NotAuthenticatedException : Exception("Not authenticated")
 private class NotFoundException(id: String) : Exception("Document $id doesn't exist")
 
 @OptIn(ExperimentalUuidApi::class, ExperimentalCoroutinesApi::class)
-class FirestoreRepository(
+internal class FirestoreRepository(
     private val authService: AuthService,
     private val syncTracker: FirestoreSyncTracker
 ) : Repository {

@@ -70,12 +70,6 @@ private fun downloadBlob(blob: Blob, fileName: String) {
     URL.revokeObjectURL(url)
 }
 
-actual suspend fun awaitFirestorePendingWrites() {
-    // GitLive Firebase SDK handles this automatically on JS
-    // Note: waitForPendingWrites() is not available in GitLive SDK
-    // The JS SDK automatically handles pending writes
-}
-
 actual fun isGoogleAuthUiSupported(): Boolean = false
 
 actual fun getAppVersion(): String? = null

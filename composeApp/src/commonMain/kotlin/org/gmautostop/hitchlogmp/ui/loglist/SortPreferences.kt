@@ -1,9 +1,6 @@
-package org.gmautostop.hitchlogmp.data
+package org.gmautostop.hitchlogmp.ui.loglist
 
 import com.russhwolf.settings.Settings
-import org.gmautostop.hitchlogmp.ui.loglist.SortConfig
-import org.gmautostop.hitchlogmp.ui.loglist.SortDirection
-import org.gmautostop.hitchlogmp.ui.loglist.SortField
 
 class SortPreferences(private val settings: Settings = Settings()) {
 

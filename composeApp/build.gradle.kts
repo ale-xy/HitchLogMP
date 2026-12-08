@@ -97,6 +97,8 @@ kotlin {
         }
         
         commonMain.dependencies {
+            implementation(projects.shared)
+
             implementation(libs.runtime)
             implementation(libs.foundation)
             implementation(libs.material)

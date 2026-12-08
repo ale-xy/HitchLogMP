@@ -10,20 +10,49 @@
 
 ---
 
+## Race service — progress tracking
+
+Work on the race service (web console, races, legends, judging) follows `docs/RACE_SERVICE_ARCHITECTURE.md`.
+Progress is tracked in `docs/ROADMAP.md`:
+- Before starting a task, read `docs/ROADMAP.md`, find the task, set it to 🔄 with the branch name.
+- When done, set ✅ with the date and a one-line summary (what was done, what is left), and add a line to the log at the bottom.
+- If the task changes scope or decisions, update `docs/RACE_SERVICE_ARCHITECTURE.md` too.
+
+---
+
 ## Architecture
 
-### Repository Structure
+### Module Structure
 ```
+:shared        KMP library (Android, iOS, JS) — domain + data, no UI
+:composeApp    Compose Multiplatform app — UI, ViewModels, navigation, export, platform entry points
+```
+Dependency direction: `:composeApp → :shared`. `:shared` must never depend on `:composeApp`,
+Compose or resources — it is also the base for the future web console (see `docs/RACE_SERVICE_ARCHITECTURE.md`).
+
+```
+shared/src/
+  commonMain/kotlin/org/gmautostop/hitchlogmp/
+    domain/     # Models, Repository, Response, AppError, User, RaceLogic, RecordTime, HistoryDataBuilder
+    data/       # AuthService, FirestoreRepository (internal), DTOs (internal), FirestoreSyncTracker, LastOpenedLogPreferences
+    di/         # dataModule — Koin bindings for the data layer
+    Utils.kt    # Timestamp/LocalDateTime conversions, date/time formats
+    FirestorePendingWrites.kt  # expect awaitFirestorePendingWrites()
+  commonTest/   # Domain unit tests (RaceLogic, RecordTime)
+  androidMain/ iosMain/ jsMain/  # actuals for awaitFirestorePendingWrites
 composeApp/src/
   commonMain/kotlin/org/gmautostop/hitchlogmp/
-    domain/     # Models, Repository, Response, User
-    data/       # FirestoreRepository, AuthService, DTOs
-    di/         # Koin modules
+    di/         # appModule (ViewModels, formatters, SortPreferences), initKoin = dataModule + appModule + platformModule
+    export/     # ChronicleFormatter, FileSaver, createZipArchive (expect)
     ui/         # Screens, ViewModels, Navigation
   androidMain/  # Android entry point
   iosMain/      # iOS entry point
   jsMain/       # Web entry point
 ```
+- Package names are unchanged by the split (`org.gmautostop.hitchlogmp.domain/data` live in `:shared`).
+- Data-source internals (`FirestoreRepository`, Firestore DTOs) are `internal`; consumers use `Repository` via Koin.
+- New domain/data code goes to `:shared`; UI-only types (e.g. `SortConfig`/`SortPreferences`) stay in `:composeApp`.
+- Tests: `./gradlew :shared:testDebugUnitTest :composeApp:testDebugUnitTest`
 
 ### Domain Model
 - **HitchLog:** id, userId, raceId, teamId, name, creationTime
@@ -105,7 +134,7 @@ val events: Flow<T> = _events.receiveAsFlow()
 - ❌ Computed properties
 - ❌ Delegated properties
 
-**Git:** After completing implementation, immediately run `git add composeApp/src/` and show `git status --short`. Never commit unless requested.
+**Git:** After completing implementation, immediately run `git add composeApp/src/ shared/` (plus any changed build files: `settings.gradle.kts`, `gradle/libs.versions.toml`, `*/build.gradle.kts`) and show `git status --short`. Never commit unless requested.
 
 ---
 
