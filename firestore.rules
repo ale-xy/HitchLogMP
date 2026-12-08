@@ -1,9 +1,60 @@
 rules_version = '2';
 
+// Firestore security rules for HitchlogMP (project hitchlogmp, shared by dev and prod apps).
+// Tests: firestore-tests/ (cd firestore-tests && npm test). Deploy is manual:
+//   firebase deploy --only firestore:rules --project hitchlogmp
+// Rollback to the previous rules: see firestore.previous.rules.
+//
+// Data model (written by shared/.../data/FirestoreRepository.kt):
+//   logs/{logId}                                 userId (owner uid), name, creationTime, ...
+//   logs/{logId}/records/{recordId}              timestamp, type, text, deleted, edited
+//   logs/{logId}/records/{recordId}/history/{h}  append-only edit history
+//   roles/{uid}                                  organizer: bool — written only from the
+//                                                Firebase Console / Admin SDK (bypass rules)
+// Field schemas are not validated yet.
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if request.auth != null;
+
+    function signedIn() {
+      return request.auth != null;
     }
+
+    function ownsLog(logId) {
+      return signedIn()
+        && get(/databases/$(database)/documents/logs/$(logId)).data.userId == request.auth.uid;
+    }
+
+    match /logs/{logId} {
+      // resource == null: reading a missing (e.g. deleted) log returns "not found",
+      // not "permission denied".
+      allow read: if signedIn()
+        && (resource == null || resource.data.userId == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      // The owner cannot hand the log over to someone else.
+      allow update: if signedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
+
+      match /records/{recordId} {
+        allow read, create, update: if ownsLog(logId);
+        // Records are soft-deleted (deleted = true).
+        allow delete: if false;
+
+        match /history/{historyId} {
+          // Append-only: each history entry is a new document.
+          allow read, create: if ownsLog(logId);
+          allow update, delete: if false;
+        }
+      }
+    }
+
+    match /roles/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    // Everything else is closed by default.
   }
 }

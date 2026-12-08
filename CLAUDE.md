@@ -53,6 +53,7 @@ composeApp/src/
 - Data-source internals (`FirestoreRepository`, Firestore DTOs) are `internal`; consumers use `Repository` via Koin.
 - New domain/data code goes to `:shared`; UI-only types (e.g. `SortConfig`/`SortPreferences`) stay in `:composeApp`.
 - Tests: `./gradlew :shared:testDebugUnitTest :composeApp:testDebugUnitTest`
+- Firestore rules tests: `cd firestore-tests && npm install && npm test` (needs Java 21+, starts the Firestore emulator)
 
 ### Domain Model
 - **HitchLog:** id, userId, raceId, teamId, name, creationTime
@@ -86,6 +87,8 @@ All use `ViewState<T>`: Loading, Show(value), Error(error)
 **Strings:** Use `stringResource(Res.string.*)` — never hardcode. Include `contentDescription` for all icons/images.
 
 **Firebase:** All queries must filter by `userId`
+
+**Firestore rules:** `firestore.rules` (tests in `firestore-tests/`). Logs, records and history are owner-only; records are soft-deleted, history is append-only. `roles/{uid}` is readable only by its owner and is never written by clients — roles are set in the Firebase Console or via Admin SDK. Any new collection is closed until rules and tests are added. Rules are deployed manually: `firebase deploy --only firestore:rules --project hitchlogmp`
 
 **Explicit Backing Fields (Kotlin 2.3+):**
 
