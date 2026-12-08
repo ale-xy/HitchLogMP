@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HitchLogMP — UI Mockups</title>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --primary: #1A3A8F;
+    --primary-dark: #5B7FD4;
+    --secondary: #FFCC00;
+    --surface: #ffffff;
+    --bg: #f0f2f8;
+    --text: #111111;
+    --text2: #666666;
+    --text3: #999999;
+    --div: #e0e0e0;
+    --error: #c0392b;
+    --font: 'Roboto', sans-serif;
+  }
+  body { font-family: var(--font); background: #e2e4ec; padding: 40px 16px; color: var(--text); }
+  h2.section { font-size: 11px; font-weight: 500; color: #888; letter-spacing: 0.08em; text-transform: uppercase; margin: 40px 0 20px; text-align: center; }
+  h2.section:first-child { margin-top: 0; }
+  .row { display: flex; gap: 24px; justify-content: center; align-items: flex-start; flex-wrap: wrap; margin-bottom: 8px; }
+  .col { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .col-lbl { font-size: 11px; font-weight: 500; color: #888; letter-spacing: 0.06em; text-transform: uppercase; }
+
+  /* Phone */
+  .phone { border-radius: 40px; padding: 18px 0 22px; width: 300px; border: 1.5px solid; overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,0.13); }
+  .phone.light { background: var(--bg); border-color: #c8cad4; }
+  .phone.dark  { background: #1a1c22; border-color: #3a3c44; }
+  .notch { display: flex; justify-content: space-between; align-items: center; padding: 2px 18px 10px; font-size: 13px; font-weight: 500; }
+  .phone.light .notch { color: #111; }
+  .phone.dark  .notch { color: #eee; }
+  .toolbar { display: flex; align-items: center; padding: 0 6px 10px; gap: 2px; }
+  .tb-title { font-size: 19px; font-weight: 500; flex: 1; padding-left: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .phone.light .tb-title { color: #111; }
+  .phone.dark  .tb-title { color: #eee; }
+  .tb-icon { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; }
+  .phone.light .tb-icon { color: #666; }
+  .phone.dark  .tb-icon { color: #aaa; }
+  .tb-icon svg { width: 22px; height: 22px; fill: currentColor; }
+  .tb-icon.active { border-radius: 8px; }
+  .phone.light .tb-icon.active { background: #e8edf7; color: var(--primary); }
+  .phone.dark  .tb-icon.active { background: #1e2540; color: var(--primary-dark); }
+
+  /* List cards */
+  .list-card { border-radius: 12px; margin: 0 10px 7px; overflow: hidden; display: flex; align-items: stretch; }
+  .phone.light .list-card { background: #fff; border: 0.5px solid #ddd; }
+  .phone.dark  .list-card { background: #26282f; border: 0.5px solid #3a3c44; }
+  .stripe { width: 6px; flex-shrink: 0; }
+  .list-inner { display: flex; align-items: flex-start; padding: 12px 12px; flex: 1; gap: 0; }
+  .list-content { flex: 1; min-width: 0; }
+  .list-name { font-size: 14px; font-weight: 500; line-height: 1.3; }
+  .phone.light .list-name { color: #111; }
+  .phone.dark  .list-name { color: #eee; }
+  .list-date { font-size: 12px; margin-top: 2px; }
+  .phone.light .list-date { color: #777; }
+  .phone.dark  .list-date { color: #999; }
+  .list-edit { font-size: 17px; flex-shrink: 0; margin-top: 2px; }
+  .phone.light .list-edit { color: #bbb; }
+  .phone.dark  .list-edit { color: #555; }
+
+  /* FAB */
+  .fab { width: 48px; height: 48px; border-radius: 14px; background: var(--primary); display: flex; align-items: center; justify-content: center; margin: 8px 10px 0 auto; }
+  .fab svg { width: 26px; height: 26px; fill: white; }
+
+  /* Sort dropdown */
+  .dropdown-wrap { position: relative; }
+  .dropdown { background: #fff; border-radius: 12px; border: 0.5px solid #ccc; position: absolute; top: 0; right: 10px; width: 210px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.10); z-index: 10; }
+  .drop-lbl { font-size: 11px; color: #999; padding: 8px 14px 4px; }
+  .drop-row { display: flex; align-items: center; padding: 10px 10px 10px 14px; border-bottom: 0.5px solid #eee; gap: 8px; }
+  .drop-row:last-child { border-bottom: none; }
+  .drop-row svg { width: 16px; height: 16px; fill: #aaa; flex-shrink: 0; }
+  .drop-text { font-size: 14px; color: #111; flex: 1; }
+  .arr-btns { display: flex; gap: 4px; }
+  .arr-btn { width: 28px; height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center; border: 0.5px solid #ddd; }
+  .arr-btn svg { width: 15px; height: 15px; fill: #888; }
+  .arr-btn.active { background: var(--primary); border-color: var(--primary); }
+  .arr-btn.active svg { fill: white; }
+
+  /* Status card */
+  .status-card { margin: 0 10px 4px; border-radius: 12px; padding: 10px 12px; }
+  .phone.light .status-card { background: #e8edf7; }
+  .phone.dark  .status-card { background: #1e2540; }
+  .status-row { display: flex; align-items: center; gap: 14px; margin-bottom: 7px; }
+  .stat { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; }
+  .phone.light .stat { color: var(--primary); }
+  .phone.dark  .stat { color: #7B9FE8; }
+  .stat svg { width: 15px; height: 15px; fill: currentColor; }
+  .stat-rest { margin-left: auto; font-size: 12px; }
+  .badge { display: inline-flex; align-items: center; gap: 5px; border-radius: 20px; padding: 4px 10px 4px 7px; font-size: 12px; font-weight: 500; }
+  .phone.light .badge { background: var(--secondary); color: #333; }
+  .phone.dark  .badge { background: #B8960A; color: #fff; }
+  .badge svg { width: 13px; height: 13px; fill: currentColor; }
+
+  /* Props card — Вариант В: полоска слева */
+  .props-wrap { margin: 4px 10px 0; display: flex; overflow: hidden; border-radius: 0 10px 10px 0; }
+  .props-stripe { width: 6px; flex-shrink: 0; }
+  .props-inner { flex: 1; padding: 10px 12px; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; border-radius: 0 10px 10px 0; }
+  .phone.light .props-inner { background: #fff; border: 0.5px solid #ddd; border-left: none; }
+  .phone.dark  .props-inner { background: #26282f; border: 0.5px solid #3a3c44; border-left: none; }
+  .props-content { flex: 1; min-width: 0; }
+  .props-name { font-size: 14px; font-weight: 500; margin-bottom: 3px; }
+  .phone.light .props-name { color: #111; }
+  .phone.dark  .props-name { color: #eee; }
+  .props-row { display: flex; align-items: flex-start; gap: 5px; margin-top: 3px; }
+  .props-row svg { width: 13px; height: 13px; flex-shrink: 0; margin-top: 2px; }
+  .phone.light .props-row svg { fill: #aaa; }
+  .phone.dark  .props-row svg { fill: #555; }
+  .props-text { font-size: 12px; line-height: 1.4; }
+  .phone.light .props-text { color: #666; }
+  .phone.dark  .props-text { color: #888; }
+  .props-edit { flex-shrink: 0; }
+  .props-edit svg { width: 17px; height: 17px; }
+  .phone.light .props-edit svg { fill: var(--primary); }
+  .phone.dark  .props-edit svg { fill: var(--primary-dark); }
+
+  /* Date header */
+  .date-hdr { font-size: 11px; font-weight: 500; letter-spacing: 0.04em; padding: 6px 14px; margin-top: 4px; }
+  .phone.light .date-hdr { color: #888; background: var(--bg); }
+  .phone.dark  .date-hdr { color: #555; background: #1a1c22; }
+
+  /* Records */
+  .records { border-radius: 12px; margin: 0 10px; overflow: hidden; }
+  .phone.light .records { background: #fff; border: 0.5px solid #ddd; }
+  .phone.dark  .records { background: #26282f; border: 0.5px solid #3a3c44; }
+  .record { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+  .phone.light .record { border-bottom: 0.5px solid #eee; }
+  .phone.dark  .record { border-bottom: 0.5px solid #333; }
+  .record:last-child { border-bottom: none; }
+  .rec-icon { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .rec-icon svg { width: 16px; height: 16px; }
+  .rec-icon.blue { background: var(--primary); }
+  .rec-icon.blue svg { fill: white; }
+  .rec-icon.yellow { background: var(--secondary); }
+  .rec-icon.yellow svg { fill: #333; }
+  .rec-content { flex: 1; }
+  .rec-name { font-size: 13px; font-weight: 500; }
+  .phone.light .rec-name { color: #111; }
+  .phone.dark  .rec-name { color: #eee; }
+  .rec-sub { font-size: 11px; margin-top: 1px; }
+  .phone.light .rec-sub { color: #888; }
+  .phone.dark  .rec-sub { color: #666; }
+  .rec-time { font-size: 12px; flex-shrink: 0; }
+  .phone.light .rec-time { color: #888; }
+  .phone.dark  .rec-time { color: #666; }
+
+  /* Edit log screen */
+  .edit-screen { display: flex; flex-direction: column; min-height: 500px; }
+  .phone.light .edit-screen { background: #fff; }
+  .phone.dark  .edit-screen { background: #26282f; }
+  .edit-row { display: flex; align-items: flex-start; padding: 13px 14px; gap: 11px; }
+  .phone.light .edit-row { border-bottom: 0.5px solid #eee; }
+  .phone.dark  .edit-row { border-bottom: 0.5px solid #333; }
+  .edit-icon svg { width: 19px; height: 19px; margin-top: 2px; }
+  .phone.light .edit-icon svg { fill: #aaa; }
+  .phone.dark  .edit-icon svg { fill: #555; }
+  .edit-icon.focused svg { fill: var(--primary) !important; }
+  .phone.dark .edit-icon.focused svg { fill: var(--primary-dark) !important; }
+  .edit-field { flex: 1; }
+  .edit-lbl { font-size: 11px; margin-bottom: 2px; }
+  .phone.light .edit-lbl { color: #aaa; }
+  .phone.dark  .edit-lbl { color: #555; }
+  .edit-lbl.focused { color: var(--primary) !important; }
+  .phone.dark .edit-lbl.focused { color: var(--primary-dark) !important; }
+  .edit-val { font-size: 14px; }
+  .phone.light .edit-val { color: #111; }
+  .phone.dark  .edit-val { color: #eee; }
+  .edit-placeholder { font-size: 14px; }
+  .phone.light .edit-placeholder { color: #ccc; }
+  .phone.dark  .edit-placeholder { color: #444; }
+  .edit-comment { flex: 1; padding: 13px 14px; gap: 11px; display: flex; align-items: flex-start; }
+  .comment-text { font-size: 14px; line-height: 1.5; flex: 1; }
+  .phone.light .comment-text { color: #ccc; }
+  .phone.dark  .comment-text { color: #444; }
+  .save-wrap { padding: 13px 12px; }
+  .save-btn { width: 100%; background: var(--primary); color: #fff; border: none; border-radius: 26px; padding: 14px; font-size: 15px; font-weight: 500; font-family: var(--font); text-align: center; }
+
+  /* Color swatches */
+  .swatches-row { display: flex; align-items: center; padding: 13px 14px; gap: 11px; }
+  .phone.light .swatches-row { border-bottom: 0.5px solid #eee; }
+  .phone.dark  .swatches-row { border-bottom: 0.5px solid #333; }
+  .swatches-lbl { font-size: 11px; }
+  .phone.light .swatches-lbl { color: #aaa; }
+  .phone.dark  .swatches-lbl { color: #555; }
+  .swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+  .swatch { width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+  .swatch svg { width: 13px; height: 13px; fill: white; }
+  .swatch.light-check svg { fill: #333; }
+  .swatch.selected-light { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #666; }
+  .swatch.selected-dark  { box-shadow: 0 0 0 2px #26282f, 0 0 0 3.5px #aaa; }
+</style>
+
+<!-- SVG icon helpers -->
+<svg style="display:none">
+  <symbol id="ic-notebook" viewBox="0 0 24 24"><path d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 14H8v-2h8v2zm0-4H8v-2h8v2zm-3-4H8V6h5v2z"/></symbol>
+  <symbol id="ic-sort"     viewBox="0 0 24 24"><path d="M3 18h6v-2H3v2zm0-5h8v-2H3v2zm0-7v2h13V6H3zm16 9.59L15.42 12 19 8.41 17.59 7l-5 5 5 5L19 15.59z"/></symbol>
+  <symbol id="ic-logout"  viewBox="0 0 24 24"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></symbol>
+  <symbol id="ic-pencil"  viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol>
+  <symbol id="ic-plus"    viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
+  <symbol id="ic-back"    viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></symbol>
+  <symbol id="ic-history" viewBox="0 0 24 24"><path d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></symbol>
+  <symbol id="ic-share"   viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92 1.61 0 2.92-1.31 2.92-2.92s-1.31-2.92-2.92-2.92z"/></symbol>
+  <symbol id="ic-car"     viewBox="0 0 24 24"><path d="M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z"/></symbol>
+  <symbol id="ic-pin"     viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></symbol>
+  <symbol id="ic-bed"     viewBox="0 0 24 24"><path d="M7 13c1.66 0 3-1.34 3-3S8.66 7 7 7s-3 1.34-3 3 1.34 3 3 3zm12-6h-8v7H3V5H1v15h2v-3h18v3h2v-9c0-2.21-1.79-4-4-4z"/></symbol>
+  <symbol id="ic-play"    viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="ic-exit"    viewBox="0 0 24 24"><path d="M10.09 15.59L11.5 17l5-5-5-5-1.41 1.41L12.67 11H3v2h9.67l-2.58 2.59zM19 3H5c-1.11 0-2 .9-2 2v4h2V5h14v14H5v-4H3v4c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/></symbol>
+  <symbol id="ic-users"   viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></symbol>
+  <symbol id="ic-msg"     viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/></symbol>
+  <symbol id="ic-x"       viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+  <symbol id="ic-trash"   viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></symbol>
+  <symbol id="ic-check"   viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+  <symbol id="ic-arrow-d" viewBox="0 0 24 24"><path d="M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z"/></symbol>
+  <symbol id="ic-arrow-u" viewBox="0 0 24 24"><path d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"/></symbol>
+  <symbol id="ic-cal"     viewBox="0 0 24 24"><path d="M17 12h-5v5h5v-5zM16 1v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-1V1h-2zm3 18H5V8h14v11z"/></symbol>
+  <symbol id="ic-clock"   viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7z"/></symbol>
+  <symbol id="ic-alpha"   viewBox="0 0 24 24"><path d="M6 7h2.5L5 3.5 1.5 7H4v10H1.5L5 20.5 8.5 17H6V7zm4 0h2v2h-2zm0 4h2v2h-2zm0 4h2v2h-2zm4-8h4v2h-4zm0 4h4v2h-4zm0 4h4v2h-4z"/></symbol>
+  <symbol id="ic-palette" viewBox="0 0 24 24"><path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></symbol>
+</svg>
+
+<body>
+
+<!-- ═══════════════════════════════════════════════════ -->
+<h2 class="section">Список хроник</h2>
+<div class="row">
+
+  <!-- Screen 1: List normal -->
+  <div class="col">
+    <span class="col-lbl">Обычное состояние</span>
+    <div class="phone light">
+      <div class="notch"><span>7:32</span><span>●●● ▲ ▮</span></div>
+      <div class="toolbar">
+        <div style="width:6px;"></div>
+        <span class="tb-title">Мои хроники</span>
+        <div class="tb-icon"><svg><use href="#ic-sort"/></svg></div>
+        <div class="tb-icon"><svg><use href="#ic-logout"/></svg></div>
+      </div>
+      <div class="list-card"><div class="stripe" style="background:#1A3A8F;"></div><div class="list-inner"><div class="list-content"><div class="list-name">Москва — Питер 2025</div><div class="list-date">15 мая 2025</div></div><svg class="list-edit" viewBox="0 0 24 24" style="width:17px;height:17px;fill:#bbb;flex-shrink:0;margin-top:2px;"><use href="#ic-pencil"/></svg></div></div>
+      <div class="list-card"><div class="stripe" style="background:#C62828;"></div><div class="list-inner"><div class="list-content"><div class="list-name">Hron</div><div class="list-date">3 апр 2025</div></div><svg class="list-edit" viewBox="0 0 24 24" style="width:17px;height:17px;fill:#bbb;flex-shrink:0;margin-top:2px;"><use href="#ic-pencil"/></svg></div></div>
+      <div class="list-card"><div class="stripe" style="background:#2E7D32;"></div><div class="list-inner"><div class="list-content"><div class="list-name">for just one day and then went home and got a little more</div></div><svg class="list-edit" viewBox="0 0 24 24" style="width:17px;height:17px;fill:#bbb;flex-shrink:0;margin-top:2px;"><use href="#ic-pencil"/></svg></div></div>
+      <div class="list-card"><div class="stripe" style="background:#F9A825;"></div><div class="list-inner"><div class="list-content"><div class="list-name">Жёлтый</div><div class="list-date">1 мар 2025</div></div><svg class="list-edit" viewBox="0 0 24 24" style="width:17px;height:17px;fill:#bbb;flex-shrink:0;margin-top:2px;"><use href="#ic-pencil"/></svg></div></div>
+      <div class="fab"><svg><use href="#ic-plus"/></svg></div>
+    </div>
+  </div>
+
+  <!-- Screen 2: Sort menu open -->
+  <div class="col">
+    <span class="col-lbl">Меню сортировки</span>
+    <div class="phone light">
+      <div class="notch"><span>7:32</span><span>●●● ▲ ▮</span></div>
+      <div class="toolbar">
+        <div style="width:6px;"></div>
+        <span class="tb-title">Мои хроники</span>
+        <div class="tb-icon active"><svg><use href="#ic-sort"/></svg></div>
+        <div class="tb-icon"><svg><use href="#ic-logout"/></svg></div>
+      </div>
+      <div class="dropdown-wrap" style="height:210px;">
+        <div class="dropdown">
+          <div class="drop-lbl">Сортировка</div>
+          <div class="drop-row"><svg><use href="#ic-cal"/></svg><span class="drop-text">По дате создания</span><div class="arr-btns"><div class="arr-btn active"><svg><use href="#ic-arrow-d"/></svg></div><div class="arr-btn"><svg><use href="#ic-arrow-u"/></svg></div></div></div>
+          <div class="drop-row"><svg><use href="#ic-clock"/></svg><span class="drop-text">По дате записей</span><div class="arr-btns"><div class="arr-btn"><svg><use href="#ic-arrow-d"/></svg></div><div class="arr-btn"><svg><use href="#ic-arrow-u"/></svg></div></div></div>
+          <div class="drop-row" style="border:none;"><svg><use href="#ic-alpha"/></svg><span class="drop-text">По названию</span><div class="arr-btns"><div class="arr-btn"><svg><use href="#ic-arrow-d"/></svg></div><div class="arr-btn"><svg><use href="#ic-arrow-u"/></svg></div></div></div>
+        </div>
+      </div>
+      <div class="list-card" style="opacity:.3;"><div class="stripe" style="background:#1A3A8F;"></div><div class="list-inner"><div class="list-content"><div class="list-name">Москва — Питер 2025</div><div class="list-date">15 мая 2025</div></div></div></div>
+      <div class="list-card" style="opacity:.3;"><div class="stripe" style="background:#C62828;"></div><div class="list-inner"><div class="list-content"><div class="list-name">Hron</div><div class="list-date">3 апр 2025</div></div></div></div>
+      <div class="fab" style="opacity:.3;"><svg><use href="#ic-plus"/></svg></div>
+    </div>
+  </div>
+
+  <!-- Screen 3: Dark theme list -->
+  <div class="col">
+    <span class="col-lbl">Тёмная тема</span>
+    <div class="phone dark">
+      <div class="notch"><span>7:32</span><span>●●● ▲ ▮</span></div>
+      <div class="toolbar">
+        <div style="width:6px;"></div>
+        <span class="tb-title">Мои хроники</span>
+        <div class="tb-icon"><svg><use href="#ic-sort"/></svg></div>
+        <div class="tb-icon"><svg><use href="#ic-logout"/></svg></div>
+      </div>
+      <div class="list-card"><div class="stripe" style="background:#5B7FD4;"></div><div class="list-inner"><div class="list-content"><div class="list-name">Москва — Питер 2025</div><div class="list-date">15 мая 2025</div></div><svg viewBox="0 0 24 24" style="width:17px;height:17px;fill:#555;flex-shrink:0;margin-top:2px;"><use href="#ic-pencil"/></svg></div></div>
+      <div class="list-card"><div class="stripe" style="background:#EF9A9A;"></div><div class="list-inner"><div class="list-content"><div class="list-name">Hron</div><div class="list-date">3 апр 2025</div></div><svg viewBox="0 0 24 24" style="width:17px;height:17px;fill:#555;flex-shrink:0;margin-top:2px;"><use href="#ic-pencil"/></svg></div></div>
+      <div class="list-card"><div class="stripe" style="background:#66BB6A;"></div><div class="list-inner"><div class="list-content"><div class="list-name">for just one day and then went home</div></div><svg viewBox="0 0 24 24" style="width:17px;height:17px;fill:#555;flex-shrink:0;margin-top:2px;"><use href="#ic-pencil"/></svg></div></div>
+      <div class="list-card"><div class="stripe" style="background:#FFD54F;"></div><div class="list-inner"><div class="list-content"><div class="list-name">Жёлтый</div><div class="list-date">1 мар 2025</div></div><svg viewBox="0 0 24 24" style="width:17px;height:17px;fill:#555;flex-shrink:0;margin-top:2px;"><use href="#ic-pencil"/></svg></div></div>
+      <div class="fab"><svg><use href="#ic-plus"/></svg></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════ -->
+<h2 class="section">Редактирование хроники</h2>
+<div class="row">
+
+  <!-- Edit screen light -->
+  <div class="col">
+    <span class="col-lbl">Светлая тема</span>
+    <div class="phone light">
+      <div class="notch"><span>7:56</span><span>●●● ▲ ▮</span></div>
+      <div class="toolbar">
+        <div class="tb-icon"><svg><use href="#ic-x"/></svg></div>
+        <span class="tb-title">Редактирование</span>
+        <div class="tb-icon" style="color:#c0392b;"><svg><use href="#ic-trash"/></svg></div>
+      </div>
+      <div class="edit-screen">
+        <div class="edit-row">
+          <div class="edit-icon focused"><svg viewBox="0 0 24 24" style="width:19px;height:19px;fill:#1A3A8F;margin-top:2px;"><use href="#ic-notebook"/></svg></div>
+          <div class="edit-field"><div class="edit-lbl focused">Название хроники</div><div class="edit-val">Москва — Питер 2025</div></div>
+        </div>
+        <div class="edit-row">
+          <div class="edit-icon"><svg viewBox="0 0 24 24" style="width:19px;height:19px;fill:#aaa;margin-top:2px;"><use href="#ic-users"/></svg></div>
+          <div class="edit-field"><div class="edit-lbl">Команда</div><div class="edit-placeholder">Иванов + Сидорова</div></div>
+        </div>
+        <!-- Color swatches row -->
+        <div class="swatches-row">
+          <div class="edit-icon"><svg viewBox="0 0 24 24" style="width:19px;height:19px;fill:#aaa;"><use href="#ic-palette"/></svg></div>
+          <div style="flex:1;">
+            <div class="swatches-lbl" style="margin-bottom:8px;">Цветовая метка</div>
+            <div class="swatches">
+              <div class="swatch selected-light" style="background:#1A3A8F;"><svg viewBox="0 0 24 24"><use href="#ic-check"/></svg></div>
+              <div class="swatch" style="background:#C62828;"></div>
+              <div class="swatch" style="background:#F9A825;"></div>
+              <div class="swatch" style="background:#2E7D32;"></div>
+              <div class="swatch" style="background:#6A1B9A;"></div>
+              <div class="swatch" style="background:#0288D1;"></div>
+              <div class="swatch" style="background:#212121;"></div>
+              <div class="swatch light-check" style="background:#E8E8E8; border: 0.5px solid #ccc;"></div>
+            </div>
+          </div>
+        </div>
+        <div class="edit-comment">
+          <div class="edit-icon"><svg viewBox="0 0 24 24" style="width:19px;height:19px;fill:#aaa;margin-top:2px;"><use href="#ic-msg"/></svg></div>
+          <div class="edit-field" style="flex:1;">
+            <div class="edit-lbl">Комментарий</div>
+            <div class="comment-text" style="margin-top:4px;">Заметки для себя...</div>
+          </div>
+        </div>
+        <div style="flex:1;"></div>
+        <div class="save-wrap"><div class="save-btn">Сохранить</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit screen dark -->
+  <div class="col">
+    <span class="col-lbl">Тёмная тема</span>
+    <div class="phone dark">
+      <div class="notch"><span>7:56</span><span>●●● ▲ ▮</span></div>
+      <div class="toolbar">
+        <div class="tb-icon"><svg><use href="#ic-x"/></svg></div>
+        <span class="tb-title">Редактирование</span>
+        <div class="tb-icon" style="color:#e57373;"><svg><use href="#ic-trash"/></svg></div>
+      </div>
+      <div class="edit-screen">
+        <div class="edit-row">
+          <div class="edit-icon"><svg viewBox="0 0 24 24" style="width:19px;height:19px;fill:#5B7FD4;margin-top:2px;"><use href="#ic-notebook"/></svg></div>
+          <div class="edit-field"><div class="edit-lbl" style="color:#5B7FD4;">Название хроники</div><div class="edit-val">Москва — Питер 2025</div></div>
+        </div>
+        <div class="edit-row">
+          <div class="edit-icon"><svg viewBox="0 0 24 24" style="width:19px;height:19px;fill:#555;margin-top:2px;"><use href="#ic-users"/></svg></div>
+          <div class="edit-field"><div class="edit-lbl">Команда</div><div class="edit-placeholder">Иванов + Сидорова</div></div>
+        </div>
+        <div class="swatches-row">
+          <div class="edit-icon"><svg viewBox="0 0 24 24" style="width:19px;height:19px;fill:#555;"><use href="#ic-palette"/></svg></div>
+          <div style="flex:1;">
+            <div class="swatches-lbl" style="margin-bottom:8px;">Цветовая метка</div>
+            <div class="swatches">
+              <div class="swatch selected-dark" style="background:#5B7FD4;"><svg viewBox="0 0 24 24"><use href="#ic-check"/></svg></div>
+              <div class="swatch" style="background:#EF9A9A;"></div>
+              <div class="swatch" style="background:#FFD54F;"><svg viewBox="0 0 24 24" style="display:none;"><use href="#ic-check"/></svg></div>
+              <div class="swatch" style="background:#66BB6A;"></div>
+              <div class="swatch" style="background:#CE93D8;"></div>
+              <div class="swatch" style="background:#4FC3F7;"></div>
+              <div class="swatch" style="background:#616161;"></div>
+              <div class="swatch" style="background:#E0E0E0; border: 0.5px solid #555;"></div>
+            </div>
+          </div>
+        </div>
+        <div class="edit-comment">
+          <div class="edit-icon"><svg viewBox="0 0 24 24" style="width:19px;height:19px;fill:#555;margin-top:2px;"><use href="#ic-msg"/></svg></div>
+          <div class="edit-field" style="flex:1;">
+            <div class="edit-lbl">Комментарий</div>
+            <div class="comment-text" style="margin-top:4px;">Заметки для себя...</div>
+          </div>
+        </div>
+        <div style="flex:1;"></div>
+        <div class="save-wrap"><div class="save-btn">Сохранить</div></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════ -->
+<h2 class="section">Экран хроники — карточка свойств</h2>
+<div class="row">
+
+  <!-- HitchLog screen light -->
+  <div class="col">
+    <span class="col-lbl">Светлая — красный</span>
+    <div class="phone light">
+      <div class="notch"><span>7:53</span><span>●●● ▲ ▮</span></div>
+      <div class="toolbar">
+        <div class="tb-icon"><svg><use href="#ic-back"/></svg></div>
+        <span class="tb-title">Москва — Питер 2025</span>
+        <div class="tb-icon"><svg><use href="#ic-history"/></svg></div>
+        <div class="tb-icon"><svg><use href="#ic-share"/></svg></div>
+      </div>
+      <div class="status-card">
+        <div class="status-row">
+          <div class="stat"><svg><use href="#ic-car"/></svg> 2</div>
+          <div class="stat"><svg><use href="#ic-pin"/></svg> 0</div>
+          <div class="stat stat-rest"><svg><use href="#ic-bed"/></svg> 00:00/0</div>
+        </div>
+        <div class="badge"><svg><use href="#ic-car"/></svg> В машине · с 23:06</div>
+      </div>
+      <div class="props-wrap">
+        <div class="props-stripe" style="background:#C62828;"></div>
+        <div class="props-inner">
+          <div class="props-content">
+            <div class="props-name">Москва — Питер 2025</div>
+            <div class="props-row"><svg><use href="#ic-users"/></svg><div class="props-text">Иванов + Сидорова</div></div>
+            <div class="props-row"><svg><use href="#ic-msg"/></svg><div class="props-text">Тренировочная гонка</div></div>
+          </div>
+          <div class="props-edit"><svg viewBox="0 0 24 24"><use href="#ic-pencil"/></svg></div>
+        </div>
+      </div>
+      <div class="date-hdr">18 MAY 2026, MONDAY</div>
+      <div class="records">
+        <div class="record"><div class="rec-icon blue"><svg><use href="#ic-play"/></svg></div><div class="rec-content"><div class="rec-name">Старт</div></div><span class="rec-time">22:55</span></div>
+        <div class="record"><div class="rec-icon yellow"><svg><use href="#ic-car"/></svg></div><div class="rec-content"><div class="rec-name">Посадка</div><div class="rec-sub">Hyundai Santa Fe</div></div><span class="rec-time">23:18</span></div>
+        <div class="record"><div class="rec-icon yellow"><svg><use href="#ic-exit"/></svg></div><div class="rec-content"><div class="rec-name">Выход</div><div class="rec-sub">thank you</div></div><span class="rec-time">23:21</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- HitchLog screen dark -->
+  <div class="col">
+    <span class="col-lbl">Тёмная — зелёный</span>
+    <div class="phone dark">
+      <div class="notch"><span>7:53</span><span>●●● ▲ ▮</span></div>
+      <div class="toolbar">
+        <div class="tb-icon"><svg><use href="#ic-back"/></svg></div>
+        <span class="tb-title">Москва — Питер 2025</span>
+        <div class="tb-icon"><svg><use href="#ic-history"/></svg></div>
+        <div class="tb-icon"><svg><use href="#ic-share"/></svg></div>
+      </div>
+      <div class="status-card">
+        <div class="status-row">
+          <div class="stat"><svg><use href="#ic-car"/></svg> 2</div>
+          <div class="stat"><svg><use href="#ic-pin"/></svg> 0</div>
+          <div class="stat stat-rest"><svg><use href="#ic-bed"/></svg> 00:00/0</div>
+        </div>
+        <div class="badge"><svg><use href="#ic-car"/></svg> В машине · с 23:06</div>
+      </div>
+      <div class="props-wrap">
+        <div class="props-stripe" style="background:#66BB6A;"></div>
+        <div class="props-inner">
+          <div class="props-content">
+            <div class="props-name">Москва — Питер 2025</div>
+            <div class="props-row"><svg><use href="#ic-users"/></svg><div class="props-text">Иванов + Сидорова</div></div>
+            <div class="props-row"><svg><use href="#ic-msg"/></svg><div class="props-text">Тренировочная гонка</div></div>
+          </div>
+          <div class="props-edit"><svg viewBox="0 0 24 24"><use href="#ic-pencil"/></svg></div>
+        </div>
+      </div>
+      <div class="date-hdr">18 MAY 2026, MONDAY</div>
+      <div class="records">
+        <div class="record"><div class="rec-icon blue"><svg><use href="#ic-play"/></svg></div><div class="rec-content"><div class="rec-name">Старт</div></div><span class="rec-time">22:55</span></div>
+        <div class="record"><div class="rec-icon yellow"><svg><use href="#ic-car"/></svg></div><div class="rec-content"><div class="rec-name">Посадка</div><div class="rec-sub">Hyundai Santa Fe</div></div><span class="rec-time">23:18</span></div>
+        <div class="record"><div class="rec-icon yellow"><svg><use href="#ic-exit"/></svg></div><div class="rec-content"><div class="rec-name">Выход</div><div class="rec-sub">thank you</div></div><span class="rec-time">23:21</span></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+</body>
+</html>
