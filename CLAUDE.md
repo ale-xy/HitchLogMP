@@ -147,7 +147,7 @@ val events: Flow<T> = _events.receiveAsFlow()
 | Env | Project | Branch | Hosting sites (`.firebaserc` targets) |
 |---|---|---|---|
 | prod | `hitchlogmp` | `master` | `prod` → `hitchlog`, `console-prod` → `gma-gonki` |
-| dev | `hitchlogmp-dev` | `develop` | `dev` → `hitchlogmp-dev`, `console-dev` → `gma-gonki-test` |
+| dev | `hitchlogmp-dev` | `develop` | `dev` → `hitchlog-test`, `console-dev` → `gma-gonki-test` |
 
 - `.firebaserc` aliases: `dev`, `prod`; `default` is dev. Always pass `--project dev|prod` explicitly.
 - Old dev sites `hitchlog-dev` / `gma-gonki-dev` stay in the prod project (site IDs can't move or be reused) as transitional targets until CI is switched (ROADMAP 1.8).
@@ -157,7 +157,7 @@ val events: Flow<T> = _events.receiveAsFlow()
 ### Web Deployment
 - **Dev (CI, until 1.8):** Push to `develop` → https://hitchlog-dev.web.app (prod project, prod config)
 - **Prod (CI):** Push to `master` → https://hitchlog.web.app
-- Manual: `./deploy-dev.sh` (dev project → https://hitchlogmp-dev.web.app), `./deploy-prod.sh` (prod), `./deploy-both.sh` (both, one after another)
+- Manual: `./deploy-dev.sh` (dev project → https://hitchlog-test.web.app), `./deploy-prod.sh` (prod), `./deploy-both.sh` (both, one after another)
 
 ### Android Release (Tag-triggered)
 1. Push tag: `git tag v0.2.0 && git push origin v0.2.0`

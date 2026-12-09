@@ -5,7 +5,7 @@
 # (or FIREBASE_WEB_API_KEY / FIREBASE_GCM_SENDER_ID of the dev project in the environment).
 set -e
 
-DEV_SITE_URL="https://hitchlogmp-dev.web.app"
+DEV_SITE_URL="https://hitchlog-test.web.app"
 
 echo "🔨 Building development version (Firebase project: hitchlogmp-dev)..."
 FIREBASE_ENV=dev ./gradlew :composeApp:jsBrowserDevelopmentExecutableDistribution

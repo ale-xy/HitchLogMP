@@ -56,7 +56,7 @@ ORGANIZER_UID=<uid из Firebase Auth> scripts/firebase-setup/setup.sh --env dev
 | `billing` | биллинг включён (Blaze) | `gcloud billing projects link` (нужен `BILLING_ACCOUNT_ID`) |
 | `apis` | включены API из списка ниже | `gcloud services enable` |
 | `pubsub` | топик `billing-alerts`, у `billing-budget-alert@system.gserviceaccount.com` есть `roles/pubsub.publisher` | создать топик, выдать роль |
-| `budget` | бюджет на проект: ₪20, пороги 20/50/100%, публикация в `billing-alerts` | `gcloud billing budgets create/update` |
+| `budget` | бюджет на проект (prod ₪20, dev ₪5), пороги 20/50/100%, публикация в `billing-alerts` | `gcloud billing budgets create/update` |
 | `firestore` | база `(default)`, Native, `eur3` | `gcloud firestore databases create` |
 | `rules` | опубликованные правила Firestore совпадают с `firestore.rules` | `firebase deploy --only firestore:rules` |
 | `storage` | бакет `<project>.firebasestorage.app` в `us-central1` | Firebase Storage API `defaultBucket` (если не сработает — вручную) |
@@ -125,7 +125,7 @@ dev-проект нельзя.
 |---|---|---|
 | А. Оставить dev-сайты в prod-проекте, собирать на них dev-конфиг | Адреса не меняются | Деплой dev требует прав в prod; dev-окружение зависит от prod-проекта |
 | Б. Удалить dev-сайты в prod и создать с теми же именами в dev | — | Невозможно: имя после удаления не освобождается. Адреса будут потеряны |
-| **В. Новые сайты в dev-проекте** (`hitchlogmp-dev`, `gma-gonki-test`) | Полная изоляция: dev деплоится только в dev-проект | Новые адреса |
+| **В. Новые сайты в dev-проекте** (`hitchlog-test`, `gma-gonki-test`) | Полная изоляция: dev деплоится только в dev-проект | Новые адреса |
 
 **Рекомендация — В.** Старые `hitchlog-dev` и `gma-gonki-dev` не удалять: пока CI (до задачи 1.8)
 деплоит `develop` на `hitchlog-dev.web.app` с prod-конфигом, а после 1.8 их можно отключить

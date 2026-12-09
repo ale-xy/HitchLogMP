@@ -15,7 +15,7 @@
     },
     "hitchlogmp-dev": {
       "hosting": {
-        "dev": ["hitchlogmp-dev"],
+        "dev": ["hitchlog-test"],
         "console-dev": ["gma-gonki-test"]
       }
     }

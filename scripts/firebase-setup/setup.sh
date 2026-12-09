@@ -26,6 +26,8 @@
 
 set -uo pipefail
 set -f # no globbing: lists contain patterns like https://site.web.app/*
+# gcloud must never wait for an answer (it would hang the script); our own confirm() asks.
+export CLOUDSDK_CORE_DISABLE_PROMPTS=1
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -353,7 +355,13 @@ apply_pubsub() {
 }
 
 BUDGET_NAME=""
-budget_account() { if [ -n "$LINKED_BILLING_ACCOUNT" ]; then echo "$LINKED_BILLING_ACCOUNT"; else echo "$BILLING_ACCOUNT_ID"; fi; }
+budget_account() {
+  # The billing section may not have run (--only budget): read the linked account here.
+  if [ -z "$LINKED_BILLING_ACCOUNT" ]; then
+    LINKED_BILLING_ACCOUNT="$(gcloud billing projects describe "$PROJECT_ID" --format='value(billingAccountName)' 2>/dev/null | sed 's#^billingAccounts/##')"
+  fi
+  if [ -n "$LINKED_BILLING_ACCOUNT" ]; then echo "$LINKED_BILLING_ACCOUNT"; else echo "$BILLING_ACCOUNT_ID"; fi
+}
 normalize_thresholds() { echo "$1" | jq -R -r 'split(" ") | map(select(length > 0) | tonumber + 0) | sort | map(tostring) | join(" ")'; }
 check_budget() {
   need_project budget || { STATE=SKIP; return; }

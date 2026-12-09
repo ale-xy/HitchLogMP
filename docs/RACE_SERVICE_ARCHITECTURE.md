@@ -261,7 +261,7 @@ logs/{logId}                существующая коллекция
 - Переход на Blaze: бюджет, «рубильник», автоочистка образов; каркас Cloud Functions; эмулятор Firebase для локальной разработки и тестов Rules.
 - Отдельный dev-проект `hitchlogmp-dev` (ветка `develop` → dev-проект, `master` → prod) и повторяемый скрипт настройки проекта на `gcloud`/`firebase` вместо ручной настройки в консоли.
   - Скрипт: `scripts/firebase-setup/setup.sh --env prod|dev --check|--apply`, параметры — `scripts/firebase-setup/env/{prod,dev}.conf` (без секретов; ID платёжного аккаунта и uid организатора — переменные окружения). Вручную остаются: OAuth consent screen, инициализация Authentication, регистрация Android/iOS-приложений и SHA, ограничения API-ключей (см. README скрипта).
-  - Сайты Hosting: имя сайта глобально и после удаления не освобождается, поэтому dev-проект получает новые сайты `hitchlogmp-dev` (приложение) и `gma-gonki-test` (консоль). Старые `hitchlog-dev` и `gma-gonki-dev` остаются в prod-проекте, пока CI не переключён (1.8), потом — отключить или редирект.
+  - Сайты Hosting: имя сайта глобально и после удаления не освобождается, поэтому dev-проект получает новые сайты `hitchlog-test` (приложение) и `gma-gonki-test` (консоль). Старые `hitchlog-dev` и `gma-gonki-dev` остаются в prod-проекте, пока CI не переключён (1.8), потом — отключить или редирект.
   - Веб-сборка выбирает проект по `FIREBASE_ENV=dev|prod` (по умолчанию prod). Android и iOS пока на prod; план — debug-сборка Android и отдельная схема iOS на dev.
 
 ### Этап 2. MVP
