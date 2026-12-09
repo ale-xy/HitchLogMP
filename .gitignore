@@ -33,10 +33,11 @@ composeApp/build/dist/
 composeApp/build/distributions/
 composeApp/build/kotlin-webpack/
 
-# Firebase cache
+# Firebase cache and CLI logs
 .firebase/
 
 # Android signing
 *.jks
 *.keystore
 hitchlog-release.jks
+firebase-debug.log

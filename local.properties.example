@@ -7,3 +7,10 @@ firebase.projectId=YOUR_PROJECT_ID_HERE
 firebase.storageBucket=YOUR_STORAGE_BUCKET_HERE
 firebase.gcmSenderId=YOUR_GCM_SENDER_ID_HERE
 firebase.applicationId=YOUR_APPLICATION_ID_HERE
+
+# Web (prod project hitchlogmp): Browser key
+firebase.webApiKey=YOUR_PROD_WEB_API_KEY_HERE
+
+# Web (dev project hitchlogmp-dev), used when building with FIREBASE_ENV=dev (./deploy-dev.sh)
+firebase.dev.webApiKey=YOUR_DEV_WEB_API_KEY_HERE
+firebase.dev.gcmSenderId=YOUR_DEV_PROJECT_NUMBER_HERE

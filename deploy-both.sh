@@ -1,18 +1,12 @@
 #!/bin/bash
+# Dev and prod live in different Firebase projects: run both deploy scripts one after another.
 set -e
 
-echo "🔨 Building development version..."
-./gradlew :composeApp:jsBrowserDevelopmentExecutableDistribution
+cd "$(dirname "$0")"
 
+./deploy-dev.sh
 echo ""
-echo "🔨 Building production version..."
-./gradlew :composeApp:jsBrowserDistribution
-
-echo ""
-echo "🚀 Deploying to both sites..."
-firebase deploy --only hosting
+./deploy-prod.sh
 
 echo ""
 echo "✅ Both deployments complete!"
-echo "🌐 Dev:  https://hitchlog-dev.web.app"
-echo "🌐 Prod: https://hitchlog.web.app"
