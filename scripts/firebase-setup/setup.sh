@@ -148,8 +148,12 @@ referrers_minus() {
   echo "${out# }"
 }
 
-run() { # echo and run a command that changes something
-  printf '  + %s\n' "$*"
+run() { # echo and run a command that changes something; billing account and organizer uid are masked
+  local line="$*" v
+  for v in "${LINKED_BILLING_ACCOUNT:-}" "${BILLING_ACCOUNT_ID:-}" "${ORGANIZER_UID:-}"; do
+    [ -n "$v" ] && line="${line//$v/$(mask "$v")}"
+  done
+  printf '  + %s\n' "$line"
   "$@"
 }
 
