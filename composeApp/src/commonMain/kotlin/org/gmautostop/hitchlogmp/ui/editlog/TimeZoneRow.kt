@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.ui.editlog
 
+import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLSpacing
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLTypography
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -74,11 +75,19 @@ fun TimeZoneRow(
             tint = variant,
             modifier = Modifier.size(24.dp).padding(top = 2.dp)
         )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f)) {
             Text(stringResource(Res.string.time_zone_label), style = TextStyle(fontSize = 14.sp, color = variant))
-            Text(label, style = TextStyle(fontSize = 18.sp, lineHeight = 25.sp), color = MaterialTheme.colorScheme.onSurface)
+            // Same gap between label and value as the neighbouring text field rows
+            Text(
+                label,
+                style = TextStyle(fontSize = 18.sp, lineHeight = 25.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = HLSpacing.xs)
+            )
             if (isDeviceZone) {
-                DeviceLine(stringResource(Res.string.time_zone_as_device))
+                Box(Modifier.padding(top = HLSpacing.sm)) {
+                    DeviceLine(stringResource(Res.string.time_zone_as_device))
+                }
             }
         }
         Box(Modifier.size(40.dp).align(Alignment.CenterVertically), contentAlignment = Alignment.Center) {
