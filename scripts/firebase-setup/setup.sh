@@ -584,11 +584,13 @@ apply_webapp() {
 }
 
 AUTH_CONFIG_MISSING=0
+AUTH_CONFIG_BODY=""
 check_auth() {
   need_project auth || { STATE=SKIP; return; }
   need_gcloud auth || { STATE=ERROR; return; }
   api GET "https://identitytoolkit.googleapis.com/admin/v2/projects/$PROJECT_ID/config"
   AUTH_CONFIG_MISSING=0
+  AUTH_CONFIG_BODY="$API_BODY" # apply_auth needs it; check_auth_idps overwrites API_BODY
   if [ "$API_CODE" = "404" ] || echo "$API_BODY" | grep -q CONFIGURATION_NOT_FOUND; then
     report MISSING auth "Firebase Auth is not initialized"; STATE=MISSING; AUTH_CONFIG_MISSING=1; return
   elif [ "$API_CODE" != "200" ]; then
@@ -614,7 +616,26 @@ check_auth() {
     STATE=DIFFERS
   fi
   [ -n "$extra" ] && report INFO auth "extra authorized domains (kept): $extra"
+  check_auth_idps
   return 0
+}
+# Google / Apple sign-in need an OAuth client (Google) or Apple Developer setup, so they are
+# only checked here; enabling them is a manual step (README). Run after check_auth, which
+# saves the project config in AUTH_CONFIG_BODY first.
+check_auth_idps() {
+  [ -z "${AUTH_IDPS:-}" ] && return 0
+  local idp enabled_idps missing_idps
+  api GET "https://identitytoolkit.googleapis.com/admin/v2/projects/$PROJECT_ID/defaultSupportedIdpConfigs"
+  if [ "$API_CODE" != "200" ]; then
+    report ERROR auth "sign-in providers (IdP): HTTP $API_CODE: $(api_error)"; return 0
+  fi
+  enabled_idps="$(echo "$API_BODY" | jq -r '.defaultSupportedIdpConfigs[]? | select(.enabled == true) | .name | split("/") | last' | tr '\n' ' ')"
+  missing_idps="$(words_minus "$AUTH_IDPS" "$enabled_idps")"
+  if [ -z "$missing_idps" ]; then
+    report OK auth "sign-in providers (IdP) enabled: $AUTH_IDPS"
+  else
+    report MANUAL auth "sign-in providers (IdP) not enabled: $missing_idps — Console -> Authentication -> Sign-in method (see README)"
+  fi
 }
 apply_auth() {
   if [ "$AUTH_CONFIG_MISSING" -eq 1 ]; then
@@ -622,7 +643,7 @@ apply_auth() {
     return 1
   fi
   local domains body
-  domains="$(echo "$API_BODY" | jq -r '.authorizedDomains[]?' | tr '\n' ' ')"
+  domains="$(echo "$AUTH_CONFIG_BODY" | jq -r '.authorizedDomains[]?' | tr '\n' ' ')"
   domains="$domains $(words_minus "$AUTH_DOMAINS" "$domains")"
   body="$(jq -n --arg d "$domains" --arg p "$AUTH_PROVIDERS" '
     {authorizedDomains: ($d | split(" ") | map(select(length > 0))),

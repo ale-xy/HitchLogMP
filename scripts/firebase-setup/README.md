@@ -91,8 +91,13 @@ ORGANIZER_UID=<uid из Firebase Auth> scripts/firebase-setup/setup.sh --env dev
 
 ## Что делается вручную
 
-1. **OAuth consent screen** (APIs & Services → OAuth consent screen) — если понадобится вход через Google.
-   Сейчас приложение использует анонимный вход и email/пароль, consent screen не обязателен.
+1. **Вход через Google и Apple** (`AUTH_IDPS` в env-файле; скрипт только проверяет).
+   В prod включены оба: Google — в Android/iOS-приложении (OAuth-клиент `869765129540-5pmu…`
+   прописан в `composeApp/.../app/Initializer.kt`), Apple — для iOS. В веб-версии кнопки Google нет
+   (`isGoogleAuthUiSupported() = false` в `Platform.js.kt`), поэтому в dev они пока не включены.
+   Включить: Firebase Console → Authentication → Sign-in method → Add new provider → Google
+   (Firebase сам создаст OAuth-клиент и consent screen; указать support email). Для приложения,
+   которое ходит в dev, нужен dev-клиент Google вместо прописанного prod-клиента.
 2. **Инициализация Authentication**, если раздел `auth` сообщает «Firebase Auth is not initialized»:
    Firebase Console → Authentication → Get started. Затем `--apply --only auth`.
 3. **Регистрация приложений Android и iOS** и SHA-отпечатков Android (debug и release keystore —
