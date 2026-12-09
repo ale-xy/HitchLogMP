@@ -1,0 +1,6 @@
+node_modules/
+lib/
+# Firebase: .env.local / *.local are personal overrides for the emulator
+*.local
+.runtimeconfig.json
+*-debug.log

@@ -54,6 +54,7 @@ composeApp/src/
 - New domain/data code goes to `:shared`; UI-only types (e.g. `SortConfig`/`SortPreferences`) stay in `:composeApp`.
 - Tests: `./gradlew :shared:testDebugUnitTest :composeApp:testDebugUnitTest`
 - Firestore rules tests: `cd firestore-tests && npm install && npm test` (needs Java 21+, starts the Firestore emulator)
+- Cloud Functions (`functions/`, TypeScript — not a Gradle module): `cd functions && npm test`, `npm run test:emulator`
 
 ### Domain Model
 - **HitchLog:** id, userId, raceId, teamId, name, creationTime
@@ -89,6 +90,11 @@ All use `ViewState<T>`: Loading, Show(value), Error(error)
 **Firebase:** All queries must filter by `userId`
 
 **Firestore rules:** `firestore.rules` (tests in `firestore-tests/`). Logs, records and history are owner-only; records are soft-deleted, history is append-only. `roles/{uid}` is readable only by its owner and is never written by clients — roles are set in the Firebase Console or via Admin SDK. Any new collection is closed until rules and tests are added. Rules are deployed manually, dev first: `firebase deploy --only firestore:rules --project dev`, then `--project prod` (aliases in `.firebaserc`; the default project is dev). `scripts/firebase-setup/setup.sh --env prod|dev --check --only rules` shows whether the deployed rules match the file.
+
+**Cloud Functions:** `functions/` — TypeScript, firebase-functions v2, Node.js 24, region `europe-west1` (details: `functions/README.md`). `billingKillSwitch` (Pub/Sub `billing-alerts`: unlinks billing at 100% of the budget; runs as `billing-kill-switch@<project>`), `publishChronicles` (hourly, skeleton until stage 2). Params live in `functions/.env.<projectId>` (no secrets) and must match `scripts/firebase-setup/env/*.conf`. Billing API is behind `BillingClient`; the emulator uses a fake, never the real API.
+- `cd functions && npm install && npm run lint && npm run build && npm test` — lint, build, unit tests
+- `cd functions && npm run test:emulator` — kill switch end-to-end on the emulator (demo project, Java 21+)
+- Deploy by hand, dev first: `firebase deploy --only functions --project hitchlogmp-dev`. Test the kill switch for real only in dev, never in prod.
 
 **Explicit Backing Fields (Kotlin 2.3+):**
 

@@ -1,0 +1,127 @@
+# Cloud Functions
+
+TypeScript, firebase-functions v2 (2-е поколение, Cloud Run), Node.js 24. Зачем функции и какие —
+`docs/RACE_SERVICE_ARCHITECTURE.md` §5.0.
+
+| Функция | Триггер | Что делает |
+|---|---|---|
+| `billingKillSwitch` | Pub/Sub, топик бюджета (`BILLING_TOPIC`, `billing-alerts`) | При фактических тратах ≥ 100% бюджета отвязывает биллинг от проекта |
+| `publishChronicles` | Расписание, раз в час | Каркас: только пишет в лог. Логика — этап 2 (§5.2) |
+
+## Структура
+
+```
+src/index.ts                         регистрация функций, параметры
+src/killSwitch/notification.ts       разбор уведомления бюджета
+src/killSwitch/decision.ts           чистая логика: конфиг и решение «отключать / нет»
+src/killSwitch/handler.ts            обработка сообщения: решение → Billing API (через интерфейс)
+src/killSwitch/billingClient.ts      интерфейс BillingClient и реальный клиент (Cloud Billing REST)
+src/killSwitch/emulatorBillingClient.ts  фейк для эмулятора (состояние в Firestore-эмуляторе)
+src/publishChronicles.ts             каркас publishChronicles
+test/unit/                           юнит-тесты (vitest), Billing API — фейк
+test/emulator/                       тест на эмуляторе (functions + pubsub + firestore)
+.env.<projectId>                     параметры функций для проекта (без секретов, в git)
+```
+
+## Команды
+
+```bash
+cd functions
+npm install
+npm run lint            # eslint + проверка типов (src и тесты)
+npm run build           # tsc → lib/
+npm test                # юнит-тесты
+npm run test:emulator   # сборка + эмуляторы functions, pubsub, firestore (проект demo-hitchlogmp) + тест
+npm run serve           # эмуляторы для ручной проверки
+```
+
+Эмулятору нужен Java 21+ (как и тестам правил). `test:emulator` работает в demo-проекте: в Google
+ничего не уходит. Тест публикует в Pub/Sub-эмулятор фейковые уведомления бюджета (ниже порога,
+прогноз, чужой бюджет, мусор, 100%, повтор) и проверяет решение функции. В эмуляторе Billing API не
+вызывается никогда: вместо него `EmulatorBillingClient` хранит «биллинг» в документе
+`_emulatorBilling/{project}` Firestore-эмулятора и пишет итог каждого сообщения в
+`_emulatorBilling/{project}/outcomes/{messageId}`.
+
+## Параметры
+
+Параметры (`defineString`) берутся из `.env.<projectId>`: `.env.hitchlogmp` (prod),
+`.env.hitchlogmp-dev` (dev), `.env.demo-hitchlogmp` (эмулятор). Перечислены все параметры: если
+какого-то нет, Firebase CLI спросит его при деплое и допишет в файл.
+
+| Параметр | Значение | Что |
+|---|---|---|
+| `FUNCTIONS_REGION` | `europe-west1` | регион всех функций (рядом с Firestore `eur3`) |
+| `BILLING_TOPIC` | `billing-alerts` | топик, в который публикует бюджет |
+| `KILL_SWITCH_BUDGET_NAME` | prod `hitchlog`, dev `hitchlogmp-dev monthly` | реагировать только на этот бюджет |
+| `KILL_SWITCH_BUDGET_ID` | пусто | необязательно: ID бюджета (строже имени) |
+| `KILL_SWITCH_THRESHOLD` | `1.0` | доля бюджета, при которой биллинг отключается |
+| `KILL_SWITCH_MAX_EVENT_AGE_HOURS` | `24` | более старые сообщения игнорируются |
+| `KILL_SWITCH_DRY_RUN` | `false` | `true` — только писать решение в лог |
+
+`FUNCTIONS_REGION`, `BILLING_TOPIC` и `KILL_SWITCH_BUDGET_NAME` должны совпадать с
+`scripts/firebase-setup/env/*.conf` (`FUNCTIONS_REGION`, `BILLING_TOPIC`, `BUDGET_DISPLAY_NAME`) —
+это проверяет раздел `killswitch` скрипта `setup.sh`.
+
+## «Рубильник»: как решает
+
+Бюджет шлёт сообщение в топик несколько раз в день, независимо от порогов. Функция:
+
+1. Неверный конфиг → ничего не делает, пишет ошибку (ложное отключение prod хуже перерасхода ₪20).
+2. Не JSON / нет `costAmount`, `budgetAmount`, `budgetDisplayName` → игнорирует.
+3. Другой бюджет (имя или ID не совпадают) → игнорирует. В топик проекта публикует только его бюджет,
+   но если кто-то добавит бюджет на весь платёжный аккаунт с тем же топиком, он не отключит проект.
+4. Сообщение старше 24 ч → игнорирует (повторная доставка, очередь после долгого простоя).
+5. Считает только фактические траты: `costAmount / budgetAmount ≥ KILL_SWITCH_THRESHOLD` (1.0).
+   Прогноз (`forecastThresholdExceeded`) и пороги 20/50% не отключают.
+6. Превышение → читает `billingInfo` проекта. Уже отвязан → ничего (идемпотентно). Не удалось прочитать
+   → считает, что включён. `DRY_RUN` → только лог. Иначе `PUT projects/{id}/billingInfo`
+   с `billingAccountName: ""`.
+7. Ошибка отключения → лог ERROR и исключение. Повторов Pub/Sub нет (`retry: false`): следующее
+   уведомление бюджета придёт в течение нескольких часов и попытка повторится.
+
+ID платёжного аккаунта в логах маскируется (первые 2 и последние 4 символа, как `mask()` в `setup.sh`).
+
+После отключения проект работает в ограничениях Spark: функции и Storage перестают работать до ручной
+привязки биллинга (Firestore, Auth и Hosting — в бесплатных квотах).
+
+**Вернуть биллинг:**
+```bash
+gcloud billing projects link <PROJECT_ID> --billing-account=<BILLING_ACCOUNT_ID>
+```
+или Console → Billing → My projects → Change billing. Нужна роль Billing Account User на платёжном
+аккаунте и Project Billing Manager / Owner на проекте. Перед этим разобраться, откуда траты.
+
+## Права
+
+`billingKillSwitch` работает от своего сервисного аккаунта `billing-kill-switch@<project>.iam.gserviceaccount.com`
+(в коде `serviceAccount: "billing-kill-switch@"`). Его создаёт `setup.sh --apply --only killswitch`
+и выдаёт роли на проект:
+
+- `roles/billing.projectManager` (Project Billing Manager) — отвязать биллинг
+  (`resourcemanager.projects.deleteBillingAssignment`);
+- `roles/browser` — прочитать `billingInfo` проекта (`resourcemanager.projects.get`).
+
+Пример Google выдаёт функции Billing Account Administrator на весь платёжный аккаунт — это шире,
+чем нужно: для отвязки одного проекта хватает роли на проекте. Привязать биллинг обратно этот аккаунт
+не может (для этого нужна роль на платёжном аккаунте) — и не должен.
+
+`publishChronicles` пока работает от сервисного аккаунта Compute Engine по умолчанию; когда появится
+запись в Firestore (этап 2), лучше дать ей свой аккаунт с `roles/datastore.user`.
+
+## Деплой
+
+Сначала: `setup.sh --env <env> --check` — разделы `apis` и `killswitch` должны быть OK
+(при необходимости `--apply --only apis,killswitch`).
+
+```bash
+firebase deploy --only functions --project hitchlogmp-dev   # dev
+firebase deploy --only functions --project hitchlogmp       # prod
+```
+
+`predeploy` в `firebase.json` запускает `lint` и `build`. При первом деплое Firebase CLI предложит
+политику очистки образов — согласиться на 1 день, или после деплоя:
+`setup.sh --env <env> --apply --only artifacts` (это `firebase functions:artifacts:setpolicy --days 1`).
+
+Проверка в dev без отключения: временно `KILL_SWITCH_DRY_RUN=true` в `.env.hitchlogmp-dev`, деплой,
+публикация тестового сообщения в топик, лог `DRY RUN — would disable billing`. «Боевой» тест
+(реальная отвязка) — только в dev, никогда в prod.

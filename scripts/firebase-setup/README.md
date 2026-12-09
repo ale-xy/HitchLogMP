@@ -57,6 +57,8 @@ ORGANIZER_UID=<uid из Firebase Auth> scripts/firebase-setup/setup.sh --env dev
 | `apis` | включены API из списка ниже | `gcloud services enable` |
 | `pubsub` | топик `billing-alerts`, у `billing-budget-alert@system.gserviceaccount.com` есть `roles/pubsub.publisher` | создать топик, выдать роль |
 | `budget` | бюджет на проект (prod ₪20, dev ₪5), пороги 20/50/100%, публикация в `billing-alerts` | `gcloud billing budgets create/update` |
+| `killswitch` | `functions/.env.<project>` совпадает с env-файлом (регион, топик, имя бюджета); сервисный аккаунт `billing-kill-switch@` и его роли на проект `roles/billing.projectManager`, `roles/browser` | создать аккаунт, выдать роли (файл `.env` — вручную) |
+| `artifacts` | у репозитория образов функций `gcf-artifacts` (`FUNCTIONS_REGION`) есть политика очистки: удалять старше `ARTIFACT_CLEANUP_DAYS` (1 день). До первого деплоя функций репозитория нет — MANUAL | `firebase functions:artifacts:setpolicy --days 1` |
 | `firestore` | база `(default)`, Native, `eur3` | `gcloud firestore databases create` |
 | `rules` | опубликованные правила Firestore совпадают с `firestore.rules` | `firebase deploy --only firestore:rules` |
 | `storage` | бакет `<project>.firebasestorage.app` в `us-central1` | Firebase Storage API `defaultBucket` (если не сработает — вручную) |
@@ -86,8 +88,9 @@ ORGANIZER_UID=<uid из Firebase Auth> scripts/firebase-setup/setup.sh --env dev
 | `cloudfunctions`, `run`, `cloudbuild`, `artifactregistry` | Cloud Functions 2-го поколения: функции работают на Cloud Run, собираются Cloud Build, образы лежат в Artifact Registry |
 | `eventarc` | триггеры функций 2-го поколения, в том числе Pub/Sub-триггер «рубильника» |
 | `cloudscheduler` | функция по расписанию `publishChronicles` |
+| `iam` | сервисный аккаунт «рубильника» (раздел `killswitch`) |
 
-Функции появятся в задаче 1.7; API для них включаются заранее, это бесплатно.
+Функции — в `functions/` (задача 1.7, см. `functions/README.md`). Включение API бесплатно.
 
 ## Что делается вручную
 
@@ -118,7 +121,9 @@ ORGANIZER_UID=<uid из Firebase Auth> scripts/firebase-setup/setup.sh --env dev
    платёжного аккаунта.
 6. **Storage**, если `--apply --only storage` не смог создать бакет: Firebase Console → Storage →
    Get started, регион `us-central1`.
-7. **Политика очистки образов функций** — при первом `firebase deploy --only functions` (задача 1.7).
+7. **Первый деплой функций** (`firebase deploy --only functions --project <project>`, см.
+   `functions/README.md`), затем политика очистки образов: `--apply --only artifacts` (или согласиться
+   на предложение Firebase CLI при деплое, 1 день).
 
 ## Сайты Hosting: где живут после разнесения
 
