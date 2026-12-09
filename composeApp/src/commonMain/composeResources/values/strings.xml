@@ -236,4 +236,34 @@
     <!-- Content Descriptions -->
     <string name="password_visibility_toggle">Показать/скрыть пароль</string>
     <string name="back_button">Назад</string>
+
+    <!-- Chronicle time zone -->
+    <string name="time_zone_label">Часовой пояс</string>
+    <string name="time_zone_picker_title">Часовой пояс</string>
+    <string name="time_zone_hint">Меняет только отображение времени записей</string>
+    <string name="time_zone_as_device">как на устройстве</string>
+    <string name="time_zone_row_description">Часовой пояс: %1$s. Изменить</string>
+    <string name="time_zone_device">Пояс устройства</string>
+    <string name="time_zone_moscow">Москва</string>
+    <!-- Language tag of zone names and their sorting (platform CLDR data). Resolved like all strings, so it follows the UI language, not the device locale. When adding a UI language (values-xx), translate this to that language tag. -->
+    <string name="time_zone_names_language">ru</string>
+    <string name="time_zone_search_placeholder">Поиск часового пояса</string>
+    <string name="time_zone_clear_search">Очистить поиск</string>
+    <string name="time_zone_quick_choice">Быстрый выбор</string>
+    <string name="time_zone_found">Найдено: %1$d</string>
+    <string name="time_zone_no_results">Ничего не найдено</string>
+    <!-- Place, IANA id, offset, current time in the zone -->
+    <string name="time_zone_item_description">%1$s, %2$s, %3$s, сейчас %4$s</string>
+    <string name="time_zone_quick_description">%1$s, %2$s, %3$s</string>
+    <string name="time_zone_selected_description">%1$s, выбрано</string>
+    <string name="time_zone_region_europe">Европа</string>
+    <string name="time_zone_region_asia">Азия</string>
+    <string name="time_zone_region_africa">Африка</string>
+    <string name="time_zone_region_america">Америка</string>
+    <string name="time_zone_region_atlantic">Атлантический океан</string>
+    <string name="time_zone_region_australia">Австралия</string>
+    <string name="time_zone_region_pacific">Тихий океан</string>
+    <string name="time_zone_region_indian">Индийский океан</string>
+    <string name="time_zone_region_antarctica">Антарктида</string>
+    <string name="time_zone_region_arctic">Арктика</string>
 </resources>

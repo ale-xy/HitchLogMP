@@ -10,12 +10,15 @@ import org.gmautostop.hitchlogmp.domain.model.LogHistoryEntry
 import org.gmautostop.hitchlogmp.domain.model.RecordFields
 import org.gmautostop.hitchlogmp.domain.model.RecordGroup
 import org.gmautostop.hitchlogmp.domain.model.RecordVersion
-import org.gmautostop.hitchlogmp.localTZDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 
 /**
  * Builds structured history data from raw Firestore history entries.
- * 
+ *
  * @param rawData List of (recordId, historyEntry) pairs from repository
+ * @param timeZone The chronicle's time zone: edit moments are grouped by date and shown in it
+ *   (record times in [rawData] are already in it)
  * @param formatDate Function to format LocalDate to string (e.g., "16 МАЯ 2026")
  * @param formatTime Function to format LocalDateTime to string (e.g., "09:30")
  * @param formatEditedAt Function to format edited timestamp (e.g., "16.05.2026 09:32")
@@ -24,6 +27,7 @@ import org.gmautostop.hitchlogmp.localTZDateTime
  */
 fun buildLogHistoryData(
     rawData: List<Pair<String, HitchLogRecordHistoryEntry>>,
+    timeZone: TimeZone,
     formatDate: (kotlinx.datetime.LocalDate) -> String,
     formatTime: (LocalDateTime) -> String,
     formatEditedAt: (LocalDateTime) -> String,
@@ -41,7 +45,7 @@ fun buildLogHistoryData(
         val isDeleted = liveEntry.changeType == ChangeType.DELETE
         val originalTime = sorted.firstOrNull { it.changeType == ChangeType.CREATE }?.time
 
-        val versions = computeRecordVersions(sorted, formatTime, formatEditedAt)
+        val versions = computeRecordVersions(sorted, timeZone, formatTime, formatEditedAt)
         val logHistoryEntries = versions.map { version ->
             LogHistoryEntry(
                 historyId = version.historyId,
@@ -70,7 +74,7 @@ fun buildLogHistoryData(
     val allEntries = byRecordGroups.flatMap { it.entries }.sortedBy { it.editedAt }
 
     val byTimeGroups = allEntries
-        .groupBy { it.editedAt.localTZDateTime().date }
+        .groupBy { it.editedAt.toLocalDateTime(timeZone).date }
         .entries
         .sortedBy { it.key }
         .map { (date, entries) ->
@@ -97,11 +101,13 @@ fun buildLogHistoryData(
  *   DELETE → stored data ignored; before=prevSnapshot (record just before deletion), after=null
  *
  * @param entries List of history entries for a single record, sorted by editedAt
+ * @param timeZone The chronicle's time zone, in which edit moments are shown
  * @param formatTime Function to format record time (e.g., "09:30")
  * @param formatEditedAt Function to format edited timestamp
  */
 fun computeRecordVersions(
     entries: List<HitchLogRecordHistoryEntry>,
+    timeZone: TimeZone,
     formatTime: (LocalDateTime) -> String,
     formatEditedAt: (LocalDateTime) -> String
 ): List<RecordVersion> {
@@ -118,7 +124,7 @@ fun computeRecordVersions(
         )
         val snapshot = fields(entry)
         val prevSnapshot = prev?.let { fields(it) }
-        val formattedEditedAtStr = formatEditedAt(entry.editedAt.localTZDateTime())
+        val formattedEditedAtStr = formatEditedAt(entry.editedAt.toLocalDateTime(timeZone))
         when (entry.changeType) {
             ChangeType.CREATE -> RecordVersion(
                 entry.historyId, entry.editedAt, formattedEditedAtStr, entry.changeType,

@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.ui.export
 
+import kotlinx.datetime.TimeZone
 import org.gmautostop.hitchlogmp.dateFormat
 import org.gmautostop.hitchlogmp.domain.history.buildLogHistoryData
 import org.gmautostop.hitchlogmp.domain.model.ChangeType
@@ -14,10 +15,12 @@ object XlsxHistoryFormatter {
     fun addHistorySheets(
         builder: org.gmautostop.hitchlogmp.ui.export.xlsx.XlsxWorkbookBuilder,
         history: List<Pair<String, HitchLogRecordHistoryEntry>>,
+        timeZone: TimeZone,
         exportStrings: ExportStrings
     ) {
         val historyData = buildLogHistoryData(
             rawData = history,
+            timeZone = timeZone,
             formatDate = { formatDateLocale(it) },
             formatTime = { timeFormatForDisplay.format(it) },
             formatEditedAt = { dateFormat.format(it.date) + " " + timeFormatForDisplay.format(it) },

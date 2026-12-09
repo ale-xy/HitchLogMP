@@ -47,6 +47,8 @@ composeApp/src/
     di/         # appModule (ViewModels, formatters, SortPreferences), initKoin = dataModule + appModule + platformModule
     export/     # ChronicleFormatter, FileSaver, createZipArchive (expect)
     ui/         # Screens, ViewModels, Navigation
+    ui/timezone/  # TimeZoneNames (expect/actual: names + collator — Android ICU, iOS NSTimeZone/NSString, JS Intl) + pure option/label/search functions (TimeZoneOptions, TimeZoneSearch);
+                  # name and sort language come from the time_zone_names_language string resource (UI language, not the device locale)
   androidMain/  # Android entry point
   iosMain/      # iOS entry point
   jsMain/       # Web entry point
@@ -82,7 +84,7 @@ webConsole/
 - Adding npm dependencies changes `kotlin-js-store/yarn.lock`: run `./gradlew kotlinUpgradeYarnLock` and commit it.
 
 ### Domain Model
-- **HitchLog:** id, userId, raceId, teamId, name, creationTime
+- **HitchLog:** id, userId, raceId, teamId, name, creationTime, timeZone (IANA id, optional — null = device zone)
 - **HitchLogRecord:** id, time (LocalDateTime), type, text
 - **Record types:** START, LIFT, GET_OFF, WALK, WALK_END, CHECKPOINT, MEET, REST_ON, REST_OFF, OFFSIDE_ON, OFFSIDE_OFF, FINISH, RETIRE, FREE_TEXT
 
@@ -93,8 +95,12 @@ logs/{logId} → HitchLog fields
 ```
 - Logs: query by `userId`, order by `creationTime DESC`
 - Records: order by `timestamp ASC`
-- `getNextTime()` handles timestamp collisions (adds 1 second if same minute)
-- **Known issue:** App stores local timezone, but competition rules require Moscow time (UTC+3)
+- `getNextTime()` handles timestamp collisions (adds 1 second if same minute), in the chronicle's zone
+- **Time zones:** Firestore stores moments (Timestamp). `HitchLogRecord.time` (LocalDateTime) is wall-clock
+  time in the chronicle's zone — `HitchLog.chronicleTimeZone` (`timeZone` field; old chronicles without it use
+  the device zone, no data migration). All conversions take the zone explicitly (`Utils.kt`, `domain/logic/ChronicleTimeZone.kt`);
+  never use `TimeZone.currentSystemDefault()` for chronicle times. New chronicles get the device zone; the zone is
+  changed on the EditLog screen and changes only how times are shown. Moscow for race chronicles — stage 2.
 
 ### Navigation
 `Screen` sealed interface: Auth, LogList, EditLog, Log, EditRecord

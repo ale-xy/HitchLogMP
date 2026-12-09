@@ -21,6 +21,8 @@ data class HitchLogState(
     val team: String? = null,
     val comment: String? = null,
     val color: LogColor = LogColor.BLUE,
+    /** Stored zone id of the chronicle (null — device zone); record times are in this zone. */
+    val timeZone: String? = null,
     val records: List<HitchLogRecord>,
     val summary: SummaryCardState,
     val ladder: List<HitchLogRecordType>
