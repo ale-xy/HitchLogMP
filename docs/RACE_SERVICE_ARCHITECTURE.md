@@ -249,6 +249,15 @@ logs/{logId}                существующая коллекция
 
 **Выбор: C.** JetBrains kotlin-wrappers активно поддерживаются (есть `kotlin-react`, `kotlin-mui-material`, `kotlin-tanstack-react-table`, `kotlin-tanstack-react-virtual`). Мобильная версия консоли — та же консоль с адаптивной MUI-вёрсткой. Хостинг — Firebase Hosting (отдельный сайт `gma-gonki.web.app` в prod-проекте + dev-сайт `gma-gonki-test.web.app` в dev-проекте, позже можно свой домен). Предусловие — вынести domain и data из `composeApp` в общий модуль `:shared`.
 
+**Каркас (1.6), что уточнилось:**
+- Модуль `:webConsole` (только JS), зависит от `:shared`; Firebase — тот же GitLive SDK, `Repository` и `AuthService` через Koin `dataModule`. Публичный конфиг Firebase (`FirebasePublicConfig`) перенесён в `:shared`; проект выбирается `FIREBASE_ENV=dev|prod`, секреты — из `local.properties`/окружения через общий `scripts/web/firebase-env.js` (как у веб-приложения).
+- kotlin-wrappers BOM `2026.6.1` (React 19.2, MUI 6.5) — последняя версия на Kotlin 2.3.x; более новые требуют Kotlin 2.4, обновлять вместе с Kotlin. Привязок нет для части API (например, MUI `createTheme`) — свои `external`.
+- Состояние — обычные Kotlin-классы со `StateFlow`/холодными `Flow` (тестируются без React), компоненты только отображают (`useStateFlow`/`useFlow`). Роутинг — свой минимальный, hash-адреса (`#/logs`); TanStack Router можно подключить, когда экранов станет много.
+- Тесты консоли — Karma + ChromeHeadless (`:webConsole:jsTest`): модули MUI/React в чистом Node не грузятся.
+- Production-бандл каркаса: ~1,83 МиБ raw / ~512 КиБ gzip (Firebase Auth+Firestore ≈ 480 КиБ raw, js-joda с базой поясов ≈ 370 КиБ, React ≈ 210 КиБ, MUI+emotion ≈ 195 КиБ, Kotlin stdlib/coroutines/datetime/serialization и код ≈ 600 КиБ). Для консоли приемлемо; резерв — урезанная база поясов js-joda и code splitting.
+- Хостинг: цели `console-dev` (→ `gma-gonki-test`) и `console-prod` (→ `gma-gonki`) в `firebase.json`; в обе выкладывается production-сборка. Деплой в dev — `./deploy-console-dev.sh`, prod — через CI (1.8).
+- Вход — email/пароль. Google-вход: включить провайдер Google в Auth проекта (`AUTH_IDPS`), добавить кнопку с `signInWithPopup`.
+
 ## 7. Этапы
 
 Разделы §4–§5 описывают целевую систему. Что входит в какой этап — здесь.

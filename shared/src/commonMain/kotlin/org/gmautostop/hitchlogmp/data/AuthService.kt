@@ -88,4 +88,4 @@ class AuthService(
     }
 }
 
-fun FirebaseUser.toUser() = User(uid, isAnonymous)
+fun FirebaseUser.toUser() = User(uid, isAnonymous, email)

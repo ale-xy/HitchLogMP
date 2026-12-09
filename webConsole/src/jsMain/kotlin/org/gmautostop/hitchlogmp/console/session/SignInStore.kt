@@ -1,0 +1,90 @@
+package org.gmautostop.hitchlogmp.console.session
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class SignInError {
+    EmptyEmail,
+    EmptyPassword,
+    InvalidEmail,
+    InvalidCredentials,
+    UserDisabled,
+    TooManyRequests,
+    Network,
+    OperationNotAllowed,
+    Unknown,
+}
+
+data class SignInFormState(
+    val email: String = "",
+    val password: String = "",
+    val inProgress: Boolean = false,
+    val error: SignInError? = null,
+)
+
+private val authCodeRegex = Regex("auth/[a-z0-9-]+")
+
+/**
+ * Maps a Firebase Auth error to [SignInError]. GitLive's JS SDK puts the Firebase error code
+ * (`auth/invalid-credential`, ...) into the exception message: `"<code>: <firebase message>"`.
+ */
+fun signInErrorOf(error: Throwable): SignInError =
+    signInErrorFromCode(error.message?.let { authCodeRegex.find(it)?.value })
+
+fun signInErrorFromCode(code: String?): SignInError = when (code) {
+    "auth/invalid-credential",
+    "auth/invalid-login-credentials",
+    "auth/wrong-password",
+    "auth/user-not-found" -> SignInError.InvalidCredentials
+    "auth/invalid-email" -> SignInError.InvalidEmail
+    "auth/user-disabled" -> SignInError.UserDisabled
+    "auth/too-many-requests" -> SignInError.TooManyRequests
+    "auth/network-request-failed", "auth/timeout" -> SignInError.Network
+    "auth/operation-not-allowed" -> SignInError.OperationNotAllowed
+    else -> SignInError.Unknown
+}
+
+/** Sign-in form: email/password, validation, the request and its error. */
+class SignInStore(
+    private val auth: ConsoleAuth,
+    private val scope: CoroutineScope,
+) {
+    val state: StateFlow<SignInFormState>
+        field = MutableStateFlow(SignInFormState())
+
+    fun onEmailChange(email: String) = state.update { it.copy(email = email, error = null) }
+
+    fun onPasswordChange(password: String) = state.update { it.copy(password = password, error = null) }
+
+    fun submit() {
+        val form = state.value
+        if (form.inProgress) return
+        val email = form.email.trim()
+        val validationError = when {
+            email.isEmpty() -> SignInError.EmptyEmail
+            form.password.isEmpty() -> SignInError.EmptyPassword
+            else -> null
+        }
+        if (validationError != null) {
+            state.update { it.copy(error = validationError) }
+            return
+        }
+
+        state.update { it.copy(inProgress = true, error = null) }
+        scope.launch {
+            try {
+                auth.signIn(email, form.password)
+                // Session state switches the screen; clear the password so it is not kept in memory.
+                state.update { SignInFormState(email = email) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                state.update { it.copy(inProgress = false, error = signInErrorOf(e)) }
+            }
+        }
+    }
+}
