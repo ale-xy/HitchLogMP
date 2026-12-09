@@ -1,9 +1,5 @@
 package org.gmautostop.hitchlogmp.ui.export
 
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toInstant
-import kotlinx.datetime.toLocalDateTime
 import kotlinx.html.body
 import kotlinx.html.h1
 import kotlinx.html.h2
@@ -20,6 +16,7 @@ import kotlinx.html.thead
 import kotlinx.html.title
 import kotlinx.html.tr
 import kotlinx.html.unsafe
+import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.domain.logic.computeRestDivisions
 import org.gmautostop.hitchlogmp.domain.logic.computeRestMinutes
 import org.gmautostop.hitchlogmp.domain.logic.formatMinutes
@@ -30,13 +27,9 @@ import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.export.ChronicleFormatter
 import org.gmautostop.hitchlogmp.formatDateLocale
 import org.gmautostop.hitchlogmp.timeFormatForDisplay
+import org.gmautostop.hitchlogmp.ui.components.formatTimeZone
 
 class HtmlChronicleFormatter : ChronicleFormatter {
-    
-    private val moscowTZ = TimeZone.of("Europe/Moscow")
-    
-    private fun toMoscow(dt: LocalDateTime): LocalDateTime =
-        dt.toInstant(TimeZone.currentSystemDefault()).toLocalDateTime(moscowTZ)
     
     override suspend fun format(
         log: HitchLog,
@@ -50,7 +43,6 @@ class HtmlChronicleFormatter : ChronicleFormatter {
         val restDivisions = computeRestDivisions(records)
 
         val sorted = records
-            .map { it.copy(time = toMoscow(it.time)) }
             .sortedBy { it.time }
 
         val recordsByDate = sorted.groupBy { it.time.date }
@@ -60,7 +52,7 @@ class HtmlChronicleFormatter : ChronicleFormatter {
         }
         
         val historyHtml = if (history != null && history.isNotEmpty()) {
-            HtmlHistoryRenderer.renderHistory(history, exportStrings)
+            HtmlHistoryRenderer.renderHistory(history, log.chronicleTimeZone, exportStrings)
         } else {
             null
         }
@@ -125,6 +117,10 @@ class HtmlChronicleFormatter : ChronicleFormatter {
                     h2 { text(exportStrings.summary) }
                     table("summary-table") {
                         tr {
+                            td { text(exportStrings.timeZoneLabel) }
+                            td { text(formatTimeZone(log.chronicleTimeZone)) }
+                        }
+                        tr {
                             td { text(exportStrings.recordsLabel) }
                             td { text(records.size.toString()) }
                         }
@@ -164,9 +160,5 @@ class HtmlChronicleFormatter : ChronicleFormatter {
         HitchLogRecordType.OFFSIDE_ON, HitchLogRecordType.OFFSIDE_OFF -> "#ECEFF1"
         HitchLogRecordType.RETIRE -> "#FFEBEE"
         HitchLogRecordType.MEET, HitchLogRecordType.FREE_TEXT -> "#FFFFFF"
-    }
-    
-    private suspend fun renderHistory(history: List<Pair<String, HitchLogRecordHistoryEntry>>, exportStrings: ExportStrings): String {
-        return HtmlHistoryRenderer.renderHistory(history, exportStrings)
     }
 }

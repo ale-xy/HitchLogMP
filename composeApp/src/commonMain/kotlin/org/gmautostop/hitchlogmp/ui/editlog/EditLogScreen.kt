@@ -118,6 +118,7 @@ fun EditLogScreen(
             isNewMode = state.isNewMode,
             isSaveEnabled = state.isSaveEnabled,
             showDeleteDialog = state.showDeleteDialog,
+            timeZonePicker = state.timeZonePicker,
             onAction = onAction,
             onNavigateBack = onNavigateBack
         )
@@ -132,6 +133,7 @@ private fun EditLogContent(
     isNewMode: Boolean,
     isSaveEnabled: Boolean,
     showDeleteDialog: Boolean,
+    timeZonePicker: TimeZonePickerState?,
     onAction: (EditLogAction) -> Unit,
     onNavigateBack: () -> Unit
 ) {
@@ -200,6 +202,14 @@ private fun EditLogContent(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
 
+            // Time zone row — opens the picker
+            TimeZoneRow(
+                timeZoneId = log.timeZone,
+                onClick = { onAction(EditLogAction.OnTimeZoneClick) }
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+
             // Comment field row — takes remaining space
             LabeledFieldRow(
                 icon = Icons.Default.Chat,
@@ -254,6 +264,13 @@ private fun EditLogContent(
             onConfirm = { onAction(EditLogAction.OnDeleteClick) },
             icon = Icons.Default.Delete,
             isDestructive = true
+        )
+
+        TimeZonePickerSheet(
+            picker = timeZonePicker,
+            onQueryChange = { onAction(EditLogAction.OnTimeZoneQueryChange(it)) },
+            onSelect = { onAction(EditLogAction.OnTimeZoneSelected(it)) },
+            onDismiss = { onAction(EditLogAction.OnDismissTimeZonePicker) }
         )
     }
 }

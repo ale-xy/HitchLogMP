@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import org.gmautostop.hitchlogmp.data.AuthService
 import org.gmautostop.hitchlogmp.data.FirestoreSyncTracker
 import org.gmautostop.hitchlogmp.dateFormat
+import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.LogColor
 import org.gmautostop.hitchlogmp.domain.repository.Repository
@@ -67,9 +68,10 @@ data class LogListUiState(
  * Maps domain HitchLog to UI model with formatted dates.
  */
 fun HitchLog.toUi(): HitchLogUi {
-    val date = creationTime.toLocalDateTime().date
+    val timeZone = chronicleTimeZone
+    val date = creationTime.toLocalDateTime(timeZone).date
     val startDateFormatted = startDate?.let {
-        dateFormat.format(it.toLocalDateTime().date)
+        dateFormat.format(it.toLocalDateTime(timeZone).date)
     }
     return HitchLogUi(
         id = id,

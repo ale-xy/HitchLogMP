@@ -16,6 +16,7 @@ import kotlinx.html.th
 import kotlinx.html.thead
 import kotlinx.html.tr
 import kotlinx.html.unsafe
+import kotlinx.datetime.TimeZone
 import org.gmautostop.hitchlogmp.dateFormat
 import org.gmautostop.hitchlogmp.domain.history.buildLogHistoryData
 import org.gmautostop.hitchlogmp.domain.model.ChangeType
@@ -28,10 +29,12 @@ object HtmlHistoryRenderer {
     
     suspend fun renderHistory(
         history: List<Pair<String, HitchLogRecordHistoryEntry>>,
+        timeZone: TimeZone,
         exportStrings: ExportStrings
     ): String {
         val historyData = buildLogHistoryData(
             rawData = history,
+            timeZone = timeZone,
             formatDate = { formatDateLocale(it) },
             formatTime = { timeFormatForDisplay.format(it) },
             formatEditedAt = { dateFormat.format(it.date) + " " + timeFormatForDisplay.format(it) },

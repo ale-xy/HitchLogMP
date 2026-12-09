@@ -236,4 +236,16 @@
     <!-- Content Descriptions -->
     <string name="password_visibility_toggle">Показать/скрыть пароль</string>
     <string name="back_button">Назад</string>
+
+    <!-- Chronicle time zone -->
+    <string name="time_zone_label">Часовой пояс</string>
+    <string name="time_zone_picker_title">Часовой пояс хроники</string>
+    <string name="time_zone_hint">Время записей показывается и вводится в этом поясе. Смена пояса меняет только отображение: сохранённые моменты времени не меняются.</string>
+    <string name="time_zone_device">Пояс устройства (%1$s)</string>
+    <string name="time_zone_moscow">Москва</string>
+    <string name="time_zone_search_placeholder">Поиск пояса, например Europe/Berlin</string>
+    <string name="time_zone_no_results">Пояс не найден</string>
+    <string name="time_zone_selected">Выбран</string>
+    <string name="time_zone_change">Изменить часовой пояс</string>
+    <string name="time_zone_search">Поиск</string>
 </resources>

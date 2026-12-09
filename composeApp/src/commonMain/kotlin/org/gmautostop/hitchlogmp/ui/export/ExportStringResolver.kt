@@ -25,6 +25,7 @@ import hitchlogmp.composeapp.generated.resources.sort_by_time
 import hitchlogmp.composeapp.generated.resources.summary
 import hitchlogmp.composeapp.generated.resources.text
 import hitchlogmp.composeapp.generated.resources.time
+import hitchlogmp.composeapp.generated.resources.time_zone_label
 import hitchlogmp.composeapp.generated.resources.type
 import org.gmautostop.hitchlogmp.domain.model.ChangeType
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
@@ -48,6 +49,7 @@ suspend fun buildExportStrings(): ExportStrings {
         liftsLabel = getString(Res.string.lifts),
         checkpointsLabel = getString(Res.string.checkpoints),
         restUsedFull = getString(Res.string.rest_used_full),
+        timeZoneLabel = getString(Res.string.time_zone_label),
         sortByRecord = getString(Res.string.sort_by_record),
         sortByTime = getString(Res.string.sort_by_time),
         columnAction = getString(Res.string.history_column_action),

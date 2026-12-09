@@ -22,6 +22,7 @@ class ExportStrings(
     val liftsLabel: String,
     val checkpointsLabel: String,
     val restUsedFull: String,
+    val timeZoneLabel: String,
     
     // History section
     val sortByRecord: String,
