@@ -5,6 +5,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.gmautostop.hitchlogmp.dateFormat
 import org.gmautostop.hitchlogmp.domain.AppError
+import org.gmautostop.hitchlogmp.domain.logic.timeZoneOrDevice
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import kotlin.time.Instant
@@ -13,7 +14,7 @@ import kotlin.time.Instant
 data class LogListItem(
     val id: String,
     val name: String,
-    /** Creation date, `dd.MM.yyyy`. */
+    /** Creation date in the chronicle's time zone, `dd.MM.yyyy`. */
     val date: String,
     val team: String?,
 )
@@ -31,18 +32,19 @@ sealed interface LogListState {
     data class Error(val error: LogListError) : LogListState
 }
 
-fun Response<List<HitchLog>>.toLogListState(timeZone: TimeZone): LogListState = when (this) {
+/** @param deviceTimeZone Used for chronicles without a (valid) `timeZone` field. */
+fun Response<List<HitchLog>>.toLogListState(deviceTimeZone: TimeZone): LogListState = when (this) {
     is Response.Loading -> LogListState.Loading
     is Response.Failure -> LogListState.Error(error.toLogListError())
     is Response.Success ->
         if (data.isEmpty()) LogListState.Empty
-        else LogListState.Loaded(data.map { it.toLogListItem(timeZone) })
+        else LogListState.Loaded(data.map { it.toLogListItem(deviceTimeZone) })
 }
 
-fun HitchLog.toLogListItem(timeZone: TimeZone) = LogListItem(
+fun HitchLog.toLogListItem(deviceTimeZone: TimeZone) = LogListItem(
     id = id,
     name = name,
-    date = creationTime.formatDate(timeZone),
+    date = creationTime.formatDate(timeZoneOrDevice(timeZone, deviceTimeZone)),
     team = team?.takeIf { it.isNotBlank() },
 )
 

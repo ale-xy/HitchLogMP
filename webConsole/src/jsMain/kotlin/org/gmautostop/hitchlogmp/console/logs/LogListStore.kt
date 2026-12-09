@@ -11,8 +11,8 @@ import org.gmautostop.hitchlogmp.domain.repository.Repository
  */
 class LogListStore(
     private val repository: Repository,
-    private val timeZone: () -> TimeZone = { TimeZone.currentSystemDefault() },
+    private val deviceTimeZone: () -> TimeZone = { TimeZone.currentSystemDefault() },
 ) {
     fun observe(): Flow<LogListState> =
-        repository.getLogs().map { it.toLogListState(timeZone()) }
+        repository.getLogs().map { it.toLogListState(deviceTimeZone()) }
 }

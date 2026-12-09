@@ -12,8 +12,8 @@ class LogListStateTest {
     // 2026-12-09T22:30:00Z: 09.12 in UTC, 10.12 in Moscow (UTC+3)
     private val lateEvening = Timestamp(1_796_855_400, 0)
 
-    private fun log(id: String, name: String = "Хроника $id", team: String? = null) =
-        HitchLog(id = id, userId = "u1", name = name, creationTime = lateEvening, team = team)
+    private fun log(id: String, name: String = "Хроника $id", team: String? = null, timeZone: String? = null) =
+        HitchLog(id = id, userId = "u1", name = name, creationTime = lateEvening, team = team, timeZone = timeZone)
 
     @Test
     fun loadingAndEmpty() {
@@ -38,10 +38,23 @@ class LogListStateTest {
     }
 
     @Test
-    fun dateUsesGivenTimeZone() {
+    fun dateWithoutChronicleZoneUsesDeviceZone() {
         js("require('@js-joda/timezone')") // time zone database, as in main()
         val item = log("a").toLogListItem(TimeZone.of("Europe/Moscow"))
         assertEquals("10.12.2026", item.date)
+    }
+
+    @Test
+    fun dateUsesChronicleZoneOverDeviceZone() {
+        js("require('@js-joda/timezone')") // time zone database, as in main()
+        val item = log("a", timeZone = "Europe/Moscow").toLogListItem(TimeZone.UTC)
+        assertEquals("10.12.2026", item.date)
+    }
+
+    @Test
+    fun dateWithUnknownChronicleZoneUsesDeviceZone() {
+        val item = log("a", timeZone = "Mars/Olympus").toLogListItem(TimeZone.UTC)
+        assertEquals("09.12.2026", item.date)
     }
 
     @Test
