@@ -32,7 +32,7 @@ export CLOUDSDK_CORE_DISABLE_PROMPTS=1
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-SECTIONS="project firebase billing apis pubsub budget firestore rules storage hosting webapp auth apikey organizer"
+SECTIONS="project firebase billing apis pubsub budget firestore rules indexes storage hosting webapp auth apikey organizer"
 
 # APIs every environment needs (same list for prod and dev). See README for why each is here.
 REQUIRED_APIS="
@@ -495,6 +495,27 @@ apply_rules() {
       "$(jq -n --arg n "$release" --arg r "$ruleset" '{release: {name: $n, rulesetName: $r}}')"
   fi
   if [ "$API_CODE" != "200" ]; then echo "  HTTP $API_CODE: $(api_error)"; return 1; fi
+}
+
+# Composite indexes: the app's log list (where userId, orderBy creationTime desc) fails without one.
+indexes_normalize() { jq -S '{indexes: ((.indexes // []) | map(del(.density)) | sort_by(tostring)), fieldOverrides: ((.fieldOverrides // []) | sort_by(tostring))}'; }
+check_indexes() {
+  need_project indexes || { STATE=SKIP; return; }
+  local deployed
+  if ! deployed="$(cd "$REPO_ROOT" && firebase firestore:indexes --project "$PROJECT_ID" 2>"$TMP_DIR/err")"; then
+    report ERROR indexes "$(first_line "$(cat "$TMP_DIR/err")")"; STATE=ERROR; return
+  fi
+  if [ "$(echo "$deployed" | indexes_normalize)" = "$(indexes_normalize <"$REPO_ROOT/firestore.indexes.json")" ]; then
+    report OK indexes "deployed indexes match firestore.indexes.json"; STATE=OK
+  elif [ "$(echo "$deployed" | jq '(.indexes // []) | length')" -eq 0 ]; then
+    report MISSING indexes "no composite indexes deployed (firestore.indexes.json has $(jq '.indexes | length' "$REPO_ROOT/firestore.indexes.json"))"; STATE=MISSING
+  else
+    report DIFFERS indexes "deployed indexes differ from firestore.indexes.json"; STATE=DIFFERS
+  fi
+}
+apply_indexes() {
+  # Adds/updates indexes from the file; never deletes extra ones (no --force).
+  (cd "$REPO_ROOT" && run firebase deploy --only firestore:indexes --project "$PROJECT_ID" --non-interactive)
 }
 
 STORAGE_BUCKET=""
