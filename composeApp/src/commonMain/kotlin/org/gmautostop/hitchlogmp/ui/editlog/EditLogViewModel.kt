@@ -106,7 +106,12 @@ class EditLogViewModel(
     private val repository: Repository,
     private val authService: AuthService,
     private val timeZoneNames: TimeZoneNames,
-    /** Language of zone names: from the UI string resources, not from the device locale. */
+    /**
+     * Language of zone names and of their alphabetical order: the UI language. It is the string
+     * resource `time_zone_names_language`, resolved like every other string, so a device locale
+     * without a translation (English) still gets the default resources — Russian names.
+     * When adding a UI language (values-xx), translate this resource to that language's tag.
+     */
     private val timeZoneNamesLanguage: suspend () -> String = { getString(Res.string.time_zone_names_language) },
 ): ViewModel() {
     val state: StateFlow<EditLogState>
@@ -248,7 +253,7 @@ class EditLogViewModel(
             val language = timeZoneNamesLanguage()
             val (options, choices) = withContext(Dispatchers.Default) {
                 fun optionOf(id: String) = timeZoneOptionOf(id, timeZoneNames, language, openedAt)
-                    ?: TimeZoneOption(id, fallbackZoneName(id), UtcOffset.ZERO, hasPlatformName = false)
+                    ?: TimeZoneOption(id, fallbackZoneName(id), UtcOffset.ZERO)
                 buildTimeZoneOptions(
                     ids = TimeZone.availableZoneIds,
                     names = timeZoneNames,

@@ -245,7 +245,7 @@
     <string name="time_zone_row_description">Часовой пояс: %1$s. Изменить</string>
     <string name="time_zone_device">Пояс устройства</string>
     <string name="time_zone_moscow">Москва</string>
-    <!-- Language of zone names from the platform (CLDR): follows the UI locale, not the device locale -->
+    <!-- Language tag of zone names and their sorting (platform CLDR data). Resolved like all strings, so it follows the UI language, not the device locale. When adding a UI language (values-xx), translate this to that language tag. -->
     <string name="time_zone_names_language">ru</string>
     <string name="time_zone_search_placeholder">Поиск часового пояса</string>
     <string name="time_zone_clear_search">Очистить поиск</string>

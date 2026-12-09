@@ -52,11 +52,12 @@ import hitchlogmp.composeapp.generated.resources.time_zone_search_placeholder
 import kotlinx.coroutines.delay
 import org.gmautostop.hitchlogmp.ui.designsystem.components.HLLoadingState
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLShapes
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.tooling.preview.PreviewParameter
+import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
 import kotlin.time.Instant
-
-// ── B. Picker sheet ──────────────────────────────────────────────────────────
 
 /**
  * Full-height sheet: quick choices and all zones by region, or search results.
@@ -242,5 +243,37 @@ private fun SearchField(
                 )
             }
         }
+    }
+}
+
+@Preview
+@Composable
+private fun TimeZonePickerContentPreview(
+    @PreviewParameter(TimeZonePickerStateProvider::class) picker: TimeZonePickerState
+) {
+    HLTheme {
+        TimeZonePickerContent(
+            picker = picker,
+            onQueryChange = {},
+            onSelect = {},
+            onClose = {},
+            modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun DragHandlePreview() {
+    HLTheme {
+        DragHandle()
+    }
+}
+
+@Preview
+@Composable
+private fun SearchFieldPreview(@PreviewParameter(TimeZoneQueryProvider::class) query: String) {
+    HLTheme {
+        SearchField(query = query, onQueryChange = {})
     }
 }

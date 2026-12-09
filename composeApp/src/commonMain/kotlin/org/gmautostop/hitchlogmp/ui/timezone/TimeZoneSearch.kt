@@ -46,9 +46,9 @@ internal fun transliterate(normalizedQuery: String): String = buildString {
 }
 
 /**
- * Offset from a query like "3", "03", "+3", "-3", "−3", "+03:00", "5:30", "0530", "UTC+3", "GMT-4", "utc 3".
+ * Offset from a query like "3", "03", "+3", "-3", "−3" (U+2212, pasted from elsewhere), "+03:00", "5:30", "0530", "UTC+3", "GMT-4", "utc 3".
  *
- * @param sign +1 or −1; null when the query has no sign (matches both)
+ * @param sign +1 or -1; null when the query has no sign (matches both)
  * @param minutes Null for an hours-only query: it matches any minutes (+04:00 and +04:30)
  */
 data class OffsetQuery(val sign: Int?, val hours: Int, val minutes: Int?) {
@@ -100,7 +100,7 @@ fun parseOffsetQuery(query: String): OffsetQuery? {
  *
  * Order: name starts with the query → query inside the name → only the id matched → only the offset
  * matched (positive offsets first, then negative, then by minutes: +04:00 before +04:30);
- * ties — alphabetically ([timeZoneOptionOrder]).
+ * ties keep the order of [options] (alphabetical in the UI language, as [buildTimeZoneOptions] returns them).
  */
 fun searchTimeZones(options: List<TimeZoneOption>, query: String): List<TimeZoneMatch> {
     val q = normalizeForSearch(query.trim())
@@ -140,9 +140,7 @@ fun searchTimeZones(options: List<TimeZoneOption>, query: String): List<TimeZone
             minutes = if (rank == 3) abs(option.offset.totalSeconds) % 3600 else 0,
         )
     }
-        .sortedWith(
-            compareBy<Ranked>({ it.rank }, { it.signOrder }, { it.minutes })
-                .thenBy(timeZoneOptionOrder) { it.match.option }
-        )
+        // Stable sort: equal ranks stay in the input (alphabetical) order
+        .sortedWith(compareBy<Ranked>({ it.rank }, { it.signOrder }, { it.minutes }))
         .map { it.match }
 }

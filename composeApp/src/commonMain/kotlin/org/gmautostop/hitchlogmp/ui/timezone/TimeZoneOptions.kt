@@ -7,18 +7,13 @@ import kotlinx.datetime.offsetAt
 import org.gmautostop.hitchlogmp.domain.logic.MOSCOW_TIME_ZONE_ID
 import kotlin.time.Instant
 
-/**
- * A zone in the picker: platform name ("Германия"), IANA id and its offset at the moment the list was built.
- *
- * @param hasPlatformName False when the platform had no translated name and [name] comes from the id
- */
+/** A zone in the picker: platform name ("Германия"), IANA id and its offset at the moment the list was built. */
 data class TimeZoneOption(
     val id: String,
     val name: String,
     val offset: UtcOffset,
-    val hasPlatformName: Boolean = true,
 ) {
-    /** "UTC+03:00", "UTC−04:00" (U+2212) — for the screen. */
+    /** "UTC+03:00", "UTC-04:00" — for the screen. */
     val offsetText: String get() = formatUtcOffsetDisplay(offset)
 
     /** Region from the first part of the id; null for ids that are not "Region/City" ("UTC"). */
@@ -57,16 +52,14 @@ fun fallbackZoneName(id: String): String =
 fun TimeZoneNames.nameOf(id: String, languageTag: String): String =
     location(id, languageTag)?.takeIf { it.isNotBlank() } ?: fallbackZoneName(id)
 
-/** "UTC", "UTC+03:00", "UTC+05:30", "UTC-04:00" — ASCII, for exports. */
+/** "UTC", "UTC+03:00", "UTC+05:30", "UTC-04:00" — for exports: zero is plain "UTC". */
 fun formatUtcOffset(offset: UtcOffset): String =
-    if (offset.totalSeconds == 0) "UTC" else "UTC$offset"
+    if (offset.totalSeconds == 0) "UTC" else formatUtcOffsetDisplay(offset)
 
-private const val MINUS_SIGN = '−'
-
-/** "UTC+00:00", "UTC+03:00", "UTC−04:00" with the typographic minus (U+2212) — for the screen. */
+/** "UTC+00:00", "UTC+03:00", "UTC-04:00" — for the screen: always sign, hours and minutes. */
 fun formatUtcOffsetDisplay(offset: UtcOffset): String {
     val total = offset.totalSeconds
-    val sign = if (total < 0) MINUS_SIGN else '+'
+    val sign = if (total < 0) '-' else '+'
     val abs = kotlin.math.abs(total)
     return "UTC$sign${pad2(abs / 3600)}:${pad2(abs % 3600 / 60)}"
 }
@@ -79,40 +72,26 @@ fun formatZoneClock(offset: UtcOffset, now: Instant): String {
 
 private fun pad2(value: Int): String = value.toString().padStart(2, '0')
 
-/** Russian alphabetical key: case-insensitive, «ё» sorts as «е». */
-internal fun russianSortKey(text: String): String =
-    buildString(text.length) { text.forEach { append(it.lowercaseChar().let { c -> if (c == 'ё') 'е' else c }) } }
-
 /**
- * Alphabetical by name (Russian order); zones without a translated name (names from the id
- * in another script) go after the named ones instead of mixing into the alphabet.
+ * Alphabetical by name in the order of [collator] (the UI language's rules from the platform),
+ * then by offset and id for equal names. With CLDR rules the UI language's script goes first, so
+ * names the platform has no translation for ("Coyhaique" among Russian names) end up last.
  */
-internal val timeZoneOptionOrder: Comparator<TimeZoneOption> = compareBy(
-    { !it.hasPlatformName },
-    { russianSortKey(it.name) },
-    { it.offset.totalSeconds },
-    { it.id },
-)
+internal fun timeZoneOptionOrder(collator: Comparator<String>): Comparator<TimeZoneOption> =
+    compareBy<TimeZoneOption, String>(collator) { it.name }
+        .thenBy { it.offset.totalSeconds }
+        .thenBy { it.id }
 
 /** One zone, or null if the id is unknown. */
-fun timeZoneOptionOf(id: String, names: TimeZoneNames, languageTag: String, now: Instant): TimeZoneOption? {
-    val platformName = names.location(id, languageTag)?.takeIf { it.isNotBlank() }
-    val fallback = fallbackZoneName(id)
-    return try {
-        TimeZoneOption(
-            id = id,
-            name = platformName ?: fallback,
-            offset = TimeZone.of(id).offsetAt(now),
-            // ICU without a translation returns the city from the id ("Coyhaique"): not a real name either
-            hasPlatformName = platformName != null && platformName != fallback,
-        )
+fun timeZoneOptionOf(id: String, names: TimeZoneNames, languageTag: String, now: Instant): TimeZoneOption? =
+    try {
+        TimeZoneOption(id = id, name = names.nameOf(id, languageTag), offset = TimeZone.of(id).offsetAt(now))
     } catch (e: IllegalTimeZoneException) {
         null
     }
-}
 
 /**
- * Options for the picker, sorted by [timeZoneOptionOrder].
+ * Options for the picker, sorted by name in the order of [languageTag] ([TimeZoneNames.collator]).
  *
  * Only "Region/City" ids are kept. Aliases of one place (Asia/Calcutta and Asia/Kolkata — both "Индия"
  * with the same offset) are collapsed by (name, current offset); from such a group [selectedId] is kept
@@ -137,7 +116,7 @@ fun buildTimeZoneOptions(
             priority.firstNotNullOfOrNull { preferred -> group.find { it.id == preferred } }
                 ?: group.minBy { it.id }
         }
-        .sortedWith(timeZoneOptionOrder)
+        .sortedWith(timeZoneOptionOrder(names.collator(languageTag)))
 }
 
 /** Zones of one region for the picker's "all zones" list. */
@@ -147,13 +126,14 @@ data class TimeZoneGroup(
 )
 
 /**
- * Groups by region in [TimeZoneRegion] order, each sorted by [timeZoneOptionOrder].
+ * Groups by region in [TimeZoneRegion] order; inside a region zones keep the order of [options]
+ * (alphabetical, as [buildTimeZoneOptions] returns them).
  * Zones outside the regions ("UTC") are left out: the quick choice shows them when selected.
  */
 fun groupTimeZoneOptions(options: List<TimeZoneOption>): List<TimeZoneGroup> {
     val byRegion = options.groupBy { it.region }
     return TimeZoneRegion.entries.mapNotNull { region ->
-        byRegion[region]?.takeIf { it.isNotEmpty() }?.let { TimeZoneGroup(region, it.sortedWith(timeZoneOptionOrder)) }
+        byRegion[region]?.takeIf { it.isNotEmpty() }?.let { TimeZoneGroup(region, it) }
     }
 }
 
@@ -192,10 +172,10 @@ fun quickChoices(
     }
 }
 
-/** "Москва, UTC+03:00" — for the chronicle settings row (typographic minus). */
+/** "Москва, UTC+03:00" — for the chronicle settings row. */
 fun formatTimeZoneShort(zone: TimeZone, names: TimeZoneNames, languageTag: String, now: Instant): String =
     "${names.nameOf(zone.id, languageTag)}, ${formatUtcOffsetDisplay(zone.offsetAt(now))}"
 
-/** "Москва (Europe/Moscow, UTC+03:00)" — for exports: the id keeps it unambiguous; ASCII minus. */
+/** "Москва (Europe/Moscow, UTC+03:00)" — for exports: the id keeps it unambiguous. */
 fun formatTimeZoneFull(zone: TimeZone, names: TimeZoneNames, languageTag: String, now: Instant): String =
     "${names.nameOf(zone.id, languageTag)} (${zone.id}, ${formatUtcOffset(zone.offsetAt(now))})"

@@ -13,13 +13,10 @@ import kotlin.time.Instant
  * January dates: Moscow is UTC+3, Jerusalem UTC+2 (no DST in winter).
  */
 class ChronicleTimeZoneTest {
-
     private val moscow = TimeZone.of("Europe/Moscow")
     private val jerusalem = TimeZone.of("Asia/Jerusalem")
 
     private fun utc(iso: String) = Instant.parse(iso)
-
-    // ── timeZoneOrDevice / deviceTimeZoneId ─────────────────────────────────
 
     @Test
     fun `given old chronicle without zone when resolving then device zone is used`() {
@@ -44,8 +41,6 @@ class ChronicleTimeZoneTest {
         assertEquals("Asia/Jerusalem", deviceTimeZoneId(jerusalem))
         assertEquals("UTC", deviceTimeZoneId(TimeZone.UTC))
     }
-
-    // ── storedInstantFor (getNextTime) ──────────────────────────────────────
 
     @Test
     fun `given no records when storing in chronicle zone then entered local time is converted by that zone`() {

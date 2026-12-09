@@ -49,10 +49,11 @@ import org.gmautostop.hitchlogmp.ui.timezone.TimeZoneMatch
 import org.gmautostop.hitchlogmp.ui.timezone.TimeZoneRegion
 import org.gmautostop.hitchlogmp.ui.timezone.quickChoices
 import org.jetbrains.compose.resources.StringResource
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.tooling.preview.PreviewParameter
+import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Instant
-
-// ── Sections ─────────────────────────────────────────────────────────────────
 
 internal fun LazyListScope.quickChoiceSection(
     picker: TimeZonePickerState,
@@ -187,4 +188,28 @@ internal fun EmptyResults(onClear: () -> Unit) {
         message = stringResource(Res.string.time_zone_no_results),
         secondaryAction = stringResource(Res.string.time_zone_clear_search) to onClear,
     )
+}
+
+@Preview
+@Composable
+private fun QuickChoiceRowPreview(@PreviewParameter(QuickChoiceProvider::class) state: QuickChoicePreviewState) {
+    HLTheme {
+        QuickChoiceRow(state.choice, state.selected, previewClock, onClick = {})
+    }
+}
+
+@Preview
+@Composable
+private fun SectionHeaderPreview() {
+    HLTheme {
+        SectionHeader("Европа")
+    }
+}
+
+@Preview
+@Composable
+private fun EmptyResultsPreview() {
+    HLTheme {
+        EmptyResults(onClear = {})
+    }
 }

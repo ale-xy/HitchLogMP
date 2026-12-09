@@ -39,10 +39,11 @@ import hitchlogmp.composeapp.generated.resources.time_zone_selected_description
 import kotlinx.datetime.UtcOffset
 import org.gmautostop.hitchlogmp.ui.timezone.TimeZoneMatch
 import org.gmautostop.hitchlogmp.ui.timezone.formatZoneClock
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.tooling.preview.PreviewParameter
+import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Instant
-
-// ── Rows ─────────────────────────────────────────────────────────────────────
 
 /** Place (up to 2 lines) and IANA id in monospace, matched fragments highlighted. */
 @Composable
@@ -157,4 +158,38 @@ private fun ZoneClock(offset: UtcOffset, clock: State<Instant>) {
         style = HLTypography.bodySmall.copy(fontFeatureSettings = "tnum"),
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
+}
+
+@Preview
+@Composable
+private fun ZoneListRowPreview(@PreviewParameter(ZoneMatchProvider::class) state: ZoneMatchPreviewState) {
+    HLTheme {
+        ZoneListRow(state.match, state.selected, previewClock, onClick = {})
+    }
+}
+
+@Preview
+@Composable
+private fun ZoneRadioRowPreview() {
+    HLTheme {
+        ZoneRadioRow(
+            selected = true,
+            description = "",
+            onClick = {},
+            horizontalPadding = 16.dp,
+            offset = UtcOffset(hours = 3),
+            offsetText = AnnotatedString("UTC+03:00"),
+            clock = previewClock,
+        ) {
+            Text("Москва", style = HLTypography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun ZoneClockPreview() {
+    HLTheme {
+        ZoneClock(UtcOffset(hours = -4), previewClock)
+    }
 }

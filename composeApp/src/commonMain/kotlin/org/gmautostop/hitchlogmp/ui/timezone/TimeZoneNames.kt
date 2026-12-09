@@ -10,11 +10,18 @@ interface TimeZoneNames {
      * ("Германия", "Израиль"). Null if the platform doesn't know a name for the zone.
      */
     fun location(zoneId: String, languageTag: String): String?
+
+    /**
+     * Alphabetical order of [languageTag] (CLDR collation): case, «ё»/«е» and the like are handled
+     * by the language's rules, and the language's own script goes before other scripts.
+     * Implementations cache one collator per language.
+     */
+    fun collator(languageTag: String): Comparator<String>
 }
 
 /**
- * Platform implementation: Android — android.icu generic location name, iOS — NSTimeZone
- * shortGeneric name, JS — Intl.DateTimeFormat shortGeneric name.
+ * Platform implementation: Android — android.icu generic location name and Collator, iOS — NSTimeZone
+ * shortGeneric name and NSString locale compare, JS — Intl.DateTimeFormat shortGeneric name and Intl.Collator.
  */
 expect fun platformTimeZoneNames(): TimeZoneNames
 

@@ -78,8 +78,6 @@ import org.gmautostop.hitchlogmp.ui.designsystem.tokens.needsOutline
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.resolve
 import org.jetbrains.compose.resources.stringResource
 
-// ── Root Composable ──────────────────────────────────────────────────────────
-
 @Composable
 fun EditLogScreen(
     viewModel: EditLogViewModel,
@@ -101,8 +99,6 @@ fun EditLogScreen(
         onNavigateBack = onNavigateBack
     )
 }
-
-// ── Screen Composable ────────────────────────────────────────────────────────
 
 @Composable
 fun EditLogScreen(
@@ -126,8 +122,6 @@ fun EditLogScreen(
         )
     }
 }
-
-// ── Content Composable ───────────────────────────────────────────────────────
 
 @Composable
 private fun EditLogContent(
@@ -281,8 +275,6 @@ private fun EditLogContent(
     }
 }
 
-// ── Color Picker Row ─────────────────────────────────────────────────────────
-
 @Composable
 private fun ColorPickerRow(
     selectedColor: LogColor,
@@ -370,8 +362,6 @@ private fun ColorSwatch(
         }
     }
 }
-
-// ── Previews ─────────────────────────────────────────────────────────────────
 
 private class EditLogStatePreviewProvider : PreviewParameterProvider<EditLogState> {
     override val values: Sequence<EditLogState> = sequenceOf(

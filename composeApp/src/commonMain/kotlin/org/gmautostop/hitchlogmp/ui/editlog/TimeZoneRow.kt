@@ -33,9 +33,10 @@ import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.time_zone_as_device
 import hitchlogmp.composeapp.generated.resources.time_zone_label
 import hitchlogmp.composeapp.generated.resources.time_zone_row_description
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.tooling.preview.PreviewParameter
+import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.jetbrains.compose.resources.stringResource
-
-// ── A. Time zone row ─────────────────────────────────────────────────────────
 
 /**
  * The chronicle's zone on the edit screen ("Екатеринбург, UTC+05:00"); a tap opens the picker.
@@ -112,5 +113,21 @@ internal fun DeviceLine(text: String) {
             modifier = Modifier.size(16.dp)
         )
         Text(text, style = HLTypography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Preview
+@Composable
+private fun TimeZoneRowPreview(@PreviewParameter(TimeZoneRowStateProvider::class) state: TimeZoneRowPreviewState) {
+    HLTheme {
+        TimeZoneRow(label = state.label, isDeviceZone = state.isDeviceZone, isActive = state.isActive, onClick = {})
+    }
+}
+
+@Preview
+@Composable
+private fun DeviceLinePreview() {
+    HLTheme {
+        DeviceLine("Пояс устройства")
     }
 }

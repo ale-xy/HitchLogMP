@@ -7,10 +7,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TimeZoneSearchTest {
+    private fun zone(id: String, name: String, hours: Int, minutes: Int = 0) =
+        TimeZoneOption(id, name, UtcOffset(hours = hours, minutes = minutes))
 
-    private fun zone(id: String, name: String, hours: Int, minutes: Int = 0, hasName: Boolean = true) =
-        TimeZoneOption(id, name, UtcOffset(hours = hours, minutes = minutes), hasName)
-
+    // Sorted like buildTimeZoneOptions returns them: search keeps this order for ties
     private val options = listOf(
         zone("Europe/Moscow", "Москва", 3),
         zone("Europe/Berlin", "Германия", 1),
@@ -31,11 +31,9 @@ class TimeZoneSearchTest {
         zone("Asia/Kathmandu", "Непал", 5, 45),
         // Not today's offset of Caracas: a negative zone with minutes for the tests
         zone("America/Caracas", "Венесуэла", -4, -30),
-    )
+    ).sortedWith(timeZoneOptionOrder(fakeRussianCollator))
 
     private fun ids(query: String) = searchTimeZones(options, query).map { it.option.id }
-
-    // ── text ────────────────────────────────────────────────────────────────
 
     @Test
     fun `given empty query when searching then nothing`() {
@@ -90,8 +88,6 @@ class TimeZoneSearchTest {
     fun `given unknown text when searching then nothing`() {
         assertEquals(emptyList(), ids("Зеленоград"))
     }
-
-    // ── offsets ─────────────────────────────────────────────────────────────
 
     @Test
     fun `given offset-like queries when parsing then sign hours and minutes are read`() {
@@ -156,10 +152,10 @@ class TimeZoneSearchTest {
     @Test
     fun `given hours only when searching then sign and hours are highlighted`() {
         val matches = searchTimeZones(options, "04").associateBy { it.option.id }
-        // "UTC+04:30" → "+04", "UTC−04:00" → "−04"
+        // "UTC+04:30" → "+04", "UTC-04:00" → "-04"
         assertEquals(3..5, matches.getValue("Asia/Kabul").offsetMatch)
         assertEquals(3..5, matches.getValue("Atlantic/Bermuda").offsetMatch)
-        assertEquals("+04", "UTC+04:30".substring(3..5))
+        assertEquals("-04", matches.getValue("Atlantic/Bermuda").option.offsetText.substring(3..5))
     }
 
     @Test

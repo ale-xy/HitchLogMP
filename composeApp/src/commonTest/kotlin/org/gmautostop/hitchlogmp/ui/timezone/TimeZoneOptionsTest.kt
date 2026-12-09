@@ -8,17 +8,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
-/** Names come from a fake, offsets from a fixed winter moment: results don't depend on the machine. */
+/** Names and collation come from a fake, offsets from a fixed winter moment: results don't depend on the machine. */
 class TimeZoneOptionsTest {
-
-    private class FakeTimeZoneNames(private val names: Map<String, String>) : TimeZoneNames {
-        val languages = mutableListOf<String>()
-        override fun location(zoneId: String, languageTag: String): String? {
-            languages += languageTag
-            return names[zoneId]
-        }
-    }
-
     private val names = FakeTimeZoneNames(
         mapOf(
             "Europe/Moscow" to "Москва",
@@ -39,8 +30,6 @@ class TimeZoneOptionsTest {
     private fun build(ids: Collection<String>, selectedId: String? = null, preferredIds: List<String> = emptyList()) =
         buildTimeZoneOptions(ids, names, "ru", now, selectedId, preferredIds)
 
-    // ── isPlaceZoneId / fallbackZoneName ────────────────────────────────────
-
     @Test
     fun `given region-city ids when checking then they are places`() {
         listOf("Europe/Moscow", "America/Argentina/Buenos_Aires", "Antarctica/Troll", "Indian/Maldives", "Arctic/Longyearbyen")
@@ -60,8 +49,6 @@ class TimeZoneOptionsTest {
         assertEquals("Москва", names.nameOf("Europe/Moscow", "ru"))
     }
 
-    // ── buildTimeZoneOptions ────────────────────────────────────────────────
-
     @Test
     fun `given all kinds of ids when building options then only places are kept, sorted by name`() {
         val options = build(listOf("ACT", "US/Eastern", "Etc/GMT+3", "Europe/Moscow", "Europe/Berlin", "America/New_York"))
@@ -70,18 +57,32 @@ class TimeZoneOptionsTest {
     }
 
     @Test
-    fun `given zones without platform name when building options then they go after named ones`() {
-        // The fake has no name for Asia/Tokyo
+    fun `given untranslated names when building options then the collator puts them after translated ones`() {
+        // The fake has no name for Asia/Tokyo; Santiago is "untranslated" like ICU's Coyhaique
         val options = build(listOf("Asia/Tokyo", "America/Santiago", "Europe/Moscow", "Asia/Jerusalem"))
         assertEquals(listOf("Израиль", "Москва", "Santiago", "Tokyo"), options.map { it.name })
     }
+
+    @Test
+    fun `given a collator when building options then the order is the collator's`() {
+        val ids = listOf("America/Santiago", "Europe/Moscow", "Asia/Jerusalem")
+        // Plain code point order puts Latin before Cyrillic: the order comes from the collator, not from the code
+        val byCodePoint = FakeTimeZoneNames(names.namesOf(ids), collator = naturalOrder())
+        assertEquals(
+            listOf("Santiago", "Израиль", "Москва"),
+            buildTimeZoneOptions(ids, byCodePoint, "ru", now).map { it.name }
+        )
+        assertEquals(listOf("ru"), byCodePoint.collatorLanguages)
+    }
+
+    private fun FakeTimeZoneNames.namesOf(ids: List<String>) = ids.associateWith { location(it, "ru")!! }
 
     @Test
     fun `given options when building then current offsets are computed`() {
         val options = build(listOf("Europe/Moscow", "America/New_York")).associateBy { it.id }
         assertEquals(UtcOffset(hours = 3), options.getValue("Europe/Moscow").offset)
         assertEquals("UTC+03:00", options.getValue("Europe/Moscow").offsetText)
-        assertEquals("UTC\u221205:00", options.getValue("America/New_York").offsetText)
+        assertEquals("UTC-05:00", options.getValue("America/New_York").offsetText)
     }
 
     @Test
@@ -129,8 +130,6 @@ class TimeZoneOptionsTest {
         assertTrue(options.all { isPlaceZoneId(it.id) })
     }
 
-    // ── groups ──────────────────────────────────────────────────────────────
-
     @Test
     fun `given zones of several regions when grouping then regions follow the design order`() {
         val groups = groupTimeZoneOptions(
@@ -144,17 +143,6 @@ class TimeZoneOptionsTest {
     }
 
     @Test
-    fun `given names with yo and case when sorting then yo sorts as ye and case is ignored`() {
-        val names = FakeTimeZoneNames(
-            mapOf("Europe/Moscow" to "ёлки", "Europe/Berlin" to "Еда", "Europe/Paris" to "ежи", "Europe/Rome" to "Жуки")
-        )
-        val group = groupTimeZoneOptions(
-            buildTimeZoneOptions(listOf("Europe/Moscow", "Europe/Berlin", "Europe/Paris", "Europe/Rome"), names, "ru", now)
-        ).single()
-        assertEquals(listOf("Еда", "ежи", "ёлки", "Жуки"), group.options.map { it.name })
-    }
-
-    @Test
     fun `given zone without translation when grouping then it is last in its region`() {
         val group = groupTimeZoneOptions(build(listOf("America/Santiago", "America/New_York"))).single()
         assertEquals(listOf("Нью-Йорк", "Santiago"), group.options.map { it.name })
@@ -165,8 +153,6 @@ class TimeZoneOptionsTest {
         val groups = groupTimeZoneOptions(build(listOf("UTC", "Europe/Moscow"), selectedId = "UTC"))
         assertEquals(listOf("Europe/Moscow"), groups.flatMap { it.options }.map { it.id })
     }
-
-    // ── quick choices ───────────────────────────────────────────────────────
 
     private fun option(id: String) = timeZoneOptionOf(id, names, "ru", now)!!
     private val moscow get() = option("Europe/Moscow")
@@ -200,14 +186,12 @@ class TimeZoneOptionsTest {
         )
     }
 
-    // ── labels ──────────────────────────────────────────────────────────────
-
     @Test
-    fun `given chronicle zone when formatting labels then short form has typographic minus and full form ascii`() {
+    fun `given chronicle zone when formatting labels then both use the ascii minus`() {
         val moscow = TimeZone.of("Europe/Moscow")
         val newYork = TimeZone.of("America/New_York")
         assertEquals("Москва, UTC+03:00", formatTimeZoneShort(moscow, names, "ru", now))
-        assertEquals("Нью-Йорк, UTC−05:00", formatTimeZoneShort(newYork, names, "ru", now))
+        assertEquals("Нью-Йорк, UTC-05:00", formatTimeZoneShort(newYork, names, "ru", now))
         assertEquals("Москва (Europe/Moscow, UTC+03:00)", formatTimeZoneFull(moscow, names, "ru", now))
         assertEquals("Нью-Йорк (America/New_York, UTC-05:00)", formatTimeZoneFull(newYork, names, "ru", now))
         assertEquals("UTC (UTC, UTC)", formatTimeZoneFull(TimeZone.UTC, names, "ru", now))
@@ -217,7 +201,14 @@ class TimeZoneOptionsTest {
     fun `given offsets when formatting for display then zero and half hours are padded`() {
         assertEquals("UTC+00:00", formatUtcOffsetDisplay(UtcOffset(hours = 0)))
         assertEquals("UTC+05:30", formatUtcOffsetDisplay(UtcOffset(hours = 5, minutes = 30)))
-        assertEquals("UTC−03:30", formatUtcOffsetDisplay(UtcOffset(hours = -3, minutes = -30)))
+        assertEquals("UTC-03:30", formatUtcOffsetDisplay(UtcOffset(hours = -3, minutes = -30)))
+    }
+
+    @Test
+    fun `given offsets when formatting for export then zero is plain UTC and the rest as on screen`() {
+        assertEquals("UTC", formatUtcOffset(UtcOffset(hours = 0)))
+        assertEquals("UTC+05:30", formatUtcOffset(UtcOffset(hours = 5, minutes = 30)))
+        assertEquals("UTC-04:00", formatUtcOffset(UtcOffset(hours = -4)))
     }
 
     @Test
