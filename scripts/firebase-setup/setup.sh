@@ -477,7 +477,24 @@ check_rules() {
   fi
 }
 apply_rules() {
-  (cd "$REPO_ROOT" && run firebase deploy --only firestore:rules --project "$PROJECT_ID" --non-interactive)
+  (cd "$REPO_ROOT" && run firebase deploy --only firestore:rules --project "$PROJECT_ID" --non-interactive) && return 0
+  # On a freshly created project firebase CLI 15.x got HTTP 400 on POST .../rulesets while the
+  # same request through REST worked: fall back to REST (create ruleset, then create/update release).
+  echo "  firebase deploy failed, falling back to the Rules REST API"
+  local body ruleset release="projects/$PROJECT_ID/releases/cloud.firestore"
+  body="$(jq -n --rawfile c "$REPO_ROOT/firestore.rules" '{source: {files: [{name: "firestore.rules", content: $c}]}}')"
+  echo "  + POST firebaserules.googleapis.com/v1/projects/$PROJECT_ID/rulesets"
+  api POST "https://firebaserules.googleapis.com/v1/projects/$PROJECT_ID/rulesets" "$body"
+  if [ "$API_CODE" != "200" ]; then echo "  HTTP $API_CODE: $(api_error)"; return 1; fi
+  ruleset="$(echo "$API_BODY" | jq -r '.name')"
+  echo "  + POST/PATCH $release -> $ruleset"
+  api POST "https://firebaserules.googleapis.com/v1/projects/$PROJECT_ID/releases" \
+    "$(jq -n --arg n "$release" --arg r "$ruleset" '{name: $n, rulesetName: $r}')"
+  if [ "$API_CODE" = "409" ]; then
+    api PATCH "https://firebaserules.googleapis.com/v1/$release" \
+      "$(jq -n --arg n "$release" --arg r "$ruleset" '{release: {name: $n, rulesetName: $r}}')"
+  fi
+  if [ "$API_CODE" != "200" ]; then echo "  HTTP $API_CODE: $(api_error)"; return 1; fi
 }
 
 STORAGE_BUCKET=""
