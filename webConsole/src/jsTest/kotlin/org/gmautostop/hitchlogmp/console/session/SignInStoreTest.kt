@@ -119,6 +119,9 @@ class SignInStoreTest {
         assertEquals(SignInError.TooManyRequests, signInErrorFromCode("auth/too-many-requests"))
         assertEquals(SignInError.Network, signInErrorFromCode("auth/network-request-failed"))
         assertEquals(SignInError.OperationNotAllowed, signInErrorFromCode("auth/operation-not-allowed"))
+        assertEquals(SignInError.SiteNotAllowed, signInErrorFromCode("auth/permission-denied-on-the-service"))
+        assertEquals(SignInError.SiteNotAllowed, signInErrorFromCode("auth/requests-from-referer-http://localhost:8080-are-blocked"))
+        assertEquals(SignInError.SiteNotAllowed, signInErrorFromCode("auth/unauthorized-domain"))
         assertEquals(SignInError.Unknown, signInErrorFromCode("auth/api-key-not-valid"))
         assertEquals(SignInError.Unknown, signInErrorFromCode(null))
     }

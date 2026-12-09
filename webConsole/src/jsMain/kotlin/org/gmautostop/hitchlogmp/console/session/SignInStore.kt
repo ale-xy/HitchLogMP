@@ -16,6 +16,8 @@ enum class SignInError {
     TooManyRequests,
     Network,
     OperationNotAllowed,
+    /** The project's API key or authorized domains don't allow this site: a setup problem, not the user's. */
+    SiteNotAllowed,
     Unknown,
 }
 
@@ -45,7 +47,13 @@ fun signInErrorFromCode(code: String?): SignInError = when (code) {
     "auth/too-many-requests" -> SignInError.TooManyRequests
     "auth/network-request-failed", "auth/timeout" -> SignInError.Network
     "auth/operation-not-allowed" -> SignInError.OperationNotAllowed
-    else -> SignInError.Unknown
+    // API key referrer/API restrictions (HTTP 403) and unauthorized domains
+    "auth/permission-denied-on-the-service",
+    "auth/api-key-service-blocked",
+    "auth/unauthorized-domain" -> SignInError.SiteNotAllowed
+    else ->
+        if (code?.startsWith("auth/requests-from-referer") == true) SignInError.SiteNotAllowed
+        else SignInError.Unknown
 }
 
 /** Sign-in form: email/password, validation, the request and its error. */

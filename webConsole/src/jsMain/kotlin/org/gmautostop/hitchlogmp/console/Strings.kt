@@ -29,6 +29,7 @@ object Strings {
         SignInError.TooManyRequests -> "Слишком много попыток. Попробуйте позже"
         SignInError.Network -> "Нет связи с сервером. Проверьте подключение"
         SignInError.OperationNotAllowed -> "Вход по почте и паролю отключён в этом проекте"
+        SignInError.SiteNotAllowed -> "Вход с этого адреса не разрешён настройками проекта. Сообщите администратору"
         SignInError.Unknown -> "Не удалось войти. Попробуйте ещё раз"
     }
 
