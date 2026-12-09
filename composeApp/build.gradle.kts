@@ -239,3 +239,9 @@ android {
     }
 }
 
+// The web bundle targets the Firebase project chosen by FIREBASE_ENV (prod/dev), see
+// webpack.config.d/firebase-env.js. Make it a webpack input so switching it rebuilds the bundle.
+tasks.withType<org.jetbrains.kotlin.gradle.targets.js.webpack.KotlinWebpack>().configureEach {
+    inputs.property("firebaseEnv", providers.environmentVariable("FIREBASE_ENV").orElse("prod"))
+}
+

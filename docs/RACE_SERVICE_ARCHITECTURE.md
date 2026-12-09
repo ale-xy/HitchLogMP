@@ -247,7 +247,7 @@ logs/{logId}                существующая коллекция
 | **C. Kotlin/JS + React через kotlin-wrappers** | Один язык; общие KMP-модули подключаются напрямую; готовые компоненты: MUI (адаптивная вёрстка), TanStack Table (сортировка, фильтры, группировка), TanStack Virtual | Код в React-стиле, примеры в документации на TS; для библиотек без обёрток (Leaflet, togeojson) нужны свои `external`-объявления |
 | D. TypeScript/React | Лучший DX и экосистема | Два языка, логика через `@JsExport`, дублирование моделей |
 
-**Выбор: C.** JetBrains kotlin-wrappers активно поддерживаются (есть `kotlin-react`, `kotlin-mui-material`, `kotlin-tanstack-react-table`, `kotlin-tanstack-react-virtual`). Мобильная версия консоли — та же консоль с адаптивной MUI-вёрсткой. Хостинг — Firebase Hosting (отдельный сайт `gma-gonki.web.app` + dev-сайт, позже можно свой домен). Предусловие — вынести domain и data из `composeApp` в общий модуль `:shared`.
+**Выбор: C.** JetBrains kotlin-wrappers активно поддерживаются (есть `kotlin-react`, `kotlin-mui-material`, `kotlin-tanstack-react-table`, `kotlin-tanstack-react-virtual`). Мобильная версия консоли — та же консоль с адаптивной MUI-вёрсткой. Хостинг — Firebase Hosting (отдельный сайт `gma-gonki.web.app` в prod-проекте + dev-сайт `gma-gonki-test.web.app` в dev-проекте, позже можно свой домен). Предусловие — вынести domain и data из `composeApp` в общий модуль `:shared`.
 
 ## 7. Этапы
 
@@ -260,6 +260,9 @@ logs/{logId}                существующая коллекция
 - Каркас `:webConsole` (Kotlin/JS + React + MUI), сайт `gma-gonki.web.app` в Firebase Hosting.
 - Переход на Blaze: бюджет, «рубильник», автоочистка образов; каркас Cloud Functions; эмулятор Firebase для локальной разработки и тестов Rules.
 - Отдельный dev-проект `hitchlogmp-dev` (ветка `develop` → dev-проект, `master` → prod) и повторяемый скрипт настройки проекта на `gcloud`/`firebase` вместо ручной настройки в консоли.
+  - Скрипт: `scripts/firebase-setup/setup.sh --env prod|dev --check|--apply`, параметры — `scripts/firebase-setup/env/{prod,dev}.conf` (без секретов; ID платёжного аккаунта и uid организатора — переменные окружения). Вручную остаются: OAuth consent screen, инициализация Authentication, регистрация Android/iOS-приложений и SHA, ограничения API-ключей (см. README скрипта).
+  - Сайты Hosting: имя сайта глобально и после удаления не освобождается, поэтому dev-проект получает новые сайты `hitchlogmp-dev` (приложение) и `gma-gonki-test` (консоль). Старые `hitchlog-dev` и `gma-gonki-dev` остаются в prod-проекте, пока CI не переключён (1.8), потом — отключить или редирект.
+  - Веб-сборка выбирает проект по `FIREBASE_ENV=dev|prod` (по умолчанию prod). Android и iOS пока на prod; план — debug-сборка Android и отдельная схема iOS на dev.
 
 ### Этап 2. MVP
 Консоль:

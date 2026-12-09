@@ -1,12 +1,22 @@
 {
   "projects": {
-    "default": "hitchlogmp"
+    "default": "hitchlogmp-dev",
+    "dev": "hitchlogmp-dev",
+    "prod": "hitchlogmp"
   },
   "targets": {
     "hitchlogmp": {
       "hosting": {
+        "prod": ["hitchlog"],
+        "console-prod": ["gma-gonki"],
         "dev": ["hitchlog-dev"],
-        "prod": ["hitchlog"]
+        "console-dev": ["gma-gonki-dev"]
+      }
+    },
+    "hitchlogmp-dev": {
+      "hosting": {
+        "dev": ["hitchlogmp-dev"],
+        "console-dev": ["gma-gonki-test"]
       }
     }
   }

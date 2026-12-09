@@ -88,7 +88,7 @@ All use `ViewState<T>`: Loading, Show(value), Error(error)
 
 **Firebase:** All queries must filter by `userId`
 
-**Firestore rules:** `firestore.rules` (tests in `firestore-tests/`). Logs, records and history are owner-only; records are soft-deleted, history is append-only. `roles/{uid}` is readable only by its owner and is never written by clients — roles are set in the Firebase Console or via Admin SDK. Any new collection is closed until rules and tests are added. Rules are deployed manually: `firebase deploy --only firestore:rules --project hitchlogmp`
+**Firestore rules:** `firestore.rules` (tests in `firestore-tests/`). Logs, records and history are owner-only; records are soft-deleted, history is append-only. `roles/{uid}` is readable only by its owner and is never written by clients — roles are set in the Firebase Console or via Admin SDK. Any new collection is closed until rules and tests are added. Rules are deployed manually, dev first: `firebase deploy --only firestore:rules --project dev`, then `--project prod` (aliases in `.firebaserc`; the default project is dev). `scripts/firebase-setup/setup.sh --env prod|dev --check --only rules` shows whether the deployed rules match the file.
 
 **Explicit Backing Fields (Kotlin 2.3+):**
 
@@ -143,10 +143,21 @@ val events: Flow<T> = _events.receiveAsFlow()
 
 ## CI/CD & Deployment
 
-### Web Deployment (Automatic)
-- **Dev:** Push to `develop` → https://hitchlog-dev.web.app
-- **Prod:** Push to `master` → https://hitchlog.web.app
-- Manual: `./deploy-dev.sh`, `./deploy-prod.sh`, `./deploy-both.sh`
+### Firebase projects
+| Env | Project | Branch | Hosting sites (`.firebaserc` targets) |
+|---|---|---|---|
+| prod | `hitchlogmp` | `master` | `prod` → `hitchlog`, `console-prod` → `gma-gonki` |
+| dev | `hitchlogmp-dev` | `develop` | `dev` → `hitchlogmp-dev`, `console-dev` → `gma-gonki-test` |
+
+- `.firebaserc` aliases: `dev`, `prod`; `default` is dev. Always pass `--project dev|prod` explicitly.
+- Old dev sites `hitchlog-dev` / `gma-gonki-dev` stay in the prod project (site IDs can't move or be reused) as transitional targets until CI is switched (ROADMAP 1.8).
+- Project setup (APIs, billing budget, Pub/Sub, Storage, Hosting sites, Auth, organizer) is scripted: `scripts/firebase-setup/setup.sh --env prod|dev --check` (read-only) / `--apply`. See `scripts/firebase-setup/README.md` for what stays manual.
+- Web build target project: `FIREBASE_ENV=dev|prod` (default `prod`) picks `FirebasePublicConfig.dev/prod` and the matching secrets (`firebase.dev.*` keys in `local.properties` for dev). Android/iOS use prod.
+
+### Web Deployment
+- **Dev (CI, until 1.8):** Push to `develop` → https://hitchlog-dev.web.app (prod project, prod config)
+- **Prod (CI):** Push to `master` → https://hitchlog.web.app
+- Manual: `./deploy-dev.sh` (dev project → https://hitchlogmp-dev.web.app), `./deploy-prod.sh` (prod), `./deploy-both.sh` (both, one after another)
 
 ### Android Release (Tag-triggered)
 1. Push tag: `git tag v0.2.0 && git push origin v0.2.0`
