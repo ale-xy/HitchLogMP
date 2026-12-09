@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -22,6 +23,7 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
 import org.gmautostop.hitchlogmp.dateFormat
 import org.gmautostop.hitchlogmp.dateTimeFormat
 import org.gmautostop.hitchlogmp.domain.AppError
@@ -30,7 +32,7 @@ import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.domain.repository.Repository
 import org.gmautostop.hitchlogmp.domain.repository.Response
-import org.gmautostop.hitchlogmp.localTZDateTime
+import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.parseFlexibleTime
 import org.gmautostop.hitchlogmp.timeFormat
 import org.lighthousegames.logging.logging
@@ -51,8 +53,11 @@ interface EditRecordCallbacks {
     fun delete()
 }
 
+/** Placeholder until the chronicle (and so its time zone) is loaded; never shown or saved. */
+private val PLACEHOLDER_RECORD = HitchLogRecord(time = LocalDateTime(1970, 1, 1, 0, 0))
+
 data class EditRecordUiState(
-    val record: HitchLogRecord = HitchLogRecord(),
+    val record: HitchLogRecord = PLACEHOLDER_RECORD,
     val dateText: String = "",
     val timeValue: TextFieldValue = TextFieldValue(""),
     val validationError: String? = null,
@@ -89,9 +94,31 @@ class EditRecordViewModel(
     // For time normalization debouncing
     private var timeNormalizationJob: Job? = null
 
+    // The chronicle's zone: record times are entered and shown in it. Set before the form is shown
+    // (isLoading stays true until then).
+    private var timeZone: TimeZone = TimeZone.currentSystemDefault()
+
+    private fun now(): LocalDateTime = Clock.System.now().toLocalDateTime(timeZone)
+
     init {
+        viewModelScope.launch {
+            when (val logResponse = repository.getLog(logId).first { it !is Response.Loading }) {
+                is Response.Success -> {
+                    timeZone = logResponse.data.chronicleTimeZone
+                    loadRecord()
+                }
+                is Response.Failure -> {
+                    log.e { "Failed to load chronicle $logId: ${logResponse.error.displayMessage}" }
+                    uiState.update { it.copy(isLoading = false, error = logResponse.error) }
+                }
+                is Response.Loading -> Unit
+            }
+        }
+    }
+
+    private fun loadRecord() {
         if (recordId.isNullOrEmpty()) {
-            val newRecord = HitchLogRecord(type = itemType)
+            val newRecord = HitchLogRecord(time = now(), type = itemType)
             uiState.value = EditRecordUiState(
                 record = newRecord,
                 dateText = dateFormat.format(newRecord.time.date),
@@ -145,7 +172,7 @@ class EditRecordViewModel(
                                 
                                 // Combine restOn + currentTime to compute elapsed
                                 combine(_currentTime, uiState) { now, state ->
-                                    val nowLocal = now.localTZDateTime()
+                                    val nowLocal = now.toLocalDateTime(timeZone)
                                 val elapsed = minutesBetween(restOnRecord.time, nowLocal)
                                 uiState.update { 
                                     it.copy(
@@ -251,7 +278,7 @@ class EditRecordViewModel(
             dateTimeFormat.parse("${uiState.value.dateText} ${uiState.value.timeValue.text}")
         } catch (e: Exception) {
             log.e(err = e) { "Failed to parse date for adjustment: ${uiState.value.dateText} ${uiState.value.timeValue.text}" }
-            Clock.System.now().localTZDateTime()
+            now()
         }
         
         val adjusted = current.date.plus(days, DateTimeUnit.DAY)
@@ -268,12 +295,12 @@ class EditRecordViewModel(
             dateTimeFormat.parse("${uiState.value.dateText} ${uiState.value.timeValue.text}")
         } catch (e: Exception) {
             log.e(err = e) { "Failed to parse time for adjustment: ${uiState.value.dateText} ${uiState.value.timeValue.text}" }
-            Clock.System.now().localTZDateTime()
+            now()
         }
         
-        val adjusted = current.toInstant(TimeZone.currentSystemDefault())
-            .plus(minutes, DateTimeUnit.MINUTE, TimeZone.currentSystemDefault())
-            .localTZDateTime()
+        val adjusted = current.toInstant(timeZone)
+            .plus(minutes, DateTimeUnit.MINUTE, timeZone)
+            .toLocalDateTime(timeZone)
         
         uiState.update { 
             it.copy(
@@ -291,7 +318,7 @@ class EditRecordViewModel(
             current.originalTime
         } else {
             // New record - set to current time
-            Clock.System.now().localTZDateTime()
+            now()
         }
         
         uiState.update { 
