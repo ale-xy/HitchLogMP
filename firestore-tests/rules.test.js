@@ -237,6 +237,36 @@ describe("stranger (another signed-in user)", () => {
   });
 });
 
+// TEMPORARY rule (canReadLogChildren): the app subscribes to records of a new log before the log
+// reaches the server. Remove these tests together with the rule.
+describe("log not on the server yet (temporary rule)", () => {
+  test("the owner can subscribe to records and history of a log that does not exist yet", async () => {
+    const db = signedIn(OWNER);
+    await assertSucceeds(getDocs(query(collection(db, "logs/new-log/records"), orderBy("timestamp"))));
+    await assertSucceeds(getDocs(collection(db, "logs/new-log/records/r/history")));
+    await assertSucceeds(getDoc(doc(db, "logs/new-log/records/r")));
+  });
+
+  test("records stay writable only by the owner once the log exists", async () => {
+    const db = signedIn(OWNER);
+    await assertSucceeds(setDoc(doc(db, "logs/new-log"), { ...logData(OWNER), id: "new-log" }));
+    await assertSucceeds(setDoc(doc(db, "logs/new-log/records/r"), recordData()));
+    await assertFails(setDoc(doc(signedIn(STRANGER), "logs/new-log/records/r2"), recordData()));
+    await assertFails(getDocs(collection(signedIn(STRANGER), "logs/new-log/records")));
+  });
+
+  test("nobody can add records or history to a log that does not exist", async () => {
+    const db = signedIn(OWNER);
+    await assertFails(setDoc(doc(db, "logs/missing/records/r"), recordData()));
+    await assertFails(setDoc(doc(db, "logs/missing/records/r/history/h"), historyData()));
+  });
+
+  test("unauthenticated users still cannot read records of a missing log", async () => {
+    const db = env.unauthenticatedContext().firestore();
+    await assertFails(getDocs(collection(db, "logs/missing/records")));
+  });
+});
+
 describe("unauthenticated", () => {
   beforeEach(() => seed());
 

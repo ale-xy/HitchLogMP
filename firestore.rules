@@ -25,6 +25,19 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/logs/$(logId)).data.userId == request.auth.uid;
     }
 
+    // TEMPORARY (remove when the app retries snapshot listeners on PERMISSION_DENIED):
+    // reading records/history is also allowed while the log does not exist on the server yet.
+    // The app writes a new log with a 100 ms timeout and opens it at once; its records listener
+    // can reach the server before the log does (or before queued offline writes on reconnect),
+    // get() sees no log, the listener fails with permission-denied and is not re-attached.
+    // Trade-off while this is in place: records of a deleted log (the app deletes only the log
+    // document) are readable by any signed-in user who knows the log ID (random, not listable).
+    // Writes stay owner-only (ownsLog): writes reach the server in order, the log first.
+    function canReadLogChildren(logId) {
+      let log = /databases/$(database)/documents/logs/$(logId);
+      return signedIn() && (!exists(log) || get(log).data.userId == request.auth.uid);
+    }
+
     match /logs/{logId} {
       // resource == null: reading a missing (e.g. deleted) log returns "not found",
       // not "permission denied".
@@ -38,13 +51,15 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.userId == request.auth.uid;
 
       match /records/{recordId} {
-        allow read, create, update: if ownsLog(logId);
+        allow read: if canReadLogChildren(logId);  // TEMPORARY, see canReadLogChildren
+        allow create, update: if ownsLog(logId);
         // Records are soft-deleted (deleted = true).
         allow delete: if false;
 
         match /history/{historyId} {
           // Append-only: each history entry is a new document.
-          allow read, create: if ownsLog(logId);
+          allow read: if canReadLogChildren(logId);  // TEMPORARY, see canReadLogChildren
+          allow create: if ownsLog(logId);
           allow update, delete: if false;
         }
       }
