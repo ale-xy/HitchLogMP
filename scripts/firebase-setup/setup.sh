@@ -132,6 +132,20 @@ words_minus() {
   echo "${out# }"
 }
 
+# Like words_minus, for HTTP referrers: a referrer without a scheme ("site.web.app/*")
+# matches both http and https, so it covers a required "https://site.web.app/*".
+referrers_minus() {
+  local w a found out=""
+  for w in $1; do
+    found=0
+    for a in $2; do
+      if [ "$a" = "$w" ] || [ "$a" = "${w#*://}" ]; then found=1; break; fi
+    done
+    [ "$found" -eq 1 ] || out="$out $w"
+  done
+  echo "${out# }"
+}
+
 run() { # echo and run a command that changes something
   printf '  + %s\n' "$*"
   "$@"
@@ -443,7 +457,7 @@ check_rules() {
   if [ "$API_CODE" != "200" ]; then
     report ERROR rules "HTTP $API_CODE: $(api_error)"; STATE=ERROR; return
   fi
-  echo "$API_BODY" | jq -r '.source.files[0].content' >"$TMP_DIR/deployed.rules"
+  echo "$API_BODY" | jq -j '.source.files[0].content' >"$TMP_DIR/deployed.rules"
   if diff -q <(sed -e 's/[[:space:]]*$//' "$TMP_DIR/deployed.rules") <(sed -e 's/[[:space:]]*$//' "$REPO_ROOT/firestore.rules") >/dev/null; then
     report OK rules "deployed rules match firestore.rules (released $updated)"; STATE=OK
   else
@@ -624,7 +638,7 @@ check_apikey() {
   fi
   local referrers missing
   referrers="$(echo "$web" | jq -r '.[0].restrictions.browserKeyRestrictions.allowedReferrers[]?' | tr '\n' ' ')"
-  missing="$(words_minus "$WEB_API_KEY_REFERRERS" "$referrers")"
+  missing="$(referrers_minus "$WEB_API_KEY_REFERRERS" "$referrers")"
   if [ -z "$referrers" ]; then
     report DIFFERS apikey "web key \"$WEB_API_KEY_DISPLAY_NAME\" has no HTTP referrer restriction"; STATE=MANUAL
   elif [ -n "$missing" ]; then
