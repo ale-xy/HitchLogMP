@@ -45,6 +45,8 @@ composeApp/src/
     di/         # appModule (ViewModels, formatters, SortPreferences), initKoin = dataModule + appModule + platformModule
     export/     # ChronicleFormatter, FileSaver, createZipArchive (expect)
     ui/         # Screens, ViewModels, Navigation
+    ui/timezone/  # TimeZoneNames (expect/actual: Android ICU, iOS NSTimeZone, JS Intl) + pure option/label functions;
+                  # name language comes from the time_zone_names_language string resource, not the device locale
   androidMain/  # Android entry point
   iosMain/      # iOS entry point
   jsMain/       # Web entry point

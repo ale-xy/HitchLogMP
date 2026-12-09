@@ -17,6 +17,8 @@ import org.gmautostop.hitchlogmp.ui.hitchlog.HitchLogViewModel
 import org.gmautostop.hitchlogmp.ui.loglist.LogListViewModel
 import org.gmautostop.hitchlogmp.ui.loglist.SortPreferences
 import org.gmautostop.hitchlogmp.ui.recordedit.EditRecordViewModel
+import org.gmautostop.hitchlogmp.ui.timezone.TimeZoneNames
+import org.gmautostop.hitchlogmp.ui.timezone.platformTimeZoneNames
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
@@ -26,11 +28,14 @@ val appModule = module {
     // live in :shared — see dataModule.
     single { SortPreferences() }
 
+    // Zone names from the platform (expect/actual): Android ICU, iOS NSTimeZone, JS Intl
+    single<TimeZoneNames> { platformTimeZoneNames() }
+
     // Export formatters
-    single<ChronicleFormatter>(named("text")) { TextChronicleFormatter() }
+    single<ChronicleFormatter>(named("text")) { TextChronicleFormatter(get()) }
     single<ChronicleFormatter>(named("csv")) { CsvChronicleFormatter() }
-    single<ChronicleFormatter>(named("html")) { HtmlChronicleFormatter() }
-    single<ChronicleFormatter>(named("xlsx")) { XlsxChronicleFormatter() }
+    single<ChronicleFormatter>(named("html")) { HtmlChronicleFormatter(get()) }
+    single<ChronicleFormatter>(named("xlsx")) { XlsxChronicleFormatter(get()) }
     
     // Formatter map for easy lookup
     single<Map<ExportFormat, ChronicleFormatter>> {
@@ -56,7 +61,7 @@ val appModule = module {
     // Other ViewModels
     viewModel { LogListViewModel(get(), get(), get(), get()) }
     viewModel { params ->
-        EditLogViewModel(params[0], get(), get())
+        EditLogViewModel(params[0], get(), get(), get())
     }
     viewModel { params ->
         HitchLogViewModel(params[0], get(), get(), get())

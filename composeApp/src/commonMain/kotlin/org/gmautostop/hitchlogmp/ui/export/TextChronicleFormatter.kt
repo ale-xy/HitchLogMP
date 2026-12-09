@@ -11,9 +11,11 @@ import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.export.ChronicleFormatter
 import org.gmautostop.hitchlogmp.formatDateLocale
 import org.gmautostop.hitchlogmp.timeFormatForDisplay
-import org.gmautostop.hitchlogmp.ui.components.formatTimeZone
+import org.gmautostop.hitchlogmp.ui.timezone.TimeZoneNames
+import org.gmautostop.hitchlogmp.ui.timezone.formatTimeZoneFull
+import kotlin.time.Clock
 
-class TextChronicleFormatter : ChronicleFormatter {
+class TextChronicleFormatter(private val timeZoneNames: TimeZoneNames) : ChronicleFormatter {
     
     override suspend fun format(
         log: HitchLog,
@@ -24,7 +26,7 @@ class TextChronicleFormatter : ChronicleFormatter {
         val text = buildString {
             append(log.name)
             append("\n")
-            append("${exportStrings.timeZoneLabel}: ${formatTimeZone(log.chronicleTimeZone)}")
+            append("${exportStrings.timeZoneLabel}: ${formatTimeZoneFull(log.chronicleTimeZone, timeZoneNames, exportStrings.timeZoneNamesLanguage, Clock.System.now())}")
             append("\n\n")
 
             val recordsByDate = records

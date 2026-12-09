@@ -45,36 +45,6 @@ class ChronicleTimeZoneTest {
         assertEquals("UTC", deviceTimeZoneId(TimeZone.UTC))
     }
 
-    // ── searchTimeZoneIds ───────────────────────────────────────────────────
-
-    private val zones = listOf("Europe/Moscow", "America/New_York", "Asia/Jerusalem", "Europe/Berlin", "UTC")
-
-    @Test
-    fun `given empty query when searching zones then all are returned sorted`() {
-        assertEquals(zones.sorted(), searchTimeZoneIds("  ", zones))
-    }
-
-    @Test
-    fun `given query when searching zones then match is case-insensitive substring`() {
-        assertEquals(listOf("Europe/Moscow"), searchTimeZoneIds("moscow", zones))
-        assertEquals(listOf("Europe/Berlin", "Europe/Moscow"), searchTimeZoneIds("EUROPE", zones))
-    }
-
-    @Test
-    fun `given query with space when searching zones then it matches underscore`() {
-        assertEquals(listOf("America/New_York"), searchTimeZoneIds("new york", zones))
-    }
-
-    @Test
-    fun `given query without matches when searching zones then result is empty`() {
-        assertEquals(emptyList(), searchTimeZoneIds("Tokyo", zones))
-    }
-
-    @Test
-    fun `given real zone database when searching Moscow then it is available`() {
-        assertEquals(listOf(MOSCOW_TIME_ZONE_ID), searchTimeZoneIds("Europe/Moscow"))
-    }
-
     // ── storedInstantFor (getNextTime) ──────────────────────────────────────
 
     @Test

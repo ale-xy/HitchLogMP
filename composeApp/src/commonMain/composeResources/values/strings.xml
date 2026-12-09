@@ -243,7 +243,10 @@
     <string name="time_zone_hint">Время записей показывается и вводится в этом поясе. Смена пояса меняет только отображение: сохранённые моменты времени не меняются.</string>
     <string name="time_zone_device">Пояс устройства (%1$s)</string>
     <string name="time_zone_moscow">Москва</string>
-    <string name="time_zone_search_placeholder">Поиск пояса, например Europe/Berlin</string>
+    <string name="time_zone_moscow_device">Москва (пояс устройства)</string>
+    <!-- Language of zone names from the platform (CLDR): follows the UI locale, not the device locale -->
+    <string name="time_zone_names_language">ru</string>
+    <string name="time_zone_search_placeholder">Город, страна или Europe/Berlin</string>
     <string name="time_zone_no_results">Пояс не найден</string>
     <string name="time_zone_selected">Выбран</string>
     <string name="time_zone_change">Изменить часовой пояс</string>

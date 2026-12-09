@@ -27,9 +27,11 @@ import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.export.ChronicleFormatter
 import org.gmautostop.hitchlogmp.formatDateLocale
 import org.gmautostop.hitchlogmp.timeFormatForDisplay
-import org.gmautostop.hitchlogmp.ui.components.formatTimeZone
+import org.gmautostop.hitchlogmp.ui.timezone.TimeZoneNames
+import org.gmautostop.hitchlogmp.ui.timezone.formatTimeZoneFull
+import kotlin.time.Clock
 
-class HtmlChronicleFormatter : ChronicleFormatter {
+class HtmlChronicleFormatter(private val timeZoneNames: TimeZoneNames) : ChronicleFormatter {
     
     override suspend fun format(
         log: HitchLog,
@@ -118,7 +120,7 @@ class HtmlChronicleFormatter : ChronicleFormatter {
                     table("summary-table") {
                         tr {
                             td { text(exportStrings.timeZoneLabel) }
-                            td { text(formatTimeZone(log.chronicleTimeZone)) }
+                            td { text(formatTimeZoneFull(log.chronicleTimeZone, timeZoneNames, exportStrings.timeZoneNamesLanguage, Clock.System.now())) }
                         }
                         tr {
                             td { text(exportStrings.recordsLabel) }

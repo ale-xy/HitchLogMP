@@ -118,6 +118,7 @@ fun EditLogScreen(
             isNewMode = state.isNewMode,
             isSaveEnabled = state.isSaveEnabled,
             showDeleteDialog = state.showDeleteDialog,
+            timeZoneLabel = state.timeZoneLabel,
             timeZonePicker = state.timeZonePicker,
             onAction = onAction,
             onNavigateBack = onNavigateBack
@@ -133,6 +134,7 @@ private fun EditLogContent(
     isNewMode: Boolean,
     isSaveEnabled: Boolean,
     showDeleteDialog: Boolean,
+    timeZoneLabel: String,
     timeZonePicker: TimeZonePickerState?,
     onAction: (EditLogAction) -> Unit,
     onNavigateBack: () -> Unit
@@ -204,7 +206,7 @@ private fun EditLogContent(
 
             // Time zone row — opens the picker
             TimeZoneRow(
-                timeZoneId = log.timeZone,
+                label = timeZoneLabel,
                 onClick = { onAction(EditLogAction.OnTimeZoneClick) }
             )
 
@@ -391,13 +393,15 @@ private class EditLogStatePreviewProvider : PreviewParameterProvider<EditLogStat
                 userId = "user1",
                 name = "Москва → Санкт-Петербург",
                 team = "Иванов + Сидорова",
-                comment = "Тренировочная гонка"
+                comment = "Тренировочная гонка",
+                timeZone = "Europe/Moscow"
             ),
             isLoading = false,
             error = null,
             showDeleteDialog = false,
             isNewMode = false,
-            isSaveEnabled = true
+            isSaveEnabled = true,
+            timeZoneLabel = "Москва, UTC+03:00"
         ),
         EditLogState(
             log = HitchLog(id = "log1", userId = "user1", name = "Москва → Санкт-Петербург"),

@@ -8,20 +8,34 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import hitchlogmp.composeapp.generated.resources.Res
+import hitchlogmp.composeapp.generated.resources.time_zone_names_language
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import org.gmautostop.hitchlogmp.data.AuthService
 import org.gmautostop.hitchlogmp.domain.AppError
+import org.gmautostop.hitchlogmp.domain.logic.MOSCOW_TIME_ZONE_ID
 import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.domain.logic.deviceTimeZoneId
-import org.gmautostop.hitchlogmp.domain.logic.searchTimeZoneIds
+import org.gmautostop.hitchlogmp.domain.logic.timeZoneOrDevice
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.LogColor
 import org.gmautostop.hitchlogmp.domain.repository.Repository
 import org.gmautostop.hitchlogmp.domain.repository.Response
+import org.gmautostop.hitchlogmp.ui.timezone.TimeZoneNames
+import org.gmautostop.hitchlogmp.ui.timezone.TimeZoneOption
+import org.gmautostop.hitchlogmp.ui.timezone.buildTimeZoneOptions
+import org.gmautostop.hitchlogmp.ui.timezone.filterTimeZoneOptions
+import org.gmautostop.hitchlogmp.ui.timezone.formatTimeZoneShort
+import org.gmautostop.hitchlogmp.ui.timezone.nameOf
+import org.jetbrains.compose.resources.getString
 import org.lighthousegames.logging.logging
+import kotlin.time.Clock
 
 data class EditLogState(
     val log: HitchLog? = null,
@@ -30,22 +44,31 @@ data class EditLogState(
     val showDeleteDialog: Boolean = false,
     val isNewMode: Boolean = true,
     val isSaveEnabled: Boolean = false,
+    /** The chronicle's zone for the settings row: "Москва, UTC+03:00"; empty until resolved. */
+    val timeZoneLabel: String = "",
     /** Open time zone picker, or null when it is closed. */
     val timeZonePicker: TimeZonePickerState? = null,
 )
 
 /**
  * @param query Search text
- * @param results Zone ids matching [query]
- * @param selectedId Id the chronicle's times are shown in now (resolved, never null)
- * @param deviceId Device zone id ("пояс устройства" shortcut)
+ * @param results Zones matching [query]; with an empty query the selected zone is first
+ * @param selectedId Zone the chronicle's times are shown in now (resolved, never null)
+ * @param deviceId Device zone id
+ * @param deviceName Device zone name for the "device zone" shortcut ("Израиль")
+ * @param isLoading True while zone names are being resolved
  */
 data class TimeZonePickerState(
     val query: String = "",
-    val results: List<String>,
+    val results: List<TimeZoneOption> = emptyList(),
     val selectedId: String,
     val deviceId: String,
-)
+    val deviceName: String,
+    val isLoading: Boolean = true,
+) {
+    /** One "Москва (пояс устройства)" shortcut instead of two shortcuts for the same zone. */
+    val isDeviceMoscow: Boolean get() = deviceId == MOSCOW_TIME_ZONE_ID
+}
 
 sealed interface EditLogAction {
     data class OnNameChange(val name: String) : EditLogAction
@@ -71,7 +94,10 @@ sealed interface EditLogEvent {
 class EditLogViewModel(
     private val logId: String,
     private val repository: Repository,
-    private val authService: AuthService
+    private val authService: AuthService,
+    private val timeZoneNames: TimeZoneNames,
+    /** Language of zone names: from the UI string resources, not from the device locale. */
+    private val timeZoneNamesLanguage: suspend () -> String = { getString(Res.string.time_zone_names_language) },
 ): ViewModel() {
     val state: StateFlow<EditLogState>
         field = MutableStateFlow(EditLogState(isNewMode = logId.isEmpty()))
@@ -81,7 +107,23 @@ class EditLogViewModel(
 
     private var watchJob: Job? = null
 
+    /** All picker options, built when the picker opens (zone names take a few hundred platform calls). */
+    private var timeZoneOptions: List<TimeZoneOption> = emptyList()
+
     init {
+        // Keep the settings row label in sync with the chronicle's zone
+        viewModelScope.launch {
+            state.map { it.log?.timeZone to (it.log != null) }
+                .distinctUntilChanged()
+                .collect { (timeZoneId, hasLog) ->
+                    if (!hasLog) return@collect
+                    val label = formatTimeZoneShort(
+                        timeZoneOrDevice(timeZoneId), timeZoneNames, timeZoneNamesLanguage(), Clock.System.now()
+                    )
+                    state.update { it.copy(timeZoneLabel = label) }
+                }
+        }
+
         viewModelScope.launch {
             val userId = authService.currentUser.value?.id
 
@@ -187,23 +229,46 @@ class EditLogViewModel(
 
     private fun openTimeZonePicker() {
         val log = state.value.log ?: return
+        val selectedId = log.chronicleTimeZone.id
+        val deviceId = TimeZone.currentSystemDefault().id
         state.update {
             it.copy(
-                timeZonePicker = TimeZonePickerState(
-                    results = searchTimeZoneIds(""),
-                    selectedId = log.chronicleTimeZone.id,
-                    deviceId = TimeZone.currentSystemDefault().id,
-                )
+                timeZonePicker = TimeZonePickerState(selectedId = selectedId, deviceId = deviceId, deviceName = "")
             )
+        }
+        viewModelScope.launch {
+            val language = timeZoneNamesLanguage()
+            val (options, deviceName) = withContext(Dispatchers.Default) {
+                buildTimeZoneOptions(
+                    ids = TimeZone.availableZoneIds,
+                    names = timeZoneNames,
+                    languageTag = language,
+                    now = Clock.System.now(),
+                    selectedId = selectedId,
+                    preferredIds = listOf(deviceId, MOSCOW_TIME_ZONE_ID),
+                ) to timeZoneNames.nameOf(deviceId, language)
+            }
+            timeZoneOptions = options
+            state.update { current ->
+                val picker = current.timeZonePicker ?: return@update current
+                current.copy(
+                    timeZonePicker = picker.copy(
+                        deviceName = deviceName,
+                        results = filterTimeZoneOptions(options, picker.query, picker.selectedId),
+                        isLoading = false
+                    )
+                )
+            }
         }
     }
 
     private fun updateTimeZoneQuery(query: String) {
         state.update { current ->
+            val picker = current.timeZonePicker ?: return@update current
             current.copy(
-                timeZonePicker = current.timeZonePicker?.copy(
+                timeZonePicker = picker.copy(
                     query = query,
-                    results = searchTimeZoneIds(query)
+                    results = filterTimeZoneOptions(timeZoneOptions, query, picker.selectedId)
                 )
             )
         }

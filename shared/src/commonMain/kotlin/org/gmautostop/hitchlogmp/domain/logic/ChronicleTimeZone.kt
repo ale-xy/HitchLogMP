@@ -38,20 +38,6 @@ val HitchLog.chronicleTimeZone: TimeZone
     get() = timeZoneOrDevice(timeZone)
 
 /**
- * Zone ids for a picker, sorted, filtered by [query]: case-insensitive substring,
- * spaces match '_' (so "new york" finds "America/New_York").
- */
-fun searchTimeZoneIds(
-    query: String,
-    available: Collection<String> = TimeZone.availableZoneIds,
-): List<String> {
-    val normalized = query.trim().replace(' ', '_')
-    return available
-        .filter { normalized.isEmpty() || it.contains(normalized, ignoreCase = true) }
-        .sorted()
-}
-
-/**
  * The moment a record is stored with (see [storedTimeFor]), with [entered] and [existing]
  * interpreted in the chronicle's [timeZone].
  *

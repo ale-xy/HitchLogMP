@@ -11,11 +11,13 @@ import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordHistoryEntry
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.export.ChronicleFormatter
 import org.gmautostop.hitchlogmp.timeFormatForDisplay
-import org.gmautostop.hitchlogmp.ui.components.formatTimeZone
+import org.gmautostop.hitchlogmp.ui.timezone.TimeZoneNames
+import org.gmautostop.hitchlogmp.ui.timezone.formatTimeZoneFull
+import kotlin.time.Clock
 import org.gmautostop.hitchlogmp.ui.export.xlsx.XlsxArchiver
 import org.gmautostop.hitchlogmp.ui.export.xlsx.XlsxBuilder
 
-class XlsxChronicleFormatter : ChronicleFormatter {
+class XlsxChronicleFormatter(private val timeZoneNames: TimeZoneNames) : ChronicleFormatter {
     
     override suspend fun format(
         log: HitchLog,
@@ -57,7 +59,7 @@ class XlsxChronicleFormatter : ChronicleFormatter {
                 dataRow(exportStrings.liftsLabel, lifts)
                 dataRow(exportStrings.checkpointsLabel, checkpoints)
                 dataRow(exportStrings.restUsedFull, "${formatMinutes(restMin)}/$restDivisions")
-                dataRow(exportStrings.timeZoneLabel, formatTimeZone(log.chronicleTimeZone))
+                dataRow(exportStrings.timeZoneLabel, formatTimeZoneFull(log.chronicleTimeZone, timeZoneNames, exportStrings.timeZoneNamesLanguage, Clock.System.now()))
             }
 
             // Add history sheets if available
