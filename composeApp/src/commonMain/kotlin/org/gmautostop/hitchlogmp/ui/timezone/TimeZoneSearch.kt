@@ -7,13 +7,14 @@ import kotlin.math.abs
  *
  * @param nameMatch Matched range in [TimeZoneOption.name], or null
  * @param idMatch Matched range in [TimeZoneOption.id]; only when the name didn't match
- * @param offsetMatch True when the query is an offset and the zone's offset matches it
+ * @param offsetMatch Matched range in the displayed offset ([TimeZoneOption.offsetText], "UTC+04:30"):
+ *   sign and hours ("+04") for an hours-only query, sign, hours and minutes ("+04:30") otherwise; or null
  */
 data class TimeZoneMatch(
     val option: TimeZoneOption,
     val nameMatch: IntRange? = null,
     val idMatch: IntRange? = null,
-    val offsetMatch: Boolean = false,
+    val offsetMatch: IntRange? = null,
 )
 
 /**
@@ -48,25 +49,42 @@ internal fun transliterate(normalizedQuery: String): String = buildString {
  * Offset from a query like "3", "03", "+3", "-3", "−3", "+03:00", "5:30", "0530", "UTC+3", "GMT-4", "utc 3".
  *
  * @param sign +1 or −1; null when the query has no sign (matches both)
+ * @param minutes Null for an hours-only query: it matches any minutes (+04:00 and +04:30)
  */
-data class OffsetQuery(val sign: Int?, val hours: Int, val minutes: Int) {
-    private val absSeconds: Int get() = hours * 3600 + minutes * 60
+data class OffsetQuery(val sign: Int?, val hours: Int, val minutes: Int?) {
 
-    fun matches(offsetSeconds: Int): Boolean = when (sign) {
-        null -> abs(offsetSeconds) == absSeconds
-        else -> offsetSeconds == sign * absSeconds
+    fun matches(offsetSeconds: Int): Boolean {
+        val absSeconds = abs(offsetSeconds)
+        val signMatches = when (sign) {
+            null -> true
+            1 -> offsetSeconds >= 0
+            else -> offsetSeconds <= 0
+        }
+        val timeMatches = if (minutes == null) {
+            absSeconds / 3600 == hours
+        } else {
+            absSeconds == hours * 3600 + minutes * 60
+        }
+        return signMatches && timeMatches
     }
+
+    /** Range to highlight in "UTC+04:30": "+04" for an hours-only query, "+04:30" with minutes. */
+    val highlight: IntRange
+        get() = OFFSET_SIGN_INDEX..OFFSET_SIGN_INDEX + if (minutes == null) 2 else 5
 }
+
+/** Index of the sign in "UTC+04:30". */
+private const val OFFSET_SIGN_INDEX = 3
 
 private val OFFSET_QUERY = Regex("""^(?:utc|gmt)?\s*([+\-−])?\s*(\d{1,2})(?::?(\d{2}))?$""")
 
-/** Null if the query doesn't look like an offset. Hours only → minutes 00. */
+/** Null if the query doesn't look like an offset. */
 fun parseOffsetQuery(query: String): OffsetQuery? {
     val match = OFFSET_QUERY.matchEntire(query.trim().lowercase()) ?: return null
     val (signText, hoursText, minutesText) = match.destructured
     val hours = hoursText.toInt()
-    val minutes = minutesText.ifEmpty { "0" }.toInt()
-    if (hours > 14 || minutes >= 60) return null
+    val minutes = minutesText.ifEmpty { null }?.toInt()
+    if (hours > 14 || (minutes != null && minutes >= 60)) return null
     val sign = when (signText) {
         "+" -> 1
         "" -> null
@@ -81,7 +99,8 @@ fun parseOffsetQuery(query: String): OffsetQuery? {
  * also finds zones with that offset.
  *
  * Order: name starts with the query → query inside the name → only the id matched → only the offset
- * matched (positive offsets first, then negative); ties — alphabetically ([timeZoneOptionOrder]).
+ * matched (positive offsets first, then negative, then by minutes: +04:00 before +04:30);
+ * ties — alphabetically ([timeZoneOptionOrder]).
  */
 fun searchTimeZones(options: List<TimeZoneOption>, query: String): List<TimeZoneMatch> {
     val q = normalizeForSearch(query.trim())
@@ -89,7 +108,7 @@ fun searchTimeZones(options: List<TimeZoneOption>, query: String): List<TimeZone
     val latin = transliterate(q)
     val offsetQuery = parseOffsetQuery(query)
 
-    data class Ranked(val match: TimeZoneMatch, val rank: Int, val signOrder: Int)
+    data class Ranked(val match: TimeZoneMatch, val rank: Int, val signOrder: Int, val minutes: Int)
 
     return options.mapNotNull { option ->
         val name = normalizeForSearch(option.name)
@@ -101,12 +120,12 @@ fun searchTimeZones(options: List<TimeZoneOption>, query: String): List<TimeZone
             latin.isNotEmpty() && latin != q && id.indexOf(latin) >= 0 -> id.indexOf(latin).let { it until it + latin.length }
             else -> null
         }
-        val offsetMatch = offsetQuery?.matches(option.offset.totalSeconds) == true
+        val offsetMatch = offsetQuery?.takeIf { it.matches(option.offset.totalSeconds) }?.highlight
         val rank = when {
             nameIndex == 0 -> 0
             nameIndex > 0 -> 1
             idMatch != null -> 2
-            offsetMatch -> 3
+            offsetMatch != null -> 3
             else -> return@mapNotNull null
         }
         Ranked(
@@ -118,10 +137,11 @@ fun searchTimeZones(options: List<TimeZoneOption>, query: String): List<TimeZone
             ),
             rank = rank,
             signOrder = if (rank == 3 && option.offset.totalSeconds < 0) 1 else 0,
+            minutes = if (rank == 3) abs(option.offset.totalSeconds) % 3600 else 0,
         )
     }
         .sortedWith(
-            compareBy<Ranked>({ it.rank }, { it.signOrder })
+            compareBy<Ranked>({ it.rank }, { it.signOrder }, { it.minutes })
                 .thenBy(timeZoneOptionOrder) { it.match.option }
         )
         .map { it.match }

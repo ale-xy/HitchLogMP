@@ -166,17 +166,18 @@ fun TimeZoneRow(
                 onClick { onClick(); true }
             }
             .clickable(onClick = onClick)
-            .padding(start = 16.dp, top = 14.dp, end = 8.dp, bottom = 14.dp),
+            // Same start padding, icon box and text column as the neighbouring rows of the edit screen
+            .padding(start = 20.dp, top = 14.dp, end = 8.dp, bottom = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Icon(
             imageVector = Icons.Outlined.Schedule,
             contentDescription = null,
             tint = variant,
-            modifier = Modifier.padding(top = 2.dp).size(20.dp)
+            modifier = Modifier.size(24.dp).padding(top = 2.dp)
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(stringResource(Res.string.time_zone_label), style = style(12, 16), color = variant)
+            Text(stringResource(Res.string.time_zone_label), style = TextStyle(fontSize = 14.sp, color = variant))
             Text(label, style = style(15, 22), color = MaterialTheme.colorScheme.onSurface)
             if (isDeviceZone) {
                 DeviceLine(stringResource(Res.string.time_zone_as_device))
@@ -536,7 +537,6 @@ private fun ZoneListRow(
 ) {
     val option = match.option
     val highlight = SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-    val offsetHighlight = if (match.offsetMatch) OFFSET_SIGN_START until option.offsetText.length else null
     val description = stringResource(
         Res.string.time_zone_item_description,
         option.name, option.id, option.offsetText, formatZoneClock(option.offset, clock.value)
@@ -548,7 +548,7 @@ private fun ZoneListRow(
         onClick = onClick,
         horizontalPadding = 24.dp,
         offset = option.offset,
-        offsetText = highlighted(option.offsetText, offsetHighlight, highlight),
+        offsetText = highlighted(option.offsetText, match.offsetMatch, highlight),
         clock = clock,
     ) {
         Text(
@@ -567,9 +567,6 @@ private fun ZoneListRow(
         )
     }
 }
-
-/** In "UTC+03:00" the sign and digits are highlighted, not "UTC". */
-private const val OFFSET_SIGN_START = 3
 
 private fun highlighted(text: String, range: IntRange?, style: SpanStyle): AnnotatedString =
     if (range == null || range.isEmpty() || range.last >= text.length) {
