@@ -239,16 +239,31 @@
 
     <!-- Chronicle time zone -->
     <string name="time_zone_label">Часовой пояс</string>
-    <string name="time_zone_picker_title">Часовой пояс хроники</string>
-    <string name="time_zone_hint">Время записей показывается и вводится в этом поясе. Смена пояса меняет только отображение: сохранённые моменты времени не меняются.</string>
-    <string name="time_zone_device">Пояс устройства (%1$s)</string>
+    <string name="time_zone_picker_title">Часовой пояс</string>
+    <string name="time_zone_hint">Меняет только отображение времени записей</string>
+    <string name="time_zone_as_device">как на устройстве</string>
+    <string name="time_zone_row_description">Часовой пояс: %1$s. Изменить</string>
+    <string name="time_zone_device">Пояс устройства</string>
     <string name="time_zone_moscow">Москва</string>
-    <string name="time_zone_moscow_device">Москва (пояс устройства)</string>
     <!-- Language of zone names from the platform (CLDR): follows the UI locale, not the device locale -->
     <string name="time_zone_names_language">ru</string>
-    <string name="time_zone_search_placeholder">Город, страна или Europe/Berlin</string>
-    <string name="time_zone_no_results">Пояс не найден</string>
-    <string name="time_zone_selected">Выбран</string>
-    <string name="time_zone_change">Изменить часовой пояс</string>
-    <string name="time_zone_search">Поиск</string>
+    <string name="time_zone_search_placeholder">Поиск часового пояса</string>
+    <string name="time_zone_clear_search">Очистить поиск</string>
+    <string name="time_zone_quick_choice">Быстрый выбор</string>
+    <string name="time_zone_found">Найдено: %1$d</string>
+    <string name="time_zone_no_results">Ничего не найдено</string>
+    <!-- Place, IANA id, offset, current time in the zone -->
+    <string name="time_zone_item_description">%1$s, %2$s, %3$s, сейчас %4$s</string>
+    <string name="time_zone_quick_description">%1$s, %2$s, %3$s</string>
+    <string name="time_zone_selected_description">%1$s, выбрано</string>
+    <string name="time_zone_region_europe">Европа</string>
+    <string name="time_zone_region_asia">Азия</string>
+    <string name="time_zone_region_africa">Африка</string>
+    <string name="time_zone_region_america">Америка</string>
+    <string name="time_zone_region_atlantic">Атлантический океан</string>
+    <string name="time_zone_region_australia">Австралия</string>
+    <string name="time_zone_region_pacific">Тихий океан</string>
+    <string name="time_zone_region_indian">Индийский океан</string>
+    <string name="time_zone_region_antarctica">Антарктида</string>
+    <string name="time_zone_region_arctic">Арктика</string>
 </resources>

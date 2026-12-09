@@ -81,7 +81,7 @@ class TimeZoneOptionsTest {
         val options = build(listOf("Europe/Moscow", "America/New_York")).associateBy { it.id }
         assertEquals(UtcOffset(hours = 3), options.getValue("Europe/Moscow").offset)
         assertEquals("UTC+03:00", options.getValue("Europe/Moscow").offsetText)
-        assertEquals("UTC-05:00", options.getValue("America/New_York").offsetText)
+        assertEquals("UTC\u221205:00", options.getValue("America/New_York").offsetText)
     }
 
     @Test
@@ -129,46 +129,102 @@ class TimeZoneOptionsTest {
         assertTrue(options.all { isPlaceZoneId(it.id) })
     }
 
-    // ── filterTimeZoneOptions ───────────────────────────────────────────────
-
-    private val options = build(listOf("Europe/Moscow", "Europe/Berlin", "Asia/Jerusalem", "America/New_York"))
+    // ── groups ──────────────────────────────────────────────────────────────
 
     @Test
-    fun `given empty query when filtering then selected zone is first and others follow`() {
-        val result = filterTimeZoneOptions(options, "  ", selectedId = "Europe/Moscow")
-        assertEquals("Europe/Moscow", result.first().id)
-        assertEquals(options.size, result.size)
+    fun `given zones of several regions when grouping then regions follow the design order`() {
+        val groups = groupTimeZoneOptions(
+            build(listOf("America/New_York", "Indian/Maldives", "Asia/Jerusalem", "Europe/Moscow", "Antarctica/Troll", "Europe/Berlin"))
+        )
+        assertEquals(
+            listOf(TimeZoneRegion.EUROPE, TimeZoneRegion.ASIA, TimeZoneRegion.AMERICA, TimeZoneRegion.INDIAN, TimeZoneRegion.ANTARCTICA),
+            groups.map { it.region }
+        )
+        assertEquals(listOf("Германия", "Москва"), groups.first().options.map { it.name })
     }
 
     @Test
-    fun `given russian name query when filtering then match is case-insensitive`() {
-        assertEquals(listOf("Europe/Berlin"), filterTimeZoneOptions(options, "герм", null).map { it.id })
-        assertEquals(listOf("Europe/Moscow"), filterTimeZoneOptions(options, "МОСК", null).map { it.id })
+    fun `given names with yo and case when sorting then yo sorts as ye and case is ignored`() {
+        val names = FakeTimeZoneNames(
+            mapOf("Europe/Moscow" to "ёлки", "Europe/Berlin" to "Еда", "Europe/Paris" to "ежи", "Europe/Rome" to "Жуки")
+        )
+        val group = groupTimeZoneOptions(
+            buildTimeZoneOptions(listOf("Europe/Moscow", "Europe/Berlin", "Europe/Paris", "Europe/Rome"), names, "ru", now)
+        ).single()
+        assertEquals(listOf("Еда", "ежи", "ёлки", "Жуки"), group.options.map { it.name })
     }
 
     @Test
-    fun `given id query when filtering then it matches the id`() {
-        assertEquals(listOf("Europe/Berlin"), filterTimeZoneOptions(options, "berlin", null).map { it.id })
-        assertEquals(listOf("Europe/Berlin", "Europe/Moscow"), filterTimeZoneOptions(options, "europe/", null).map { it.id })
+    fun `given zone without translation when grouping then it is last in its region`() {
+        val group = groupTimeZoneOptions(build(listOf("America/Santiago", "America/New_York"))).single()
+        assertEquals(listOf("Нью-Йорк", "Santiago"), group.options.map { it.name })
     }
 
     @Test
-    fun `given query with space when filtering then it matches underscore in id`() {
-        assertEquals(listOf("America/New_York"), filterTimeZoneOptions(options, "new york", null).map { it.id })
+    fun `given zone outside the regions when grouping then it is left out`() {
+        val groups = groupTimeZoneOptions(build(listOf("UTC", "Europe/Moscow"), selectedId = "UTC"))
+        assertEquals(listOf("Europe/Moscow"), groups.flatMap { it.options }.map { it.id })
+    }
+
+    // ── quick choices ───────────────────────────────────────────────────────
+
+    private fun option(id: String) = timeZoneOptionOf(id, names, "ru", now)!!
+    private val moscow get() = option("Europe/Moscow")
+    private val berlin get() = option("Europe/Berlin")
+    private val jerusalem get() = option("Asia/Jerusalem")
+
+    @Test
+    fun `given device not in Moscow and device zone selected when listing quick choices then device and Moscow rows`() {
+        assertEquals(
+            listOf(QuickChoiceKind.DEVICE, QuickChoiceKind.MOSCOW),
+            quickChoices(selected = berlin, device = berlin, moscow = moscow).map { it.kind }
+        )
     }
 
     @Test
-    fun `given query without matches when filtering then result is empty`() {
-        assertEquals(emptyList(), filterTimeZoneOptions(options, "Токио", null))
+    fun `given device in Moscow when listing quick choices then one Moscow device row`() {
+        assertEquals(
+            listOf(QuickChoiceKind.MOSCOW_DEVICE),
+            quickChoices(selected = moscow, device = moscow, moscow = moscow).map { it.kind }
+        )
+    }
+
+    @Test
+    fun `given rare zone selected when listing quick choices then it comes first`() {
+        val choices = quickChoices(selected = jerusalem, device = berlin, moscow = moscow)
+        assertEquals(listOf(QuickChoiceKind.SELECTED, QuickChoiceKind.DEVICE, QuickChoiceKind.MOSCOW), choices.map { it.kind })
+        assertEquals("Asia/Jerusalem", choices.first().option.id)
+        assertEquals(
+            listOf(QuickChoiceKind.SELECTED, QuickChoiceKind.MOSCOW_DEVICE),
+            quickChoices(selected = jerusalem, device = moscow, moscow = moscow).map { it.kind }
+        )
     }
 
     // ── labels ──────────────────────────────────────────────────────────────
 
     @Test
-    fun `given chronicle zone when formatting labels then short and full forms are produced`() {
+    fun `given chronicle zone when formatting labels then short form has typographic minus and full form ascii`() {
         val moscow = TimeZone.of("Europe/Moscow")
+        val newYork = TimeZone.of("America/New_York")
         assertEquals("Москва, UTC+03:00", formatTimeZoneShort(moscow, names, "ru", now))
+        assertEquals("Нью-Йорк, UTC−05:00", formatTimeZoneShort(newYork, names, "ru", now))
         assertEquals("Москва (Europe/Moscow, UTC+03:00)", formatTimeZoneFull(moscow, names, "ru", now))
+        assertEquals("Нью-Йорк (America/New_York, UTC-05:00)", formatTimeZoneFull(newYork, names, "ru", now))
         assertEquals("UTC (UTC, UTC)", formatTimeZoneFull(TimeZone.UTC, names, "ru", now))
+    }
+
+    @Test
+    fun `given offsets when formatting for display then zero and half hours are padded`() {
+        assertEquals("UTC+00:00", formatUtcOffsetDisplay(UtcOffset(hours = 0)))
+        assertEquals("UTC+05:30", formatUtcOffsetDisplay(UtcOffset(hours = 5, minutes = 30)))
+        assertEquals("UTC−03:30", formatUtcOffsetDisplay(UtcOffset(hours = -3, minutes = -30)))
+    }
+
+    @Test
+    fun `given offset when formatting clock then wall time wraps around midnight`() {
+        val at = Instant.parse("2026-01-15T22:32:10Z")
+        assertEquals("01:32", formatZoneClock(UtcOffset(hours = 3), at))
+        assertEquals("17:32", formatZoneClock(UtcOffset(hours = -5), at))
+        assertEquals("04:02", formatZoneClock(UtcOffset(hours = 5, minutes = 30), at))
     }
 }

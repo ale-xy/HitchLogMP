@@ -119,6 +119,7 @@ fun EditLogScreen(
             isSaveEnabled = state.isSaveEnabled,
             showDeleteDialog = state.showDeleteDialog,
             timeZoneLabel = state.timeZoneLabel,
+            isDeviceTimeZone = state.isDeviceTimeZone,
             timeZonePicker = state.timeZonePicker,
             onAction = onAction,
             onNavigateBack = onNavigateBack
@@ -135,6 +136,7 @@ private fun EditLogContent(
     isSaveEnabled: Boolean,
     showDeleteDialog: Boolean,
     timeZoneLabel: String,
+    isDeviceTimeZone: Boolean,
     timeZonePicker: TimeZonePickerState?,
     onAction: (EditLogAction) -> Unit,
     onNavigateBack: () -> Unit
@@ -207,6 +209,8 @@ private fun EditLogContent(
             // Time zone row — opens the picker
             TimeZoneRow(
                 label = timeZoneLabel,
+                isDeviceZone = isDeviceTimeZone,
+                isActive = timeZonePicker != null,
                 onClick = { onAction(EditLogAction.OnTimeZoneClick) }
             )
 
