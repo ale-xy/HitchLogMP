@@ -588,6 +588,7 @@ ci_condition() {
 ci_act_as_email() { # name from CI_ACT_AS -> email
   case "$1" in
     compute) echo "$PROJECT_NUMBER-compute@developer.gserviceaccount.com" ;;
+    appspot) echo "$PROJECT_ID@appspot.gserviceaccount.com" ;;
     *) echo "$1@$PROJECT_ID.iam.gserviceaccount.com" ;;
   esac
 }
