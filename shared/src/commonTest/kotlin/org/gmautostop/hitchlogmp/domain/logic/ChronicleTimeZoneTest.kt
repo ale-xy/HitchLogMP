@@ -4,6 +4,7 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
+import org.gmautostop.hitchlogmp.loadTimeZoneDatabase
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
@@ -13,6 +14,10 @@ import kotlin.time.Instant
  * January dates: Moscow is UTC+3, Jerusalem UTC+2 (no DST in winter).
  */
 class ChronicleTimeZoneTest {
+    init {
+        loadTimeZoneDatabase() // before the zone properties below
+    }
+
     private val moscow = TimeZone.of("Europe/Moscow")
     private val jerusalem = TimeZone.of("Asia/Jerusalem")
 

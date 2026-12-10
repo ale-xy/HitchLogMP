@@ -3,6 +3,7 @@ package org.gmautostop.hitchlogmp.data
 import dev.gitlive.firebase.firestore.Timestamp
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
+import org.gmautostop.hitchlogmp.loadTimeZoneDatabase
 import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.domain.model.ChangeType
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
@@ -19,6 +20,10 @@ import kotlin.time.Instant
  * January dates: Moscow UTC+3, Jerusalem UTC+2.
  */
 class FirestoreTimeZoneMappingTest {
+
+    init {
+        loadTimeZoneDatabase() // before the zone properties below
+    }
 
     private val moscow = TimeZone.of("Europe/Moscow")
     private val jerusalem = TimeZone.of("Asia/Jerusalem")
