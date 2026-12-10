@@ -1,0 +1,32 @@
+{
+  "name": "hitchlog-functions",
+  "private": true,
+  "description": "HitchlogMP Cloud Functions: billingKillSwitch, publishChronicles",
+  "main": "lib/index.js",
+  "engines": {
+    "node": "24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "build:watch": "tsc -p tsconfig.build.json --watch",
+    "lint": "eslint . && tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --config vitest.config.mts",
+    "test:emulator": "npm run build && firebase emulators:exec --config ../firebase.json --only functions,pubsub,firestore --project demo-hitchlogmp \"vitest run --config vitest.emulator.config.mts\"",
+    "serve": "npm run build && firebase emulators:start --config ../firebase.json --only functions,pubsub,firestore --project demo-hitchlogmp"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.6.0",
+    "firebase-functions": "^7.4.0",
+    "google-auth-library": "^11.4.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@google-cloud/pubsub": "^6.5.0",
+    "@types/node": "^24.19.4",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}

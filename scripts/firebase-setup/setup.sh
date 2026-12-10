@@ -32,7 +32,7 @@ export CLOUDSDK_CORE_DISABLE_PROMPTS=1
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-SECTIONS="project firebase billing apis pubsub budget firestore rules indexes storage hosting webapp auth apikey organizer"
+SECTIONS="project firebase billing apis pubsub budget killswitch artifacts invoker firestore rules indexes storage hosting webapp auth apikey organizer"
 
 # APIs every environment needs (same list for prod and dev). See README for why each is here.
 REQUIRED_APIS="
@@ -56,9 +56,22 @@ cloudbuild.googleapis.com
 artifactregistry.googleapis.com
 eventarc.googleapis.com
 cloudscheduler.googleapis.com
+iam.googleapis.com
 "
 
 BUDGET_PUBLISHER="serviceAccount:billing-budget-alert@system.gserviceaccount.com"
+
+# Roles of the kill switch service account on the project (section killswitch):
+#   billing.projectManager — unlink the billing account (resourcemanager.projects.deleteBillingAssignment);
+#   browser — read the project's billing info (resourcemanager.projects.get) to stay idempotent.
+# No role on the billing account itself is needed to unlink a project.
+KILL_SWITCH_ROLES="roles/billing.projectManager roles/browser"
+# Artifact Registry repository where Cloud Functions (2nd gen) keep their images, and the id of the
+# cleanup policy that `firebase functions:artifacts:setpolicy` creates.
+GCF_REPO=gcf-artifacts
+GCF_CLEANUP_POLICY=firebase-functions-cleanup
+# Cloud Run service of billingKillSwitch (function name, lower case)
+KILL_SWITCH_SERVICE=billingkillswitch
 
 MODE=check
 ENV_NAME=""
@@ -92,6 +105,10 @@ fi
 
 BILLING_ACCOUNT_ID="${BILLING_ACCOUNT_ID:-}"
 ORGANIZER_UID="${ORGANIZER_UID:-}"
+# Cloud Functions (task 1.7); defaults for env files written before it.
+FUNCTIONS_REGION="${FUNCTIONS_REGION:-europe-west1}"
+KILL_SWITCH_SA="${KILL_SWITCH_SA:-billing-kill-switch}"
+ARTIFACT_CLEANUP_DAYS="${ARTIFACT_CLEANUP_DAYS:-1}"
 
 for tool in gcloud firebase jq curl; do
   if ! command -v "$tool" >/dev/null 2>&1; then
@@ -425,6 +442,165 @@ apply_budget() {
       --filter-projects="projects/$PROJECT_ID" \
       --notifications-rule-pubsub-topic="projects/$PROJECT_ID/topics/$BILLING_TOPIC" --format=none
   fi
+}
+
+# Kill switch (functions/src/index.ts, billingKillSwitch): its own service account with the roles
+# above, and functions/.env.<project> consistent with this env file.
+env_file_value() { # FILE KEY -> value without surrounding quotes
+  sed -n "s/^$2=//p" "$1" | tail -1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
+}
+KILL_SWITCH_SA_EMAIL=""
+KILL_SWITCH_SA_EXISTS=0
+KILL_SWITCH_MISSING_ROLES=""
+check_killswitch() {
+  need_project killswitch || { STATE=SKIP; return; }
+  need_gcloud killswitch || { STATE=ERROR; return; }
+  KILL_SWITCH_SA_EMAIL="$KILL_SWITCH_SA@$PROJECT_ID.iam.gserviceaccount.com"
+  STATE=OK
+
+  # 1. Params of the functions must match this env file (they are read by the deployed function).
+  local env_file="$REPO_ROOT/functions/.env.$PROJECT_ID" problems="" v
+  if [ ! -f "$env_file" ]; then
+    report DIFFERS killswitch "functions/.env.$PROJECT_ID does not exist (params of the functions)"; STATE=MANUAL
+  else
+    v="$(env_file_value "$env_file" FUNCTIONS_REGION)"
+    [ "$v" != "$FUNCTIONS_REGION" ] && problems="$problems; FUNCTIONS_REGION='$v' (expected $FUNCTIONS_REGION)"
+    v="$(env_file_value "$env_file" BILLING_TOPIC)"
+    [ "$v" != "$BILLING_TOPIC" ] && problems="$problems; BILLING_TOPIC='$v' (expected $BILLING_TOPIC)"
+    v="$(env_file_value "$env_file" KILL_SWITCH_BUDGET_NAME)"
+    [ "$v" != "$BUDGET_DISPLAY_NAME" ] && problems="$problems; KILL_SWITCH_BUDGET_NAME='$v' (expected BUDGET_DISPLAY_NAME '$BUDGET_DISPLAY_NAME')"
+    if [ -n "$problems" ]; then
+      report DIFFERS killswitch "functions/.env.$PROJECT_ID does not match env/$ENV_NAME.conf (fix the file by hand)"
+      detail "${problems#; }"
+      STATE=MANUAL
+    else
+      report OK killswitch "functions/.env.$PROJECT_ID matches: region $FUNCTIONS_REGION, topic $BILLING_TOPIC, budget \"$BUDGET_DISPLAY_NAME\""
+    fi
+  fi
+
+  # 2. Service account.
+  KILL_SWITCH_SA_EXISTS=0
+  if gcloud iam service-accounts describe "$KILL_SWITCH_SA_EMAIL" --project "$PROJECT_ID" --format=json >/dev/null 2>"$TMP_DIR/err"; then
+    KILL_SWITCH_SA_EXISTS=1
+  elif grep -qi 'not.found\|NOT_FOUND\|does not exist' "$TMP_DIR/err"; then
+    report MISSING killswitch "service account $KILL_SWITCH_SA_EMAIL does not exist"
+    [ "$STATE" = OK ] && STATE=MISSING
+  elif grep -qi 'SERVICE_DISABLED\|has not been used\|is disabled' "$TMP_DIR/err"; then
+    report MISSING killswitch "service account $KILL_SWITCH_SA_EMAIL: IAM API is not enabled (section apis)"
+    [ "$STATE" = OK ] && STATE=MISSING
+  else
+    report ERROR killswitch "service account: $(first_line "$(cat "$TMP_DIR/err")")"; STATE=ERROR; return
+  fi
+
+  # 3. Its roles on the project.
+  local policy role members
+  if ! policy="$(gcloud projects get-iam-policy "$PROJECT_ID" --format=json 2>"$TMP_DIR/err")"; then
+    report ERROR killswitch "project IAM policy: $(first_line "$(cat "$TMP_DIR/err")")"; STATE=ERROR; return
+  fi
+  KILL_SWITCH_MISSING_ROLES=""
+  for role in $KILL_SWITCH_ROLES; do
+    members="$(echo "$policy" | jq -r --arg r "$role" '.bindings[]? | select(.role == $r and (.condition == null)) | .members[]')"
+    echo "$members" | grep -qx "serviceAccount:$KILL_SWITCH_SA_EMAIL" || KILL_SWITCH_MISSING_ROLES="$KILL_SWITCH_MISSING_ROLES $role"
+  done
+  KILL_SWITCH_MISSING_ROLES="${KILL_SWITCH_MISSING_ROLES# }"
+  if [ -n "$KILL_SWITCH_MISSING_ROLES" ]; then
+    report MISSING killswitch "$KILL_SWITCH_SA_EMAIL lacks project roles: $KILL_SWITCH_MISSING_ROLES"
+    [ "$STATE" = OK ] && STATE=MISSING
+  elif [ "$KILL_SWITCH_SA_EXISTS" -eq 1 ]; then
+    report OK killswitch "$KILL_SWITCH_SA_EMAIL exists, project roles: $KILL_SWITCH_ROLES"
+  fi
+  # A MANUAL problem in the env file must not hide that the account/roles can be fixed.
+  if [ "$STATE" = MANUAL ] && { [ "$KILL_SWITCH_SA_EXISTS" -ne 1 ] || [ -n "$KILL_SWITCH_MISSING_ROLES" ]; }; then
+    STATE=MISSING
+  fi
+  return 0
+}
+apply_killswitch() {
+  if [ "$KILL_SWITCH_SA_EXISTS" -ne 1 ]; then
+    run gcloud iam service-accounts create "$KILL_SWITCH_SA" --project "$PROJECT_ID" \
+      --display-name="Billing kill switch (Cloud Function billingKillSwitch)" \
+      --description="Unlinks billing from the project when the budget is exceeded. See functions/README.md" || return 1
+  fi
+  local role attempt
+  for role in $KILL_SWITCH_MISSING_ROLES; do
+    # A just-created service account may not be visible to IAM for a few seconds: retry.
+    for attempt in 1 2 3 4; do
+      run gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$KILL_SWITCH_SA_EMAIL" \
+        --role="$role" --condition=None --format=none && break
+      [ "$attempt" -eq 4 ] && return 1
+      sleep 10
+    done
+  done
+}
+
+# Eventarc calls billingKillSwitch as the function's own service account, which needs
+# roles/run.invoker on the function's Cloud Run service. Firebase CLI grants it only to the default
+# compute account, not to a custom one, so without it every message gets 403 and never reaches the
+# function. The service exists only after the first functions deploy.
+check_invoker() {
+  need_project invoker || { STATE=SKIP; return; }
+  need_gcloud invoker || { STATE=ERROR; return; }
+  local sa="$KILL_SWITCH_SA@$PROJECT_ID.iam.gserviceaccount.com" json
+  if ! json="$(gcloud run services get-iam-policy "$KILL_SWITCH_SERVICE" --region="$FUNCTIONS_REGION" --project "$PROJECT_ID" --format=json 2>"$TMP_DIR/err")"; then
+    if grep -qi 'not.found\|NOT_FOUND\|could not be found' "$TMP_DIR/err"; then
+      report MANUAL invoker "service $KILL_SWITCH_SERVICE ($FUNCTIONS_REGION) does not exist yet: deploy functions first, then run --apply --only invoker"
+      STATE=SKIP
+    elif grep -qi 'SERVICE_DISABLED\|has not been used\|is disabled' "$TMP_DIR/err"; then
+      report MANUAL invoker "Cloud Run API is not enabled yet (the first functions deploy enables it): deploy functions first, then run --apply --only invoker"
+      STATE=SKIP
+    else
+      report ERROR invoker "$(first_line "$(cat "$TMP_DIR/err")")"; STATE=ERROR
+    fi
+    return
+  fi
+  if echo "$json" | jq -e --arg m "serviceAccount:$sa" '(.bindings // [])[] | select(.role == "roles/run.invoker") | .members[] | select(. == $m)' >/dev/null; then
+    report OK invoker "$sa can invoke $KILL_SWITCH_SERVICE ($FUNCTIONS_REGION)"; STATE=OK
+  else
+    report MISSING invoker "$sa lacks roles/run.invoker on $KILL_SWITCH_SERVICE: budget messages get 403"; STATE=MISSING
+  fi
+}
+
+apply_invoker() {
+  run gcloud run services add-iam-policy-binding "$KILL_SWITCH_SERVICE" --region="$FUNCTIONS_REGION" \
+    --project "$PROJECT_ID" --member="serviceAccount:$KILL_SWITCH_SA@$PROJECT_ID.iam.gserviceaccount.com" \
+    --role=roles/run.invoker --format=none
+}
+
+# Cleanup policy for function images in Artifact Registry: keep ARTIFACT_CLEANUP_DAYS days.
+# The repository gcf-artifacts is created by the first functions deploy; before that there is nothing to set.
+check_artifacts() {
+  need_project artifacts || { STATE=SKIP; return; }
+  need_gcloud artifacts || { STATE=ERROR; return; }
+  local json
+  if ! json="$(gcloud artifacts repositories describe "$GCF_REPO" --location="$FUNCTIONS_REGION" --project "$PROJECT_ID" --format=json 2>"$TMP_DIR/err")"; then
+    if grep -qi 'not.found\|NOT_FOUND' "$TMP_DIR/err"; then
+      report MANUAL artifacts "repository $GCF_REPO in $FUNCTIONS_REGION does not exist yet: it is created by the first functions deploy, then run --apply --only artifacts"
+      STATE=SKIP
+    elif grep -qi 'SERVICE_DISABLED\|has not been used\|is disabled' "$TMP_DIR/err"; then
+      report MANUAL artifacts "Artifact Registry API is not enabled (section apis); the cleanup policy is set after the first functions deploy"
+      STATE=SKIP
+    else
+      report ERROR artifacts "$(first_line "$(cat "$TMP_DIR/err")")"; STATE=ERROR
+    fi
+    return
+  fi
+  local want=$((ARTIFACT_CLEANUP_DAYS * 86400)) policy older dry
+  policy="$(echo "$json" | jq -c --arg id "$GCF_CLEANUP_POLICY" '(.cleanupPolicies // {})[$id] // empty')"
+  dry="$(echo "$json" | jq -r '.cleanupPolicyDryRun // false')"
+  if [ -z "$policy" ]; then
+    report MISSING artifacts "repository $GCF_REPO ($FUNCTIONS_REGION) has no cleanup policy $GCF_CLEANUP_POLICY"; STATE=MISSING; return
+  fi
+  older="$(echo "$policy" | jq -r '.condition.olderThan // ""' | sed 's/s$//')"
+  if [ "$(echo "$policy" | jq -r '.action')" != "DELETE" ] || [ "$older" != "$want" ] || [ "$dry" = "true" ]; then
+    report DIFFERS artifacts "cleanup policy: action $(echo "$policy" | jq -r '.action'), olderThan ${older}s, dry run $dry (expected DELETE, ${want}s, dry run false)"
+    STATE=DIFFERS
+  else
+    report OK artifacts "repository $GCF_REPO ($FUNCTIONS_REGION): images older than $ARTIFACT_CLEANUP_DAYS day(s) are deleted"; STATE=OK
+  fi
+}
+apply_artifacts() {
+  (cd "$REPO_ROOT" && run firebase functions:artifacts:setpolicy --project "$PROJECT_ID" \
+    --location "$FUNCTIONS_REGION" --days "$ARTIFACT_CLEANUP_DAYS" --force --non-interactive)
 }
 
 check_firestore() {
