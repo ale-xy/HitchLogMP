@@ -32,7 +32,7 @@ export CLOUDSDK_CORE_DISABLE_PROMPTS=1
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-SECTIONS="project firebase billing apis pubsub budget killswitch artifacts firestore rules indexes storage hosting webapp auth apikey organizer"
+SECTIONS="project firebase billing apis pubsub budget killswitch artifacts invoker firestore rules indexes storage hosting webapp auth apikey organizer"
 
 # APIs every environment needs (same list for prod and dev). See README for why each is here.
 REQUIRED_APIS="
@@ -70,6 +70,8 @@ KILL_SWITCH_ROLES="roles/billing.projectManager roles/browser"
 # cleanup policy that `firebase functions:artifacts:setpolicy` creates.
 GCF_REPO=gcf-artifacts
 GCF_CLEANUP_POLICY=firebase-functions-cleanup
+# Cloud Run service of billingKillSwitch (function name, lower case)
+KILL_SWITCH_SERVICE=billingkillswitch
 
 MODE=check
 ENV_NAME=""
@@ -529,6 +531,39 @@ apply_killswitch() {
       sleep 10
     done
   done
+}
+
+# Eventarc calls billingKillSwitch as the function's own service account, which needs
+# roles/run.invoker on the function's Cloud Run service. Firebase CLI grants it only to the default
+# compute account, not to a custom one, so without it every message gets 403 and never reaches the
+# function. The service exists only after the first functions deploy.
+check_invoker() {
+  need_project invoker || { STATE=SKIP; return; }
+  need_gcloud invoker || { STATE=ERROR; return; }
+  local sa="$KILL_SWITCH_SA@$PROJECT_ID.iam.gserviceaccount.com" json
+  if ! json="$(gcloud run services get-iam-policy "$KILL_SWITCH_SERVICE" --region="$FUNCTIONS_REGION" --project "$PROJECT_ID" --format=json 2>"$TMP_DIR/err")"; then
+    if grep -qi 'not.found\|NOT_FOUND\|could not be found' "$TMP_DIR/err"; then
+      report MANUAL invoker "service $KILL_SWITCH_SERVICE ($FUNCTIONS_REGION) does not exist yet: deploy functions first, then run --apply --only invoker"
+      STATE=SKIP
+    elif grep -qi 'SERVICE_DISABLED\|has not been used\|is disabled' "$TMP_DIR/err"; then
+      report MANUAL invoker "Cloud Run API is not enabled yet (the first functions deploy enables it): deploy functions first, then run --apply --only invoker"
+      STATE=SKIP
+    else
+      report ERROR invoker "$(first_line "$(cat "$TMP_DIR/err")")"; STATE=ERROR
+    fi
+    return
+  fi
+  if echo "$json" | jq -e --arg m "serviceAccount:$sa" '(.bindings // [])[] | select(.role == "roles/run.invoker") | .members[] | select(. == $m)' >/dev/null; then
+    report OK invoker "$sa can invoke $KILL_SWITCH_SERVICE ($FUNCTIONS_REGION)"; STATE=OK
+  else
+    report MISSING invoker "$sa lacks roles/run.invoker on $KILL_SWITCH_SERVICE: budget messages get 403"; STATE=MISSING
+  fi
+}
+
+apply_invoker() {
+  run gcloud run services add-iam-policy-binding "$KILL_SWITCH_SERVICE" --region="$FUNCTIONS_REGION" \
+    --project "$PROJECT_ID" --member="serviceAccount:$KILL_SWITCH_SA@$PROJECT_ID.iam.gserviceaccount.com" \
+    --role=roles/run.invoker --format=none
 }
 
 # Cleanup policy for function images in Artifact Registry: keep ARTIFACT_CLEANUP_DAYS days.

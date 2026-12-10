@@ -126,6 +126,10 @@ firebase deploy --only functions --project hitchlogmp       # prod
 - Без политики очистки образов CLI в интерактивном режиме спросит её, а с `--non-interactive`
   задеплоит функции и завершится с ошибкой. Политика ставится отдельно:
   `setup.sh --env <env> --apply --only artifacts` (это `firebase functions:artifacts:setpolicy --days 1`).
+- Eventarc вызывает функцию от имени `billing-kill-switch@`, а Firebase CLI выдаёт `roles/run.invoker`
+  только стандартному аккаунту. Без этой роли каждое сообщение бюджета получает 403 и до функции
+  не доходит (в логах Cloud Run: «The request was not authenticated»). После деплоя:
+  `setup.sh --env <env> --apply --only invoker`.
 
 Проверка в dev без отключения: временно `KILL_SWITCH_DRY_RUN=true` в `.env.hitchlogmp-dev`, деплой,
 публикация тестового сообщения в топик, лог `DRY RUN — would disable billing`. «Боевой» тест

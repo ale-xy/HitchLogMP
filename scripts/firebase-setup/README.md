@@ -59,6 +59,7 @@ ORGANIZER_UID=<uid из Firebase Auth> scripts/firebase-setup/setup.sh --env dev
 | `budget` | бюджет на проект (prod ₪20, dev ₪5), пороги 20/50/100%, публикация в `billing-alerts` | `gcloud billing budgets create/update` |
 | `killswitch` | `functions/.env.<project>` совпадает с env-файлом (регион, топик, имя бюджета); сервисный аккаунт `billing-kill-switch@` и его роли на проект `roles/billing.projectManager`, `roles/browser` | создать аккаунт, выдать роли (файл `.env` — вручную) |
 | `artifacts` | у репозитория образов функций `gcf-artifacts` (`FUNCTIONS_REGION`) есть политика очистки: удалять старше `ARTIFACT_CLEANUP_DAYS` (1 день). До первого деплоя функций репозитория нет — MANUAL | `firebase functions:artifacts:setpolicy --days 1` |
+| `invoker` | аккаунт `KILL_SWITCH_SA` может вызывать сервис Cloud Run функции `billingkillswitch` (`roles/run.invoker`): от его имени Eventarc доставляет сообщения бюджета, без роли — 403. До первого деплоя функций сервиса нет — MANUAL | `gcloud run services add-iam-policy-binding billingkillswitch --role=roles/run.invoker` |
 | `firestore` | база `(default)`, Native, `eur3` | `gcloud firestore databases create` |
 | `rules` | опубликованные правила Firestore совпадают с `firestore.rules` | `firebase deploy --only firestore:rules` |
 | `storage` | бакет `<project>.firebasestorage.app` в `us-central1` | Firebase Storage API `defaultBucket` (если не сработает — вручную) |
@@ -122,8 +123,8 @@ ORGANIZER_UID=<uid из Firebase Auth> scripts/firebase-setup/setup.sh --env dev
 6. **Storage**, если `--apply --only storage` не смог создать бакет: Firebase Console → Storage →
    Get started, регион `us-central1`.
 7. **Первый деплой функций** (`firebase deploy --only functions --project <project>`, см.
-   `functions/README.md`), затем политика очистки образов: `--apply --only artifacts` (или согласиться
-   на предложение Firebase CLI при деплое, 1 день).
+   `functions/README.md`), затем `--apply --only artifacts,invoker`: политика очистки образов
+   (1 день) и право `billing-kill-switch@` вызывать функцию.
 
 ## Сайты Hosting: где живут после разнесения
 
