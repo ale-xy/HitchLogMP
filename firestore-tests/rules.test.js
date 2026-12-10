@@ -237,22 +237,33 @@ describe("stranger (another signed-in user)", () => {
   });
 });
 
-// TEMPORARY rule (canReadLogChildren): the app subscribes to records of a new log before the log
-// reaches the server. Remove these tests together with the rule.
-describe("log not on the server yet (temporary rule)", () => {
-  test("the owner can subscribe to records and history of a log that does not exist yet", async () => {
+// Records/history are readable only once the log exists on the server (ownsLog). The app's
+// listener on a new log's records can be denied at first and re-subscribes (task 1.11).
+describe("log not on the server yet", () => {
+  test("even the future owner cannot read records and history of a log that does not exist", async () => {
     const db = signedIn(OWNER);
-    await assertSucceeds(getDocs(query(collection(db, "logs/new-log/records"), orderBy("timestamp"))));
-    await assertSucceeds(getDocs(collection(db, "logs/new-log/records/r/history")));
-    await assertSucceeds(getDoc(doc(db, "logs/new-log/records/r")));
+    await assertFails(getDocs(query(collection(db, "logs/new-log/records"), orderBy("timestamp"))));
+    await assertFails(getDocs(collection(db, "logs/new-log/records/r/history")));
+    await assertFails(getDoc(doc(db, "logs/new-log/records/r")));
   });
 
-  test("records stay writable only by the owner once the log exists", async () => {
+  test("the owner can read records once the log exists; a stranger still cannot", async () => {
     const db = signedIn(OWNER);
     await assertSucceeds(setDoc(doc(db, "logs/new-log"), { ...logData(OWNER), id: "new-log" }));
+    await assertSucceeds(getDocs(query(collection(db, "logs/new-log/records"), orderBy("timestamp"))));
     await assertSucceeds(setDoc(doc(db, "logs/new-log/records/r"), recordData()));
+    await assertSucceeds(getDocs(collection(db, "logs/new-log/records/r/history")));
     await assertFails(setDoc(doc(signedIn(STRANGER), "logs/new-log/records/r2"), recordData()));
     await assertFails(getDocs(collection(signedIn(STRANGER), "logs/new-log/records")));
+  });
+
+  test("records of a deleted log are not readable by anyone", async () => {
+    await seed();
+    const owner = signedIn(OWNER);
+    await assertSucceeds(deleteDoc(doc(owner, logPath)));
+    await assertFails(getDocs(collection(owner, `${logPath}/records`)));
+    await assertFails(getDocs(collection(signedIn(STRANGER), `${logPath}/records`)));
+    await assertFails(getDoc(doc(signedIn(STRANGER), recordPath)));
   });
 
   test("nobody can add records or history to a log that does not exist", async () => {
@@ -261,7 +272,7 @@ describe("log not on the server yet (temporary rule)", () => {
     await assertFails(setDoc(doc(db, "logs/missing/records/r/history/h"), historyData()));
   });
 
-  test("unauthenticated users still cannot read records of a missing log", async () => {
+  test("unauthenticated users cannot read records of a missing log", async () => {
     const db = env.unauthenticatedContext().firestore();
     await assertFails(getDocs(collection(db, "logs/missing/records")));
   });

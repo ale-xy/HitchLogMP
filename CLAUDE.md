@@ -96,6 +96,10 @@ logs/{logId} → HitchLog fields
 ```
 - Logs: query by `userId`, order by `creationTime DESC`
 - Records: order by `timestamp ASC`
+- Snapshot listeners (`authenticatedSnapshot` in `FirestoreRepository`) re-subscribe on PERMISSION_DENIED with a
+  bounded backoff (`data/RetryWithBackoff.kt`: 0.25 s doubling to 4 s, 10 retries ≈ 28 s, then the error goes to the
+  UI as before). Needed because rules check the log document: a listener on a new log's records can reach the server
+  before the log write (also after offline). Other errors are not retried.
 - `getNextTime()` handles timestamp collisions (adds 1 second if same minute), in the chronicle's zone
 - **Time zones:** Firestore stores moments (Timestamp). `HitchLogRecord.time` (LocalDateTime) is wall-clock
   time in the chronicle's zone — `HitchLog.chronicleTimeZone` (`timeZone` field; old chronicles without it use
