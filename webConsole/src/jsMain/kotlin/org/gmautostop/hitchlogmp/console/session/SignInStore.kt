@@ -18,6 +18,11 @@ enum class SignInError {
     OperationNotAllowed,
     /** The project's API key or authorized domains don't allow this site: a setup problem, not the user's. */
     SiteNotAllowed,
+    /** The user closed the Google popup or another popup replaced it: not shown. */
+    Cancelled,
+    PopupBlocked,
+    /** The email is registered with another sign-in method. */
+    AccountExistsWithOtherMethod,
     Unknown,
 }
 
@@ -51,12 +56,15 @@ fun signInErrorFromCode(code: String?): SignInError = when (code) {
     "auth/permission-denied-on-the-service",
     "auth/api-key-service-blocked",
     "auth/unauthorized-domain" -> SignInError.SiteNotAllowed
+    "auth/popup-closed-by-user", "auth/cancelled-popup-request", "auth/user-cancelled" -> SignInError.Cancelled
+    "auth/popup-blocked" -> SignInError.PopupBlocked
+    "auth/account-exists-with-different-credential" -> SignInError.AccountExistsWithOtherMethod
     else ->
         if (code?.startsWith("auth/requests-from-referer") == true) SignInError.SiteNotAllowed
         else SignInError.Unknown
 }
 
-/** Sign-in form: email/password, validation, the request and its error. */
+/** Sign-in form: email/password or Google, validation, the request and its error. */
 class SignInStore(
     private val auth: ConsoleAuth,
     private val scope: CoroutineScope,
@@ -82,16 +90,26 @@ class SignInStore(
             return
         }
 
+        request(keepEmail = email) { auth.signIn(email, form.password) }
+    }
+
+    fun signInWithGoogle() {
+        if (state.value.inProgress) return
+        request(keepEmail = state.value.email) { auth.signInWithGoogle() }
+    }
+
+    private fun request(keepEmail: String, signIn: suspend () -> Unit) {
         state.update { it.copy(inProgress = true, error = null) }
         scope.launch {
             try {
-                auth.signIn(email, form.password)
+                signIn()
                 // Session state switches the screen; clear the password so it is not kept in memory.
-                state.update { SignInFormState(email = email) }
+                state.update { SignInFormState(email = keepEmail) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                state.update { it.copy(inProgress = false, error = signInErrorOf(e)) }
+                val error = signInErrorOf(e).takeIf { it != SignInError.Cancelled }
+                state.update { it.copy(inProgress = false, error = error) }
             }
         }
     }

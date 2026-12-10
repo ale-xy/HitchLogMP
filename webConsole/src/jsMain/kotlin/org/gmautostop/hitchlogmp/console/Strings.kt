@@ -13,7 +13,9 @@ object Strings {
 
     // Sign-in
     const val signInTitle = "Вход в консоль"
-    const val signInHint = "Войдите с почтой и паролем — тем же аккаунтом, что в приложении."
+    const val signInHint = "Войдите тем же аккаунтом, что в приложении."
+    const val signInWithGoogle = "Войти через Google"
+    const val signInOr = "или"
     const val email = "Почта"
     const val password = "Пароль"
     const val signIn = "Войти"
@@ -28,8 +30,11 @@ object Strings {
         SignInError.UserDisabled -> "Аккаунт отключён"
         SignInError.TooManyRequests -> "Слишком много попыток. Попробуйте позже"
         SignInError.Network -> "Нет связи с сервером. Проверьте подключение"
-        SignInError.OperationNotAllowed -> "Вход по почте и паролю отключён в этом проекте"
+        SignInError.OperationNotAllowed -> "Этот способ входа отключён в проекте"
         SignInError.SiteNotAllowed -> "Вход с этого адреса не разрешён настройками проекта. Сообщите администратору"
+        SignInError.Cancelled -> ""
+        SignInError.PopupBlocked -> "Браузер заблокировал окно входа. Разрешите всплывающие окна для этого сайта"
+        SignInError.AccountExistsWithOtherMethod -> "Эта почта уже зарегистрирована с другим способом входа"
         SignInError.Unknown -> "Не удалось войти. Попробуйте ещё раз"
     }
 

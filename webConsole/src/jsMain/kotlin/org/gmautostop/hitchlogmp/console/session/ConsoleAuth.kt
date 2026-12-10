@@ -1,5 +1,9 @@
 package org.gmautostop.hitchlogmp.console.session
 
+import dev.gitlive.firebase.auth.externals.GoogleAuthProvider
+import dev.gitlive.firebase.auth.externals.signInWithPopup
+import dev.gitlive.firebase.auth.js
+import kotlinx.coroutines.await
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.gmautostop.hitchlogmp.data.AuthService
@@ -16,6 +20,9 @@ interface ConsoleAuth {
 
     suspend fun signIn(email: String, password: String)
 
+    /** Google account in a popup window. The project needs the Google provider enabled. */
+    suspend fun signInWithGoogle()
+
     suspend fun signOut()
 }
 
@@ -25,6 +32,11 @@ class FirebaseConsoleAuth(private val authService: AuthService) : ConsoleAuth {
 
     override suspend fun signIn(email: String, password: String) =
         authService.signInWithEmailAndPassword(email, password)
+
+    // GitLive has no common popup sign-in: call the Firebase JS SDK on the same Auth instance.
+    override suspend fun signInWithGoogle() {
+        signInWithPopup(authService.auth.js, GoogleAuthProvider()).await()
+    }
 
     override suspend fun signOut() = authService.signOut()
 }

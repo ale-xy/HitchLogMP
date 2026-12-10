@@ -26,6 +26,7 @@ class SessionStoreTest {
         val auth = object : ConsoleAuth {
             override val users = userFlow
             override suspend fun signIn(email: String, password: String) = Unit
+            override suspend fun signInWithGoogle() = Unit
             override suspend fun signOut() = Unit
         }
         val store = SessionStore(auth, backgroundScope)
@@ -56,6 +57,7 @@ class SessionStoreTest {
         val auth = object : ConsoleAuth {
             override val users = emptyFlow<User?>()
             override suspend fun signIn(email: String, password: String) = Unit
+            override suspend fun signInWithGoogle() = Unit
             override suspend fun signOut() = Unit
         }
         val store = SessionStore(auth, backgroundScope)

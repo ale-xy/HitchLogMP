@@ -4,6 +4,7 @@ import mui.material.Alert
 import mui.material.Box
 import mui.material.Button
 import mui.material.ButtonVariant
+import mui.material.Divider
 import mui.material.Paper
 import mui.material.Stack
 import mui.material.TextField
@@ -26,6 +27,7 @@ import web.cssom.pct
 import web.cssom.px
 import web.cssom.vh
 import web.html.ButtonType
+import web.html.button
 import web.html.HTMLInputElement
 import web.html.InputType
 import web.html.email
@@ -34,7 +36,7 @@ import web.html.submit
 import mui.material.StandardTextFieldProps
 import react.dom.events.ChangeEvent
 
-/** Email/password sign-in. Google sign-in is not enabled in the dev project yet. */
+/** Sign-in with Google (popup) or email/password: the same accounts as in the app. */
 val SignInScreen = FC {
     val store = inject<SignInStore>()
     val state = useStateFlow(store.state)
@@ -70,6 +72,20 @@ val SignInScreen = FC {
                     Typography {
                         variant = TypographyVariant.body2
                         +Strings.signInHint
+                    }
+                    Button {
+                        type = ButtonType.button
+                        variant = ButtonVariant.outlined
+                        fullWidth = true
+                        disabled = state.inProgress
+                        onClick = { store.signInWithGoogle() }
+                        +Strings.signInWithGoogle
+                    }
+                    Divider {
+                        Typography {
+                            variant = TypographyVariant.body2
+                            +Strings.signInOr
+                        }
                     }
                     TextField {
                         label = ReactNode(Strings.email)
