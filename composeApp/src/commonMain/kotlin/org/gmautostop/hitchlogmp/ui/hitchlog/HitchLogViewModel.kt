@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.domain.logic.computeLiveRestMinutes
 import org.gmautostop.hitchlogmp.domain.logic.computeLiveState
 import org.gmautostop.hitchlogmp.domain.logic.computeRestDivisions
@@ -32,7 +35,6 @@ import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.gmautostop.hitchlogmp.export.ChronicleFormatter
 import org.gmautostop.hitchlogmp.export.ExportFormat
 import org.gmautostop.hitchlogmp.export.FileSaver
-import org.gmautostop.hitchlogmp.localTZDateTime
 import org.gmautostop.hitchlogmp.ui.ViewState
 import org.gmautostop.hitchlogmp.ui.export.ExportStrings
 import org.gmautostop.hitchlogmp.ui.export.buildExportStrings
@@ -73,8 +75,8 @@ class HitchLogViewModel(
     init {
         // Start minute-aligned timer
         viewModelScope.launch {
-            val now = Clock.System.now()
-            val nowLocal = now.localTZDateTime()
+            // Minute boundaries are the same in every zone with a whole-minute offset
+            val nowLocal = Clock.System.now().toLocalDateTime(TimeZone.UTC)
             val secondsIntoMinute = nowLocal.second
             val initialDelay = (60 - secondsIntoMinute) * 1000L
             
@@ -102,7 +104,10 @@ class HitchLogViewModel(
                                     is Response.Success -> {
                                         // Combine records with timer for live rest updates
                                         combine(flowOf(recordResponse.data), _currentTime) { records, currentTime ->
-                                            val currentTimeLocal = currentTime.localTZDateTime()
+                                            // Records are in the chronicle's zone, so "now" must be too
+                                            val currentTimeLocal = currentTime.toLocalDateTime(
+                                                logResponse.data.chronicleTimeZone
+                                            )
                                             val liveState = computeLiveState(records)
                                             
                                             // Calculate rest time (live if on rest, static otherwise)
@@ -123,6 +128,7 @@ class HitchLogViewModel(
                                                     team = logResponse.data.team,
                                                     comment = logResponse.data.comment,
                                                     color = logResponse.data.color,
+                                                    timeZone = logResponse.data.timeZone,
                                                     records = records,
                                                     summary = SummaryCardState(
                                                         lifts = records.count { it.type == HitchLogRecordType.LIFT },
@@ -170,7 +176,8 @@ class HitchLogViewModel(
                 val log = HitchLog(
                     id = logId,
                     name = hitchLogState.logName,
-                    teamId = hitchLogState.teamId
+                    teamId = hitchLogState.teamId,
+                    timeZone = hitchLogState.timeZone
                 )
                 val records = hitchLogState.records
                 val history = getHistoryForExport()

@@ -65,9 +65,9 @@ fun sampleRecord(
     offsetMinutes: Int = 0
 ) = HitchLogRecord(
     id = id,
-    time = baseTime.toInstant(TimeZone.currentSystemDefault())
+    time = baseTime.toInstant(TimeZone.UTC)
         .plus(offsetMinutes.minutes)
-        .toLocalDateTime(TimeZone.currentSystemDefault()),
+        .toLocalDateTime(TimeZone.UTC),
     type = type,
     text = text
 )

@@ -1,7 +1,7 @@
 package org.gmautostop.hitchlogmp.data
 
 import dev.gitlive.firebase.firestore.Timestamp
-import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
@@ -17,14 +17,10 @@ internal data class FirestoreHitchLogRecord(
     val deleted: Boolean = false,
     val edited: Boolean = false,
 )  {
-    constructor(id: String, time: LocalDateTime, type: HitchLogRecordType, text: String) : this(
-        id, time.toTimestamp(), type, text
-    )
-
     constructor(
         from: HitchLogRecord,
         id: String = from.id,
-        timestamp: Timestamp = from.time.toTimestamp()
+        timestamp: Timestamp,
     ) : this(
         id = id,
         timestamp = timestamp,
@@ -34,9 +30,14 @@ internal data class FirestoreHitchLogRecord(
         edited = from.edited,
     )
 
-    fun toHitchLogRecord() = HitchLogRecord(
+    /** [from]'s time is wall-clock time in the chronicle's [timeZone]. */
+    constructor(from: HitchLogRecord, timeZone: TimeZone) :
+        this(from = from, timestamp = from.time.toTimestamp(timeZone))
+
+    /** Shows the stored moment as wall-clock time in the chronicle's [timeZone]. */
+    fun toHitchLogRecord(timeZone: TimeZone) = HitchLogRecord(
         id = id,
-        time = timestamp.toLocalDateTime(),
+        time = timestamp.toLocalDateTime(timeZone),
         type = type,
         text = text,
         deleted = deleted,

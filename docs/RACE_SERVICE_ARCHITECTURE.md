@@ -25,7 +25,7 @@
 | Старт | Только фиксированный (беговой) старт. Расчётный старт не реализуем |
 | Хроника | Если ведётся в приложении — она основная. Бумажная хроника тоже допустима и должна поддерживаться |
 | Блокировка | После FINISH разрешено только: время финиша и информация с финишного КП (Прил. 2, п. 1.16: другие изменения после финиша → снятие). Блокировка — на уровне приложения |
-| Время | Таймзона гонки = Europe/Moscow. Гоночные хроники приложение показывает и редактирует по Москве, негоночные — в часовом поясе устройства. Хранится момент времени (Timestamp), миграция данных не нужна |
+| Время | Таймзона гонки = Europe/Moscow. Хранится момент времени (Timestamp), миграция данных не нужна. Пояс отображения и ввода — параметр хроники `logs.timeZone` (IANA id): новая хроника получает пояс устройства, у старых без поля — пояс устройства; пользователь меняет пояс в настройках хроники (меняется только отображение). Гоночные хроники на этапе 2 получают Europe/Moscow. Экспорт — в поясе хроники, с указанием пояса |
 | Приложение участника | Compose Multiplatform (окончательно) |
 | Веб-консоль | Kotlin/JS + React через kotlin-wrappers (см. §6), адаптивная вёрстка — работает и на телефоне |
 
@@ -88,6 +88,7 @@ races/{raceId}
                                           suggestedBy (AUTO | ARBITER), cancelled? (отменён по апелляции)
 
 logs/{logId}                существующая коллекция
+  timeZone?                 IANA id пояса хроники (этап 1, задача 1.5); нет поля — пояс устройства
   + raceId?, participantId?, memberUids[], source (APP | TRANSCRIBED)
   + sharing { mode: PRIVATE | USERS | LINK, viewers[uid], linkToken? }
   └── records/{recordId}    + authorUid, serverCreatedAt, checkpointId?, meetParticipantId?,
@@ -255,13 +256,22 @@ logs/{logId}                существующая коллекция
 
 **Выбор: C.** JetBrains kotlin-wrappers активно поддерживаются (есть `kotlin-react`, `kotlin-mui-material`, `kotlin-tanstack-react-table`, `kotlin-tanstack-react-virtual`). Мобильная версия консоли — та же консоль с адаптивной MUI-вёрсткой. Хостинг — Firebase Hosting (отдельный сайт `gma-gonki.web.app` в prod-проекте + dev-сайт `gma-gonki-test.web.app` в dev-проекте, позже можно свой домен). Предусловие — вынести domain и data из `composeApp` в общий модуль `:shared`.
 
+**Каркас (1.6), что уточнилось:**
+- Модуль `:webConsole` (только JS), зависит от `:shared`; Firebase — тот же GitLive SDK, `Repository` и `AuthService` через Koin `dataModule`. Публичный конфиг Firebase (`FirebasePublicConfig`) перенесён в `:shared`; проект выбирается `FIREBASE_ENV=dev|prod`, секреты — из `local.properties`/окружения через общий `scripts/web/firebase-env.js` (как у веб-приложения).
+- kotlin-wrappers BOM `2026.6.1` (React 19.2, MUI 6.5) — последняя версия на Kotlin 2.3.x; более новые требуют Kotlin 2.4, обновлять вместе с Kotlin. Привязок нет для части API (например, MUI `createTheme`) — свои `external`.
+- Состояние — обычные Kotlin-классы со `StateFlow`/холодными `Flow` (тестируются без React), компоненты только отображают (`useStateFlow`/`useFlow`). Роутинг — свой минимальный, hash-адреса (`#/logs`); TanStack Router можно подключить, когда экранов станет много.
+- Тесты консоли — Karma + ChromeHeadless (`:webConsole:jsTest`): модули MUI/React в чистом Node не грузятся.
+- Production-бандл каркаса: ~1,83 МиБ raw / ~512 КиБ gzip (Firebase Auth+Firestore ≈ 480 КиБ raw, js-joda с базой поясов ≈ 370 КиБ, React ≈ 210 КиБ, MUI+emotion ≈ 195 КиБ, Kotlin stdlib/coroutines/datetime/serialization и код ≈ 600 КиБ). Для консоли приемлемо; резерв — урезанная база поясов js-joda и code splitting.
+- Хостинг: цели `console-dev` (→ `gma-gonki-test`) и `console-prod` (→ `gma-gonki`) в `firebase.json`; в обе выкладывается production-сборка. Деплой в dev — `./deploy-console-dev.sh`, prod — через CI (1.8).
+- Вход — email/пароль. Google-вход: включить провайдер Google в Auth проекта (`AUTH_IDPS`), добавить кнопку с `signInWithPopup`.
+
 ## 7. Этапы
 
 Разделы §4–§5 описывают целевую систему. Что входит в какой этап — здесь.
 
 ### Этап 1. Подготовка
 - Модуляризация: общий KMP-модуль `:shared` (domain, data, RaceLogic) для Android, iOS и JS; при росте можно разделить на `:shared:domain` и `:shared:data`.
-- Время хроники: часовой пояс отображения и ввода — параметр хроники (по умолчанию пояс устройства); для гоночных хроник включается Europe/Moscow на этапе 2.
+- Время хроники: часовой пояс отображения и ввода — параметр хроники `logs.timeZone` (по умолчанию пояс устройства; выбор на экране редактирования хроники: пояс устройства, Москва, поиск по списку); для гоночных хроник включается Europe/Moscow на этапе 2.
 - Правила Firestore в репозитории (`firestore.rules`), эмулятор Firebase, тесты правил для существующих `logs`.
 - Каркас `:webConsole` (Kotlin/JS + React + MUI), сайт `gma-gonki.web.app` в Firebase Hosting.
 - Переход на Blaze: бюджет, «рубильник», автоочистка образов; каркас Cloud Functions; эмулятор Firebase для локальной разработки и тестов Rules.

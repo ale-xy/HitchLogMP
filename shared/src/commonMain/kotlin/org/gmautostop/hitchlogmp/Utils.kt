@@ -11,11 +11,11 @@ import kotlinx.datetime.format.byUnicodePattern
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 
-fun Instant.localTZDateTime() =
-    toLocalDateTime(TimeZone.currentSystemDefault())
+// Firestore stores moments (Timestamp). LocalDateTime is always the wall-clock time in the
+// chronicle's time zone (see HitchLog.timeZone / chronicleTimeZone) — never the device zone implicitly.
 
-fun Timestamp.toLocalDateTime() =
-    Instant.fromEpochSeconds(seconds).localTZDateTime()
+fun Timestamp.toLocalDateTime(timeZone: TimeZone): LocalDateTime =
+    toInstant().toLocalDateTime(timeZone)
 
 fun Timestamp.toInstant() =
     Instant.fromEpochSeconds(seconds)
@@ -23,8 +23,8 @@ fun Timestamp.toInstant() =
 fun Instant.toTimestamp() =
     Timestamp(epochSeconds, 0)
 
-fun LocalDateTime.toTimestamp() =
-    Timestamp(toInstant(TimeZone.currentSystemDefault()).epochSeconds, 0)
+fun LocalDateTime.toTimestamp(timeZone: TimeZone): Timestamp =
+    toInstant(timeZone).toTimestamp()
 
 @OptIn(FormatStringsInDatetimeFormats::class)
 val dateFormat = LocalDate.Format { byUnicodePattern("dd.MM.yyyy") }

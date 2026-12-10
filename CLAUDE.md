@@ -26,9 +26,10 @@ Progress is tracked in `docs/ROADMAP.md`:
 ```
 :shared        KMP library (Android, iOS, JS) — domain + data, no UI
 :composeApp    Compose Multiplatform app — UI, ViewModels, navigation, export, platform entry points
+:webConsole    Web console for organizers/judges — Kotlin/JS + React + MUI (kotlin-wrappers), JS only
 ```
-Dependency direction: `:composeApp → :shared`. `:shared` must never depend on `:composeApp`,
-Compose or resources — it is also the base for the future web console (see `docs/RACE_SERVICE_ARCHITECTURE.md`).
+Dependency direction: `:composeApp → :shared`, `:webConsole → :shared`. `:shared` must never depend on
+`:composeApp`/`:webConsole`, Compose, React or resources (see `docs/RACE_SERVICE_ARCHITECTURE.md`).
 
 ```
 shared/src/
@@ -37,6 +38,7 @@ shared/src/
     data/       # AuthService, FirestoreRepository (internal), DTOs (internal), FirestoreSyncTracker, LastOpenedLogPreferences
     di/         # dataModule — Koin bindings for the data layer
     Utils.kt    # Timestamp/LocalDateTime conversions, date/time formats
+    FirebasePublicConfig.kt    # public Firebase values of prod/dev (shared by app and console)
     FirestorePendingWrites.kt  # expect awaitFirestorePendingWrites()
   commonTest/   # Domain unit tests (RaceLogic, RecordTime)
   androidMain/ iosMain/ jsMain/  # actuals for awaitFirestorePendingWrites
@@ -45,19 +47,45 @@ composeApp/src/
     di/         # appModule (ViewModels, formatters, SortPreferences), initKoin = dataModule + appModule + platformModule
     export/     # ChronicleFormatter, FileSaver, createZipArchive (expect)
     ui/         # Screens, ViewModels, Navigation
+    ui/timezone/  # TimeZoneNames (expect/actual: names + collator — Android ICU, iOS NSTimeZone/NSString, JS Intl) + pure option/label/search functions (TimeZoneOptions, TimeZoneSearch);
+                  # name and sort language come from the time_zone_names_language string resource (UI language, not the device locale)
   androidMain/  # Android entry point
   iosMain/      # iOS entry point
   jsMain/       # Web entry point
+webConsole/
+  src/jsMain/kotlin/org/gmautostop/hitchlogmp/console/
+    main.kt, ConsoleFirebase.kt   # entry point; Firebase init (FIREBASE_ENV, secrets from webpack)
+    Strings.kt  # ALL user-visible strings (Russian) — components never hardcode text
+    di/         # consoleModule, initKoin = dataModule + consoleModule, inject<T>() for components
+    session/    # ConsoleAuth (seam over AuthService), SessionStore, SignInStore — plain Kotlin + StateFlow
+    logs/       # LogListState/LogListItem mapping, LogListStore (cold flow from Repository)
+    routing/    # ConsoleRoute (hash URLs, #/logs), Router
+    ui/         # React components (FC), hooks useStateFlow/useFlow, theme
+  src/jsTest/   # state/mapping tests (Karma + ChromeHeadless)
+  src/jsMain/resources/index.html
 ```
 - Package names are unchanged by the split (`org.gmautostop.hitchlogmp.domain/data` live in `:shared`).
 - Data-source internals (`FirestoreRepository`, Firestore DTOs) are `internal`; consumers use `Repository` via Koin.
 - New domain/data code goes to `:shared`; UI-only types (e.g. `SortConfig`/`SortPreferences`) stay in `:composeApp`.
-- Tests: `./gradlew :shared:testDebugUnitTest :composeApp:testDebugUnitTest`
+- Tests: `./gradlew :shared:testDebugUnitTest :composeApp:testDebugUnitTest :webConsole:jsTest`
+  (`:webConsole:jsTest` runs in headless Chrome)
 - Firestore rules tests: `cd firestore-tests && npm install && npm test` (needs Java 21+, starts the Firestore emulator)
 - Cloud Functions (`functions/`, TypeScript — not a Gradle module): `cd functions && npm test`, `npm run test:emulator`
 
+### Web console (`:webConsole`)
+- State lives in plain Kotlin stores (StateFlow / cold Flow), React components only render it
+  (`useStateFlow`, `useFlow`). New screen = route in `ConsoleRoute` + branch in `ConsoleScreen` (`ui/App.kt`) + store if needed.
+- kotlin-wrappers BOM `2026.6.1` is the last one built with Kotlin 2.3.x; newer need Kotlin 2.4 — upgrade together.
+  Missing bindings (e.g. MUI `createTheme`) are declared as own `external`s (`ui/theme/createTheme.kt`).
+- Run locally: `FIREBASE_ENV=dev ./gradlew :webConsole:jsBrowserDevelopmentRun` (dev server, http://localhost:8080).
+- Production bundle: `FIREBASE_ENV=dev ./gradlew :webConsole:jsBrowserDistribution` → `webConsole/build/dist/js/productionExecutable`.
+- Deploy to dev (https://gma-gonki-test.web.app): `./deploy-console-dev.sh`. Prod deploy — via CI (ROADMAP 1.8).
+- Sign-in: email/password only. Google sign-in needs the Google provider in the project's Auth
+  (`AUTH_IDPS` in `scripts/firebase-setup/env/*.conf`) plus a button calling `signInWithPopup`.
+- Adding npm dependencies changes `kotlin-js-store/yarn.lock`: run `./gradlew kotlinUpgradeYarnLock` and commit it.
+
 ### Domain Model
-- **HitchLog:** id, userId, raceId, teamId, name, creationTime
+- **HitchLog:** id, userId, raceId, teamId, name, creationTime, timeZone (IANA id, optional — null = device zone)
 - **HitchLogRecord:** id, time (LocalDateTime), type, text
 - **Record types:** START, LIFT, GET_OFF, WALK, WALK_END, CHECKPOINT, MEET, REST_ON, REST_OFF, OFFSIDE_ON, OFFSIDE_OFF, FINISH, RETIRE, FREE_TEXT
 
@@ -68,8 +96,12 @@ logs/{logId} → HitchLog fields
 ```
 - Logs: query by `userId`, order by `creationTime DESC`
 - Records: order by `timestamp ASC`
-- `getNextTime()` handles timestamp collisions (adds 1 second if same minute)
-- **Known issue:** App stores local timezone, but competition rules require Moscow time (UTC+3)
+- `getNextTime()` handles timestamp collisions (adds 1 second if same minute), in the chronicle's zone
+- **Time zones:** Firestore stores moments (Timestamp). `HitchLogRecord.time` (LocalDateTime) is wall-clock
+  time in the chronicle's zone — `HitchLog.chronicleTimeZone` (`timeZone` field; old chronicles without it use
+  the device zone, no data migration). All conversions take the zone explicitly (`Utils.kt`, `domain/logic/ChronicleTimeZone.kt`);
+  never use `TimeZone.currentSystemDefault()` for chronicle times. New chronicles get the device zone; the zone is
+  changed on the EditLog screen and changes only how times are shown. Moscow for race chronicles — stage 2.
 
 ### Navigation
 `Screen` sealed interface: Auth, LogList, EditLog, Log, EditRecord
@@ -143,7 +175,7 @@ val events: Flow<T> = _events.receiveAsFlow()
 - ❌ Computed properties
 - ❌ Delegated properties
 
-**Git:** After completing implementation, immediately run `git add composeApp/src/ shared/` (plus any changed build files: `settings.gradle.kts`, `gradle/libs.versions.toml`, `*/build.gradle.kts`) and show `git status --short`. Never commit unless requested.
+**Git:** After completing implementation, immediately run `git add composeApp/src/ shared/ webConsole/` (plus any changed build files: `settings.gradle.kts`, `gradle/libs.versions.toml`, `*/build.gradle.kts`) and show `git status --short`. Never commit unless requested.
 
 ---
 
@@ -158,12 +190,13 @@ val events: Flow<T> = _events.receiveAsFlow()
 - `.firebaserc` aliases: `dev`, `prod`; `default` is dev. Always pass `--project dev|prod` explicitly.
 - Old dev sites `hitchlog-dev` / `gma-gonki-dev` stay in the prod project (site IDs can't move or be reused) as transitional targets until CI is switched (ROADMAP 1.8).
 - Project setup (APIs, billing budget, Pub/Sub, Storage, Hosting sites, Auth, organizer) is scripted: `scripts/firebase-setup/setup.sh --env prod|dev --check` (read-only) / `--apply`. See `scripts/firebase-setup/README.md` for what stays manual.
-- Web build target project: `FIREBASE_ENV=dev|prod` (default `prod`) picks `FirebasePublicConfig.dev/prod` and the matching secrets (`firebase.dev.*` keys in `local.properties` for dev). Android/iOS use prod.
+- Web build target project (app and console): `FIREBASE_ENV=dev|prod` (default `prod`) picks `FirebasePublicConfig.dev/prod` and the matching secrets (`firebase.dev.*` keys in `local.properties` for dev). Shared webpack logic: `scripts/web/firebase-env.js`. Android/iOS use prod.
 
 ### Web Deployment
 - **Dev (CI, until 1.8):** Push to `develop` → https://hitchlog-dev.web.app (prod project, prod config)
 - **Prod (CI):** Push to `master` → https://hitchlog.web.app
 - Manual: `./deploy-dev.sh` (dev project → https://hitchlog-test.web.app), `./deploy-prod.sh` (prod), `./deploy-both.sh` (both, one after another)
+- Console: `./deploy-console-dev.sh` (dev project → https://gma-gonki-test.web.app)
 
 ### Android Release (Tag-triggered)
 1. Push tag: `git tag v0.2.0 && git push origin v0.2.0`
@@ -196,7 +229,7 @@ export VERSION_NAME="0.2.0" VERSION_CODE="200"
 - `FIREBASE_APPLICATION_ID` - Android app ID
 
 **Firebase config architecture:**
-- Public values (authDomain, projectId, storageBucket) in `FirebasePublicConfig.kt` (committed)
+- Public values (authDomain, projectId, storageBucket) in `FirebasePublicConfig.kt` in `:shared` (committed)
 - Secret values (apiKey, gcmSenderId, applicationId) in `local.properties` (local) or GitHub Secrets (CI)
 - Platform-specific: Web uses `FIREBASE_WEB_API_KEY`, Android uses `FIREBASE_API_KEY`
 

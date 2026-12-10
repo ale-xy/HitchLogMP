@@ -1,9 +1,6 @@
 package org.gmautostop.hitchlogmp.ui.export
 
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toInstant
-import kotlinx.datetime.toLocalDateTime
+import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.domain.logic.computeRestDivisions
 import org.gmautostop.hitchlogmp.domain.logic.computeRestMinutes
 import org.gmautostop.hitchlogmp.domain.logic.formatMinutes
@@ -14,13 +11,11 @@ import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.export.ChronicleFormatter
 import org.gmautostop.hitchlogmp.formatDateLocale
 import org.gmautostop.hitchlogmp.timeFormatForDisplay
+import org.gmautostop.hitchlogmp.ui.timezone.TimeZoneNames
+import org.gmautostop.hitchlogmp.ui.timezone.formatTimeZoneFull
+import kotlin.time.Clock
 
-class TextChronicleFormatter : ChronicleFormatter {
-    
-    private val moscowTZ = TimeZone.of("Europe/Moscow")
-    
-    private fun toMoscow(dt: LocalDateTime): LocalDateTime =
-        dt.toInstant(TimeZone.currentSystemDefault()).toLocalDateTime(moscowTZ)
+class TextChronicleFormatter(private val timeZoneNames: TimeZoneNames) : ChronicleFormatter {
     
     override suspend fun format(
         log: HitchLog,
@@ -30,10 +25,11 @@ class TextChronicleFormatter : ChronicleFormatter {
     ): ByteArray {
         val text = buildString {
             append(log.name)
+            append("\n")
+            append("${exportStrings.timeZoneLabel}: ${formatTimeZoneFull(log.chronicleTimeZone, timeZoneNames, exportStrings.timeZoneNamesLanguage, Clock.System.now())}")
             append("\n\n")
 
             val recordsByDate = records
-                .map { it.copy(time = toMoscow(it.time)) }
                 .sortedBy { it.time }
                 .groupBy { it.time.date }
 

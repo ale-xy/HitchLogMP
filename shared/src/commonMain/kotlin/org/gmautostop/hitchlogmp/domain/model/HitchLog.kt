@@ -16,4 +16,11 @@ data class HitchLog(
     val startDate: Timestamp? = null,
     val endDate: Timestamp? = null,
     val color: LogColor = LogColor.BLUE,
+    /**
+     * IANA time zone id ("Europe/Moscow") in which the chronicle's times are shown and entered.
+     * Optional in Firestore: null for chronicles created before the field existed — they use
+     * the device zone (see chronicleTimeZone). Records store moments (Timestamp), so changing
+     * the zone changes only how they are shown.
+     */
+    val timeZone: String? = null,
 )

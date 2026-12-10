@@ -78,8 +78,6 @@ import org.gmautostop.hitchlogmp.ui.designsystem.tokens.needsOutline
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.resolve
 import org.jetbrains.compose.resources.stringResource
 
-// ── Root Composable ──────────────────────────────────────────────────────────
-
 @Composable
 fun EditLogScreen(
     viewModel: EditLogViewModel,
@@ -102,8 +100,6 @@ fun EditLogScreen(
     )
 }
 
-// ── Screen Composable ────────────────────────────────────────────────────────
-
 @Composable
 fun EditLogScreen(
     state: EditLogState,
@@ -118,13 +114,14 @@ fun EditLogScreen(
             isNewMode = state.isNewMode,
             isSaveEnabled = state.isSaveEnabled,
             showDeleteDialog = state.showDeleteDialog,
+            timeZoneLabel = state.timeZoneLabel,
+            isDeviceTimeZone = state.isDeviceTimeZone,
+            timeZonePicker = state.timeZonePicker,
             onAction = onAction,
             onNavigateBack = onNavigateBack
         )
     }
 }
-
-// ── Content Composable ───────────────────────────────────────────────────────
 
 @Composable
 private fun EditLogContent(
@@ -132,6 +129,9 @@ private fun EditLogContent(
     isNewMode: Boolean,
     isSaveEnabled: Boolean,
     showDeleteDialog: Boolean,
+    timeZoneLabel: String,
+    isDeviceTimeZone: Boolean,
+    timeZonePicker: TimeZonePickerState?,
     onAction: (EditLogAction) -> Unit,
     onNavigateBack: () -> Unit
 ) {
@@ -200,6 +200,16 @@ private fun EditLogContent(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
 
+            // Time zone row — opens the picker
+            TimeZoneRow(
+                label = timeZoneLabel,
+                isDeviceZone = isDeviceTimeZone,
+                isActive = timeZonePicker != null,
+                onClick = { onAction(EditLogAction.OnTimeZoneClick) }
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+
             // Comment field row — takes remaining space
             LabeledFieldRow(
                 icon = Icons.Default.Chat,
@@ -255,10 +265,15 @@ private fun EditLogContent(
             icon = Icons.Default.Delete,
             isDestructive = true
         )
+
+        TimeZonePickerSheet(
+            picker = timeZonePicker,
+            onQueryChange = { onAction(EditLogAction.OnTimeZoneQueryChange(it)) },
+            onSelect = { onAction(EditLogAction.OnTimeZoneSelected(it)) },
+            onDismiss = { onAction(EditLogAction.OnDismissTimeZonePicker) }
+        )
     }
 }
-
-// ── Color Picker Row ─────────────────────────────────────────────────────────
 
 @Composable
 private fun ColorPickerRow(
@@ -348,8 +363,6 @@ private fun ColorSwatch(
     }
 }
 
-// ── Previews ─────────────────────────────────────────────────────────────────
-
 private class EditLogStatePreviewProvider : PreviewParameterProvider<EditLogState> {
     override val values: Sequence<EditLogState> = sequenceOf(
         EditLogState(
@@ -374,13 +387,15 @@ private class EditLogStatePreviewProvider : PreviewParameterProvider<EditLogStat
                 userId = "user1",
                 name = "Москва → Санкт-Петербург",
                 team = "Иванов + Сидорова",
-                comment = "Тренировочная гонка"
+                comment = "Тренировочная гонка",
+                timeZone = "Europe/Moscow"
             ),
             isLoading = false,
             error = null,
             showDeleteDialog = false,
             isNewMode = false,
-            isSaveEnabled = true
+            isSaveEnabled = true,
+            timeZoneLabel = "Москва, UTC+03:00"
         ),
         EditLogState(
             log = HitchLog(id = "log1", userId = "user1", name = "Москва → Санкт-Петербург"),
