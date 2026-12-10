@@ -93,8 +93,9 @@ ORGANIZER_UID=<uid из Firebase Auth> scripts/firebase-setup/setup.sh --env dev
 
 1. **Вход через Google и Apple** (`AUTH_IDPS` в env-файле; скрипт только проверяет).
    В prod включены оба: Google — в Android/iOS-приложении (OAuth-клиент `869765129540-5pmu…`
-   прописан в `composeApp/.../app/Initializer.kt`), Apple — для iOS. В веб-версии кнопки Google нет
-   (`isGoogleAuthUiSupported() = false` в `Platform.js.kt`), поэтому в dev они пока не включены.
+   прописан в `composeApp/.../app/Initializer.kt`), Apple — для iOS. В dev включён только Google:
+   он нужен веб-консоли (кнопка «Войти через Google», `signInWithPopup`). В веб-версии приложения
+   кнопки Google нет (`isGoogleAuthUiSupported() = false` в `Platform.js.kt`).
    Включить: Firebase Console → Authentication → Sign-in method → Add new provider → Google
    (Firebase сам создаст OAuth-клиент и consent screen; указать support email). Для приложения,
    которое ходит в dev, нужен dev-клиент Google вместо прописанного prod-клиента.

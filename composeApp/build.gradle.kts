@@ -240,14 +240,15 @@ android {
 }
 
 // The web bundle targets the Firebase project chosen by FIREBASE_ENV (prod/dev), see
-// webpack.config.d/firebase-env.js. Make it a webpack input so switching it rebuilds the bundle.
-// local.properties is read by the same script (API keys), so a changed key also rebuilds it.
+// webpack.config.d/firebase-env.js -> scripts/web/firebase-env.js. Make it a webpack input so
+// switching it rebuilds the bundle. local.properties is read by the same script (API keys),
+// so a changed key also rebuilds it.
 tasks.withType<org.jetbrains.kotlin.gradle.targets.js.webpack.KotlinWebpack>().configureEach {
     inputs.property("firebaseEnv", providers.environmentVariable("FIREBASE_ENV").orElse("prod"))
     inputs.files(rootProject.file("local.properties"))
         .withPropertyName("localProperties")
         .withPathSensitivity(PathSensitivity.NONE)
-    inputs.files(project.file("webpack.config.d"))
+    inputs.files(project.file("webpack.config.d"), rootProject.file("scripts/web/firebase-env.js"))
         .withPropertyName("webpackConfigD")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
