@@ -35,9 +35,9 @@ jobs:
           jq '.client += [.client[0] | .client_info.android_client_info.package_name += ".debug"]' \
             composeApp/google-services.json.example > composeApp/google-services.json
 
-      # :shared:jsTest runs in Karma ChromeHeadless (Chrome is preinstalled on ubuntu-latest)
+      # :shared:jsTest and :webConsole:jsTest run in Karma ChromeHeadless (Chrome is preinstalled on ubuntu-latest)
       - name: Run unit tests
-        run: ./gradlew :shared:testDebugUnitTest :shared:jsTest :composeApp:testDebugUnitTest
+        run: ./gradlew :shared:testDebugUnitTest :shared:jsTest :composeApp:testDebugUnitTest :webConsole:jsTest
 
       - name: Upload test reports
         if: failure()
@@ -48,4 +48,29 @@ jobs:
             shared/build/reports/tests/testDebugUnitTest
             shared/build/reports/tests/jsBrowserTest
             composeApp/build/reports/tests/testDebugUnitTest
+            webConsole/build/reports/tests/jsBrowserTest
           retention-days: 7
+
+  functions:
+    name: Cloud Functions
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+
+      # Emulator tests (npm run test:emulator) are not run here: they need Java and the Firebase CLI
+      - name: Lint, build and unit tests
+        working-directory: functions
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+          npm test

@@ -262,7 +262,7 @@ logs/{logId}                существующая коллекция
 - Состояние — обычные Kotlin-классы со `StateFlow`/холодными `Flow` (тестируются без React), компоненты только отображают (`useStateFlow`/`useFlow`). Роутинг — свой минимальный, hash-адреса (`#/logs`); TanStack Router можно подключить, когда экранов станет много.
 - Тесты консоли — Karma + ChromeHeadless (`:webConsole:jsTest`): модули MUI/React в чистом Node не грузятся.
 - Production-бандл каркаса: ~1,83 МиБ raw / ~512 КиБ gzip (Firebase Auth+Firestore ≈ 480 КиБ raw, js-joda с базой поясов ≈ 370 КиБ, React ≈ 210 КиБ, MUI+emotion ≈ 195 КиБ, Kotlin stdlib/coroutines/datetime/serialization и код ≈ 600 КиБ). Для консоли приемлемо; резерв — урезанная база поясов js-joda и code splitting.
-- Хостинг: цели `console-dev` (→ `gma-gonki-test`) и `console-prod` (→ `gma-gonki`) в `firebase.json`; в обе выкладывается production-сборка. Деплой в dev — `./deploy-console-dev.sh`, prod — через CI (1.8).
+- Хостинг: цели `console-dev` (→ `gma-gonki-test`) и `console-prod` (→ `gma-gonki`) в `firebase.json`; в обе выкладывается production-сборка. Деплой — CI по ветке (`deploy.yml`: `develop` → dev, `master` → prod), вручную в dev — `./deploy-console-dev.sh`.
 - Вход — email/пароль. Google-вход: включить провайдер Google в Auth проекта (`AUTH_IDPS`), добавить кнопку с `signInWithPopup`.
 
 ## 7. Этапы
@@ -277,7 +277,8 @@ logs/{logId}                существующая коллекция
 - Переход на Blaze: бюджет, «рубильник», автоочистка образов; каркас Cloud Functions; эмулятор Firebase для локальной разработки и тестов Rules.
 - Отдельный dev-проект `hitchlogmp-dev` (ветка `develop` → dev-проект, `master` → prod) и повторяемый скрипт настройки проекта на `gcloud`/`firebase` вместо ручной настройки в консоли.
   - Скрипт: `scripts/firebase-setup/setup.sh --env prod|dev --check|--apply`, параметры — `scripts/firebase-setup/env/{prod,dev}.conf` (без секретов; ID платёжного аккаунта и uid организатора — переменные окружения). Вручную остаются: OAuth consent screen, инициализация Authentication, регистрация Android/iOS-приложений и SHA, ограничения API-ключей (см. README скрипта).
-  - Сайты Hosting: имя сайта глобально и после удаления не освобождается, поэтому dev-проект получает новые сайты `hitchlog-test` (приложение) и `gma-gonki-test` (консоль). Старые `hitchlog-dev` и `gma-gonki-dev` остаются в prod-проекте, пока CI не переключён (1.8), потом — отключить или редирект.
+  - Сайты Hosting: имя сайта глобально и после удаления не освобождается, поэтому dev-проект получает новые сайты `hitchlog-test` (приложение) и `gma-gonki-test` (консоль). Старые `hitchlog-dev` и `gma-gonki-dev` остаются в prod-проекте только с редиректом на новые (1.8).
+  - CI (1.8): вход в Google Cloud без ключей (Workload Identity Federation, аккаунт `github-deploy@` в каждом проекте, раздел `ci` в `setup.sh`). `develop` → dev: сайты, правила и индексы Firestore, функции. `master` → prod: только сайты; правила, индексы и функции в prod — вручную, после проверки в dev.
   - Веб-сборка выбирает проект по `FIREBASE_ENV=dev|prod` (по умолчанию prod). Android и iOS пока на prod; план — debug-сборка Android и отдельная схема iOS на dev.
 
 ### Этап 2. MVP

@@ -79,7 +79,7 @@ webConsole/
   Missing bindings (e.g. MUI `createTheme`) are declared as own `external`s (`ui/theme/createTheme.kt`).
 - Run locally: `FIREBASE_ENV=dev ./gradlew :webConsole:jsBrowserDevelopmentRun` (dev server, http://localhost:8080).
 - Production bundle: `FIREBASE_ENV=dev ./gradlew :webConsole:jsBrowserDistribution` → `webConsole/build/dist/js/productionExecutable`.
-- Deploy to dev (https://gma-gonki-test.web.app): `./deploy-console-dev.sh`. Prod deploy — via CI (ROADMAP 1.8).
+- Deploy: CI (`.github/workflows/deploy.yml`) — push to `develop` → https://gma-gonki-test.web.app, `master` → https://gma-gonki.web.app. Manual dev deploy: `./deploy-console-dev.sh`.
 - Sign-in: email/password only. Google sign-in needs the Google provider in the project's Auth
   (`AUTH_IDPS` in `scripts/firebase-setup/env/*.conf`) plus a button calling `signInWithPopup`.
 - Adding npm dependencies changes `kotlin-js-store/yarn.lock`: run `./gradlew kotlinUpgradeYarnLock` and commit it.
@@ -96,6 +96,10 @@ logs/{logId} → HitchLog fields
 ```
 - Logs: query by `userId`, order by `creationTime DESC`
 - Records: order by `timestamp ASC`
+- Snapshot listeners (`authenticatedSnapshot` in `FirestoreRepository`) re-subscribe on PERMISSION_DENIED with a
+  bounded backoff (`data/RetryWithBackoff.kt`: 0.25 s doubling to 4 s, 10 retries ≈ 28 s, then the error goes to the
+  UI as before). Needed because rules check the log document: a listener on a new log's records can reach the server
+  before the log write (also after offline). Other errors are not retried.
 - `getNextTime()` handles timestamp collisions (adds 1 second if same minute), in the chronicle's zone
 - **Time zones:** Firestore stores moments (Timestamp). `HitchLogRecord.time` (LocalDateTime) is wall-clock
   time in the chronicle's zone — `HitchLog.chronicleTimeZone` (`timeZone` field; old chronicles without it use
@@ -188,13 +192,15 @@ val events: Flow<T> = _events.receiveAsFlow()
 | dev | `hitchlogmp-dev` | `develop` | `dev` → `hitchlog-test`, `console-dev` → `gma-gonki-test` |
 
 - `.firebaserc` aliases: `dev`, `prod`; `default` is dev. Always pass `--project dev|prod` explicitly.
-- Old dev sites `hitchlog-dev` / `gma-gonki-dev` stay in the prod project (site IDs can't move or be reused) as transitional targets until CI is switched (ROADMAP 1.8).
+- Old dev sites `hitchlog-dev` / `gma-gonki-dev` stay in the prod project (site IDs can't move or be reused); they only redirect to the `-test` sites and are no longer `.firebaserc` targets.
 - Project setup (APIs, billing budget, Pub/Sub, Storage, Hosting sites, Auth, organizer) is scripted: `scripts/firebase-setup/setup.sh --env prod|dev --check` (read-only) / `--apply`. See `scripts/firebase-setup/README.md` for what stays manual.
 - Web build target project (app and console): `FIREBASE_ENV=dev|prod` (default `prod`) picks `FirebasePublicConfig.dev/prod` and the matching secrets (`firebase.dev.*` keys in `local.properties` for dev). Shared webpack logic: `scripts/web/firebase-env.js`. Android/iOS use prod.
 
 ### Web Deployment
-- **Dev (CI, until 1.8):** Push to `develop` → https://hitchlog-dev.web.app (prod project, prod config)
-- **Prod (CI):** Push to `master` → https://hitchlog.web.app
+- CI: `.github/workflows/deploy.yml`, unit tests first, then by branch:
+  - push to `develop` → dev project: app (development build) https://hitchlog-test.web.app, console https://gma-gonki-test.web.app, Firestore rules + indexes, Cloud Functions;
+  - push to `master` → prod project: app https://hitchlog.web.app and console https://gma-gonki.web.app **only**. Firestore rules, indexes and functions go to prod by hand, after they ran in dev.
+- CI signs in to Google Cloud without keys (Workload Identity Federation): service account `github-deploy@<project>`, trusted only for this repository and the project's branch. Set up and checked by `setup.sh --only ci`; GitHub environments `dev` / `prod` hold variables `GCP_WIF_PROVIDER`, `GCP_SERVICE_ACCOUNT` (from the `ci` section's INFO output). Missing permission in a deploy → add a role to `CI_ROLES` / `CI_ACT_AS` in `env/*.conf`, then `--apply --only ci`.
 - Manual: `./deploy-dev.sh` (dev project → https://hitchlog-test.web.app), `./deploy-prod.sh` (prod), `./deploy-both.sh` (both, one after another)
 - Console: `./deploy-console-dev.sh` (dev project → https://gma-gonki-test.web.app)
 
@@ -216,10 +222,10 @@ export VERSION_NAME="0.2.0" VERSION_CODE="200"
 
 ### GitHub Secrets Required
 
-**Web deployment:**
-- `FIREBASE_SERVICE_ACCOUNT_HITCHLOGMP` - Service account JSON
-- `FIREBASE_WEB_API_KEY` - Browser key (HTTP referrer restrictions)
-- `FIREBASE_GCM_SENDER_ID` = `869765129540`
+**Web deployment** (`deploy.yml`; no service account keys — see WIF above):
+- `FIREBASE_WEB_API_KEY` - Browser key (HTTP referrer restrictions), `FIREBASE_GCM_SENDER_ID`:
+  prod — repository secrets (`FIREBASE_GCM_SENDER_ID` = `869765129540`); dev — secrets of the `dev` environment (dev project's values)
+- Environment variables (not secrets) `GCP_WIF_PROVIDER`, `GCP_SERVICE_ACCOUNT` in environments `dev` and `prod`
 
 **Android release:**
 - `ANDROID_KEYSTORE_BASE64` - Base64-encoded `hitchlog-release.jks`

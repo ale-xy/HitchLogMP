@@ -32,7 +32,7 @@ export CLOUDSDK_CORE_DISABLE_PROMPTS=1
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-SECTIONS="project firebase billing apis pubsub budget killswitch artifacts invoker firestore rules indexes storage hosting webapp auth apikey organizer"
+SECTIONS="project firebase billing apis pubsub budget killswitch artifacts invoker ci firestore rules indexes storage hosting webapp auth apikey organizer"
 
 # APIs every environment needs (same list for prod and dev). See README for why each is here.
 REQUIRED_APIS="
@@ -564,6 +564,196 @@ apply_invoker() {
   run gcloud run services add-iam-policy-binding "$KILL_SWITCH_SERVICE" --region="$FUNCTIONS_REGION" \
     --project "$PROJECT_ID" --member="serviceAccount:$KILL_SWITCH_SA@$PROJECT_ID.iam.gserviceaccount.com" \
     --role=roles/run.invoker --format=none
+}
+
+# GitHub Actions deploy (task 1.8): keyless sign-in through Workload Identity Federation.
+# A pool + OIDC provider trust GitHub's tokens only from CI_REPO_ID and only for CI_BRANCHES;
+# the deploy service account CI_SA has CI_ROLES on the project and may act as CI_ACT_AS
+# (Cloud Functions deploy runs and builds functions as these accounts).
+# The workflow (.github/workflows/deploy.yml) gets the provider and the account from GitHub
+# environment variables GCP_WIF_PROVIDER and GCP_SERVICE_ACCOUNT (printed below as INFO).
+WIF_ISSUER="https://token.actions.githubusercontent.com"
+CI_SA_EMAIL=""
+CI_SA_EXISTS=0
+CI_MISSING_ROLES=""
+CI_MISSING_ACT_AS=""
+CI_POOL_STATE=""      # OK | MISSING
+CI_PROVIDER_STATE=""  # OK | MISSING | DIFFERS
+CI_WIF_USER_OK=0
+ci_condition() {
+  local b refs=""
+  for b in $CI_BRANCHES; do refs="$refs || assertion.ref == 'refs/heads/$b'"; done
+  echo "assertion.repository_id == '$CI_REPO_ID' && (${refs# || })"
+}
+ci_act_as_email() { # name from CI_ACT_AS -> email
+  case "$1" in
+    compute) echo "$PROJECT_NUMBER-compute@developer.gserviceaccount.com" ;;
+    appspot) echo "$PROJECT_ID@appspot.gserviceaccount.com" ;;
+    *) echo "$1@$PROJECT_ID.iam.gserviceaccount.com" ;;
+  esac
+}
+ci_principal_set() {
+  echo "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$CI_WIF_POOL/attribute.repository_id/$CI_REPO_ID"
+}
+check_ci() {
+  need_project ci || { STATE=SKIP; return; }
+  need_gcloud ci || { STATE=ERROR; return; }
+  if [ -z "${CI_SA:-}" ]; then report SKIP ci "CI_SA is not set in env/$ENV_NAME.conf"; STATE=SKIP; return; fi
+  CI_SA_EMAIL="$CI_SA@$PROJECT_ID.iam.gserviceaccount.com"
+  STATE=OK
+  local json policy role members name email
+
+  # 1. Deploy service account.
+  CI_SA_EXISTS=0
+  if gcloud iam service-accounts describe "$CI_SA_EMAIL" --project "$PROJECT_ID" --format=json >/dev/null 2>"$TMP_DIR/err"; then
+    CI_SA_EXISTS=1
+  elif grep -qi 'not.found\|NOT_FOUND\|does not exist' "$TMP_DIR/err"; then
+    report MISSING ci "service account $CI_SA_EMAIL does not exist"; STATE=MISSING
+  else
+    report ERROR ci "service account: $(first_line "$(cat "$TMP_DIR/err")")"; STATE=ERROR; return
+  fi
+
+  # 2. Its roles on the project (extra roles are reported, never removed).
+  if ! policy="$(gcloud projects get-iam-policy "$PROJECT_ID" --format=json 2>"$TMP_DIR/err")"; then
+    report ERROR ci "project IAM policy: $(first_line "$(cat "$TMP_DIR/err")")"; STATE=ERROR; return
+  fi
+  CI_MISSING_ROLES=""
+  for role in $CI_ROLES; do
+    members="$(echo "$policy" | jq -r --arg r "$role" '.bindings[]? | select(.role == $r and (.condition == null)) | .members[]')"
+    echo "$members" | grep -qx "serviceAccount:$CI_SA_EMAIL" || CI_MISSING_ROLES="$CI_MISSING_ROLES $role"
+  done
+  CI_MISSING_ROLES="${CI_MISSING_ROLES# }"
+  local extra
+  extra="$(words_minus "$(echo "$policy" | jq -r --arg m "serviceAccount:$CI_SA_EMAIL" '[.bindings[]? | select(.members | index($m)) | .role] | join(" ")')" "$CI_ROLES")"
+  if [ -n "$CI_MISSING_ROLES" ]; then
+    report MISSING ci "$CI_SA_EMAIL lacks project roles: $CI_MISSING_ROLES"; STATE=MISSING
+  elif [ "$CI_SA_EXISTS" -eq 1 ]; then
+    report OK ci "$CI_SA_EMAIL exists, project roles: $CI_ROLES"
+  fi
+  [ -n "$extra" ] && report INFO ci "$CI_SA_EMAIL also has (not in CI_ROLES, kept): $extra"
+
+  # 3. May act as the accounts the deploy needs (roles/iam.serviceAccountUser on each account).
+  CI_MISSING_ACT_AS=""
+  for name in ${CI_ACT_AS:-}; do
+    email="$(ci_act_as_email "$name")"
+    if ! json="$(gcloud iam service-accounts get-iam-policy "$email" --project "$PROJECT_ID" --format=json 2>"$TMP_DIR/err")"; then
+      if grep -qi 'not.found\|NOT_FOUND\|does not exist' "$TMP_DIR/err"; then
+        report MANUAL ci "service account $email does not exist (section killswitch creates billing-kill-switch)"
+      else
+        report ERROR ci "IAM policy of $email: $(first_line "$(cat "$TMP_DIR/err")")"; STATE=ERROR
+      fi
+      continue
+    fi
+    echo "$json" | jq -e --arg m "serviceAccount:$CI_SA_EMAIL" \
+      '(.bindings // [])[] | select(.role == "roles/iam.serviceAccountUser") | .members[] | select(. == $m)' >/dev/null \
+      || CI_MISSING_ACT_AS="$CI_MISSING_ACT_AS $email"
+  done
+  CI_MISSING_ACT_AS="${CI_MISSING_ACT_AS# }"
+  if [ -n "$CI_MISSING_ACT_AS" ]; then
+    report MISSING ci "$CI_SA_EMAIL cannot act as: $CI_MISSING_ACT_AS"; [ "$STATE" = OK ] && STATE=MISSING
+  elif [ -n "${CI_ACT_AS:-}" ]; then
+    report OK ci "$CI_SA_EMAIL can act as: $(for name in $CI_ACT_AS; do printf '%s ' "$(ci_act_as_email "$name")"; done)"
+  fi
+
+  # 4. Workload identity pool and GitHub OIDC provider.
+  CI_POOL_STATE=OK
+  if ! gcloud iam workload-identity-pools describe "$CI_WIF_POOL" --location=global --project "$PROJECT_ID" --format=json >"$TMP_DIR/pool" 2>"$TMP_DIR/err"; then
+    if grep -qi 'not.found\|NOT_FOUND' "$TMP_DIR/err"; then
+      CI_POOL_STATE=MISSING; report MISSING ci "workload identity pool $CI_WIF_POOL does not exist"; [ "$STATE" = OK ] && STATE=MISSING
+    else
+      report ERROR ci "pool $CI_WIF_POOL: $(first_line "$(cat "$TMP_DIR/err")")"; STATE=ERROR; return
+    fi
+  elif [ "$(jq -r '.state' "$TMP_DIR/pool")" != ACTIVE ] || [ "$(jq -r '.disabled // false' "$TMP_DIR/pool")" = true ]; then
+    report DIFFERS ci "pool $CI_WIF_POOL is $(jq -r '.state' "$TMP_DIR/pool"), disabled=$(jq -r '.disabled // false' "$TMP_DIR/pool") (deleted pools are restored in the console)"
+    STATE=MANUAL; return
+  fi
+  local want_cond; want_cond="$(ci_condition)"
+  CI_PROVIDER_STATE=MISSING
+  if [ "$CI_POOL_STATE" = OK ]; then
+    if json="$(gcloud iam workload-identity-pools providers describe "$CI_WIF_PROVIDER" --workload-identity-pool="$CI_WIF_POOL" \
+        --location=global --project "$PROJECT_ID" --format=json 2>"$TMP_DIR/err")"; then
+      local issuer cond repo_map
+      issuer="$(echo "$json" | jq -r '.oidc.issuerUri // ""')"
+      cond="$(echo "$json" | jq -r '.attributeCondition // ""')"
+      repo_map="$(echo "$json" | jq -r '.attributeMapping["attribute.repository_id"] // ""')"
+      if [ "$issuer" = "$WIF_ISSUER" ] && [ "$cond" = "$want_cond" ] && [ "$repo_map" = "assertion.repository_id" ] \
+          && [ "$(echo "$json" | jq -r '.state')" = ACTIVE ]; then
+        CI_PROVIDER_STATE=OK
+        report OK ci "provider $CI_WIF_POOL/$CI_WIF_PROVIDER trusts $CI_REPO (id $CI_REPO_ID), branches: $CI_BRANCHES"
+      else
+        CI_PROVIDER_STATE=DIFFERS
+        report DIFFERS ci "provider $CI_WIF_POOL/$CI_WIF_PROVIDER: issuer $issuer, state $(echo "$json" | jq -r '.state')"
+        detail "condition: $cond"
+        detail "expected:  $want_cond"
+        [ "$STATE" = OK ] && STATE=DIFFERS
+      fi
+    elif grep -qi 'not.found\|NOT_FOUND' "$TMP_DIR/err"; then
+      report MISSING ci "provider $CI_WIF_POOL/$CI_WIF_PROVIDER does not exist"; [ "$STATE" = OK ] && STATE=MISSING
+    else
+      report ERROR ci "provider: $(first_line "$(cat "$TMP_DIR/err")")"; STATE=ERROR; return
+    fi
+  fi
+
+  # 5. GitHub identities of the repository may impersonate the deploy account.
+  CI_WIF_USER_OK=0
+  if [ "$CI_SA_EXISTS" -eq 1 ] && json="$(gcloud iam service-accounts get-iam-policy "$CI_SA_EMAIL" --project "$PROJECT_ID" --format=json 2>"$TMP_DIR/err")" \
+      && echo "$json" | jq -e --arg m "$(ci_principal_set)" \
+        '(.bindings // [])[] | select(.role == "roles/iam.workloadIdentityUser") | .members[] | select(. == $m)' >/dev/null; then
+    CI_WIF_USER_OK=1
+    report OK ci "repository $CI_REPO may impersonate $CI_SA_EMAIL (roles/iam.workloadIdentityUser)"
+  else
+    report MISSING ci "repository $CI_REPO may not impersonate $CI_SA_EMAIL (roles/iam.workloadIdentityUser)"; [ "$STATE" = OK ] && STATE=MISSING
+  fi
+
+  if [ "$STATE" = OK ]; then
+    report INFO ci "GitHub environment variables: GCP_WIF_PROVIDER=projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$CI_WIF_POOL/providers/$CI_WIF_PROVIDER"
+    detail "GCP_SERVICE_ACCOUNT=$CI_SA_EMAIL"
+  fi
+  return 0
+}
+apply_ci() {
+  local role attempt email
+  if [ "$CI_SA_EXISTS" -ne 1 ]; then
+    run gcloud iam service-accounts create "$CI_SA" --project "$PROJECT_ID" \
+      --display-name="GitHub Actions deploy" \
+      --description="Deploys from GitHub Actions ($CI_REPO, branches: $CI_BRANCHES) via Workload Identity Federation. See scripts/firebase-setup/README.md" || return 1
+  fi
+  for role in $CI_MISSING_ROLES; do
+    # A just-created service account may not be visible to IAM for a few seconds: retry.
+    for attempt in 1 2 3 4; do
+      run gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$CI_SA_EMAIL" \
+        --role="$role" --condition=None --format=none && break
+      [ "$attempt" -eq 4 ] && return 1
+      sleep 10
+    done
+  done
+  for email in $CI_MISSING_ACT_AS; do
+    run gcloud iam service-accounts add-iam-policy-binding "$email" --project "$PROJECT_ID" \
+      --member="serviceAccount:$CI_SA_EMAIL" --role=roles/iam.serviceAccountUser --format=none || return 1
+  done
+  if [ "$CI_POOL_STATE" = MISSING ]; then
+    run gcloud iam workload-identity-pools create "$CI_WIF_POOL" --location=global --project "$PROJECT_ID" \
+      --display-name="GitHub Actions" --description="GitHub Actions of $CI_REPO" || return 1
+  fi
+  local mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref"
+  case "$CI_PROVIDER_STATE" in
+    MISSING)
+      run gcloud iam workload-identity-pools providers create-oidc "$CI_WIF_PROVIDER" --workload-identity-pool="$CI_WIF_POOL" \
+        --location=global --project "$PROJECT_ID" --display-name="GitHub OIDC" --issuer-uri="$WIF_ISSUER" \
+        --attribute-mapping="$mapping" --attribute-condition="$(ci_condition)" || return 1 ;;
+    DIFFERS)
+      run gcloud iam workload-identity-pools providers update-oidc "$CI_WIF_PROVIDER" --workload-identity-pool="$CI_WIF_POOL" \
+        --location=global --project "$PROJECT_ID" --issuer-uri="$WIF_ISSUER" \
+        --attribute-mapping="$mapping" --attribute-condition="$(ci_condition)" || return 1 ;;
+  esac
+  if [ "$CI_WIF_USER_OK" -ne 1 ]; then
+    for attempt in 1 2 3 4; do
+      run gcloud iam service-accounts add-iam-policy-binding "$CI_SA_EMAIL" --project "$PROJECT_ID" \
+        --member="$(ci_principal_set)" --role=roles/iam.workloadIdentityUser --format=none && break
+      [ "$attempt" -eq 4 ] && return 1
+      sleep 10
+    done
+  fi
 }
 
 # Cleanup policy for function images in Artifact Registry: keep ARTIFACT_CLEANUP_DAYS days.

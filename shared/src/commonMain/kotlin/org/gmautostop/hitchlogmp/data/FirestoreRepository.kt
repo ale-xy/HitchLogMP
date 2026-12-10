@@ -2,8 +2,11 @@ package org.gmautostop.hitchlogmp.data
 
 import dev.gitlive.firebase.Firebase
 import dev.gitlive.firebase.firestore.Direction
+import dev.gitlive.firebase.firestore.FirebaseFirestoreException
+import dev.gitlive.firebase.firestore.FirestoreExceptionCode
 import dev.gitlive.firebase.firestore.Source
 import dev.gitlive.firebase.firestore.Timestamp
+import dev.gitlive.firebase.firestore.code
 import dev.gitlive.firebase.firestore.firestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -39,6 +42,15 @@ import kotlin.uuid.Uuid
 
 private class NotAuthenticatedException : Exception("Not authenticated")
 private class NotFoundException(id: String) : Exception("Document $id doesn't exist")
+
+/**
+ * A snapshot listener denied by the security rules. For a log's records/history this is usually
+ * transient: rules check the log document (`ownsLog`), and right after the log is created (or when
+ * queued offline writes are sent on reconnect) the listen can reach the server before the log.
+ * Same check on every platform: GitLive maps Android/iOS/JS errors to [FirebaseFirestoreException].
+ */
+private fun Throwable.isPermissionDenied(): Boolean =
+    this is FirebaseFirestoreException && code == FirestoreExceptionCode.PERMISSION_DENIED
 
 @OptIn(ExperimentalUuidApi::class, ExperimentalCoroutinesApi::class)
 internal class FirestoreRepository(
@@ -90,7 +102,8 @@ internal class FirestoreRepository(
     /**
      * Wraps a Firestore snapshot query with authentication check.
      * Automatically cancels the listener when user logs out.
-     * 
+     * Re-subscribes on PERMISSION_DENIED with a bounded backoff ([retryWithBackoff], [BackoffPolicy]).
+     *
      * @param onUnauthenticated Flow to emit when user is not authenticated
      * @param errorMessage Error message prefix for logging
      * @param snapshotQuery Lambda that creates the Firestore snapshot flow when authenticated
@@ -106,7 +119,14 @@ internal class FirestoreRepository(
                 if (userId == null) {
                     onUnauthenticated()
                 } else {
-                    snapshotQuery(userId)
+                    // A listener terminated by PERMISSION_DENIED is not re-attached by Firestore:
+                    // subscribe again with a backoff; after the retries the error goes on as before.
+                    snapshotQuery(userId).retryWithBackoff(
+                        onRetry = { cause, retry, delay ->
+                            log.w { "$errorMessage: ${cause.message}; re-subscribing in $delay (retry $retry)" }
+                        },
+                        shouldRetry = { it.isPermissionDenied() },
+                    )
                 }
             }
             .map<T, Response<T>> { Response.Success(it) }

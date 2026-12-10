@@ -60,6 +60,7 @@ ORGANIZER_UID=<uid из Firebase Auth> scripts/firebase-setup/setup.sh --env dev
 | `killswitch` | `functions/.env.<project>` совпадает с env-файлом (регион, топик, имя бюджета); сервисный аккаунт `billing-kill-switch@` и его роли на проект `roles/billing.projectManager`, `roles/browser` | создать аккаунт, выдать роли (файл `.env` — вручную) |
 | `artifacts` | у репозитория образов функций `gcf-artifacts` (`FUNCTIONS_REGION`) есть политика очистки: удалять старше `ARTIFACT_CLEANUP_DAYS` (1 день). До первого деплоя функций репозитория нет — MANUAL | `firebase functions:artifacts:setpolicy --days 1` |
 | `invoker` | аккаунт `KILL_SWITCH_SA` может вызывать сервис Cloud Run функции `billingkillswitch` (`roles/run.invoker`): от его имени Eventarc доставляет сообщения бюджета, без роли — 403. До первого деплоя функций сервиса нет — MANUAL | `gcloud run services add-iam-policy-binding billingkillswitch --role=roles/run.invoker` |
+| `ci` | деплой из GitHub Actions без ключей (Workload Identity Federation): аккаунт `CI_SA` (`github-deploy@`) с ролями `CI_ROLES`, право действовать от имени аккаунтов `CI_ACT_AS` (`roles/iam.serviceAccountUser`), пул `github` с OIDC-провайдером, который пускает только репозиторий `CI_REPO_ID` и ветки `CI_BRANCHES` (dev — `develop`, prod — `master`), `roles/iam.workloadIdentityUser` для репозитория. В INFO — значения переменных `GCP_WIF_PROVIDER` / `GCP_SERVICE_ACCOUNT` для environment в GitHub | создать аккаунт, выдать роли, создать пул и провайдер, обновить условие провайдера |
 | `firestore` | база `(default)`, Native, `eur3` | `gcloud firestore databases create` |
 | `rules` | опубликованные правила Firestore совпадают с `firestore.rules` | `firebase deploy --only firestore:rules` |
 | `storage` | бакет `<project>.firebasestorage.app` в `us-central1` | Firebase Storage API `defaultBucket` (если не сработает — вручную) |
@@ -131,6 +132,12 @@ ORGANIZER_UID=<uid из Firebase Auth> scripts/firebase-setup/setup.sh --env dev
 7. **Первый деплой функций** (`firebase deploy --only functions --project <project>`, см.
    `functions/README.md`), затем `--apply --only artifacts,invoker`: политика очистки образов
    (1 день) и право `billing-kill-switch@` вызывать функцию.
+8. **GitHub Actions** (после `--apply --only ci`): в Settings → Environments репозитория environment
+   `dev` (Deployment branches: только `develop`) и `prod` (только `master`), в каждом переменные
+   `GCP_WIF_PROVIDER` и `GCP_SERVICE_ACCOUNT` из INFO раздела `ci`. Секреты `FIREBASE_WEB_API_KEY` и
+   `FIREBASE_GCM_SENDER_ID`: у `dev` — свои (ключи dev-проекта), `prod` берёт секреты репозитория.
+   Через `gh`: `gh api -X PUT repos/<repo>/environments/dev ...`, `gh variable set ... --env dev`,
+   `gh secret set ... --env dev`.
 
 ## Сайты Hosting: где живут после разнесения
 
@@ -144,7 +151,6 @@ dev-проект нельзя.
 | Б. Удалить dev-сайты в prod и создать с теми же именами в dev | — | Невозможно: имя после удаления не освобождается. Адреса будут потеряны |
 | **В. Новые сайты в dev-проекте** (`hitchlog-test`, `gma-gonki-test`) | Полная изоляция: dev деплоится только в dev-проект | Новые адреса |
 
-**Рекомендация — В.** Старые `hitchlog-dev` и `gma-gonki-dev` не удалять: пока CI (до задачи 1.8)
-деплоит `develop` на `hitchlog-dev.web.app` с prod-конфигом, а после 1.8 их можно отключить
-(`firebase hosting:disable`) или поставить редирект на новые адреса. В `.firebaserc` у prod-проекта
-они остаются целями `dev` / `console-dev` на переходный период.
+**Выбрано В.** Старые `hitchlog-dev` и `gma-gonki-dev` не удалены (имя не освободилось бы): с задачи
+1.8 на них выложен только редирект на `hitchlog-test.web.app` / `gma-gonki-test.web.app`, CI их не
+трогает, в `.firebaserc` их больше нет.
