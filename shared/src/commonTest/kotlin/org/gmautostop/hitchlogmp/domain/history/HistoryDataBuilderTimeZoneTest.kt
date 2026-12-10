@@ -3,6 +3,7 @@ package org.gmautostop.hitchlogmp.domain.history
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
+import org.gmautostop.hitchlogmp.loadTimeZoneDatabase
 import org.gmautostop.hitchlogmp.domain.model.ChangeType
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordHistoryEntry
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
@@ -12,6 +13,10 @@ import kotlin.time.Instant
 
 /** Edit moments are grouped and shown in the chronicle's zone, not the device zone. */
 class HistoryDataBuilderTimeZoneTest {
+
+    init {
+        loadTimeZoneDatabase() // before any TimeZone.of below
+    }
 
     // 21:30Z on Jan 15 = 00:30 on Jan 16 in Moscow (UTC+3), 23:30 on Jan 15 in Jerusalem (UTC+2)
     private val entry = HitchLogRecordHistoryEntry(

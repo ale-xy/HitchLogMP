@@ -35,8 +35,9 @@ jobs:
           jq '.client += [.client[0] | .client_info.android_client_info.package_name += ".debug"]' \
             composeApp/google-services.json.example > composeApp/google-services.json
 
+      # :shared:jsTest runs in Karma ChromeHeadless (Chrome is preinstalled on ubuntu-latest)
       - name: Run unit tests
-        run: ./gradlew :shared:testDebugUnitTest :composeApp:testDebugUnitTest
+        run: ./gradlew :shared:testDebugUnitTest :shared:jsTest :composeApp:testDebugUnitTest
 
       - name: Upload test reports
         if: failure()
@@ -45,5 +46,6 @@ jobs:
           name: test-reports
           path: |
             shared/build/reports/tests/testDebugUnitTest
+            shared/build/reports/tests/jsBrowserTest
             composeApp/build/reports/tests/testDebugUnitTest
           retention-days: 7

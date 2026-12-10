@@ -53,6 +53,12 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
+
+        // Time zone database for TimeZone.of on JS: tests only — the library doesn't bundle it,
+        // the app/console load their own (same version as :composeApp). See loadTimeZoneDatabase().
+        jsTest.dependencies {
+            implementation(npm("@js-joda/timezone", "2.3.0"))
+        }
     }
 }
 
