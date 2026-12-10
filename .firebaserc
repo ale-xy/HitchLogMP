@@ -8,9 +8,7 @@
     "hitchlogmp": {
       "hosting": {
         "prod": ["hitchlog"],
-        "console-prod": ["gma-gonki"],
-        "dev": ["hitchlog-dev"],
-        "console-dev": ["gma-gonki-dev"]
+        "console-prod": ["gma-gonki"]
       }
     },
     "hitchlogmp-dev": {
