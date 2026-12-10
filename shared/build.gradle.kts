@@ -52,6 +52,7 @@ kotlin {
 
         commonTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
         }
 
         // Time zone database for TimeZone.of on JS: tests only — the library doesn't bundle it,
