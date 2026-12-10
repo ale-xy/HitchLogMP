@@ -13,6 +13,7 @@ on:
     branches:
       - develop
       - master
+      - task/1.8-ci  # TEMPORARY: test run in dev, remove before merge
   workflow_dispatch:
 
 concurrency:
@@ -30,7 +31,7 @@ env:
 jobs:
   tests:
     name: Unit tests
-    if: github.ref_name == 'develop' || github.ref_name == 'master'
+    if: github.ref_name == 'develop' || github.ref_name == 'master' || github.ref_name == 'task/1.8-ci'  # TEMPORARY
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -104,7 +105,7 @@ jobs:
   firestore:
     name: Firestore rules and indexes (dev)
     needs: tests
-    if: github.ref_name == 'develop'
+    if: github.ref_name == 'develop' || github.ref_name == 'task/1.8-ci'  # TEMPORARY
     runs-on: ubuntu-latest
     environment: dev
     permissions:
@@ -131,7 +132,7 @@ jobs:
   functions:
     name: Cloud Functions (dev)
     needs: tests
-    if: github.ref_name == 'develop'
+    if: github.ref_name == 'develop' || github.ref_name == 'task/1.8-ci'  # TEMPORARY
     runs-on: ubuntu-latest
     environment: dev
     permissions:
