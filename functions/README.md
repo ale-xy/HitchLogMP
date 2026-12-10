@@ -118,9 +118,14 @@ firebase deploy --only functions --project hitchlogmp-dev   # dev
 firebase deploy --only functions --project hitchlogmp       # prod
 ```
 
-`predeploy` в `firebase.json` запускает `lint` и `build`. При первом деплое Firebase CLI предложит
-политику очистки образов — согласиться на 1 день, или после деплоя:
-`setup.sh --env <env> --apply --only artifacts` (это `firebase functions:artifacts:setpolicy --days 1`).
+`predeploy` в `firebase.json` запускает `lint` и `build`.
+
+Первый деплой в проект:
+- Может упасть с 403 «Validation failed for trigger … serviceusage.services.use»: служебные аккаунты
+  Pub/Sub и Eventarc создаются этим же деплоем, права расходятся несколько минут. Повторить через 2–3 минуты.
+- Без политики очистки образов CLI в интерактивном режиме спросит её, а с `--non-interactive`
+  задеплоит функции и завершится с ошибкой. Политика ставится отдельно:
+  `setup.sh --env <env> --apply --only artifacts` (это `firebase functions:artifacts:setpolicy --days 1`).
 
 Проверка в dev без отключения: временно `KILL_SWITCH_DRY_RUN=true` в `.env.hitchlogmp-dev`, деплой,
 публикация тестового сообщения в топик, лог `DRY RUN — would disable billing`. «Боевой» тест
