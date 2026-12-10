@@ -120,7 +120,7 @@ logs/{logId}                существующая коллекция
 | `publishChronicles` | По расписанию (раз в час) | Находит гонки, у которых наступил `chroniclesPublicAt` и хроники ещё не опубликованы; собирает `publishedChronicles` из живых хроник (§5.2) |
 | `billingKillSwitch` | Pub/Sub (сигнал бюджета, топик `billing-alerts`) | Отвязывает биллинг, когда фактические траты достигли 100% бюджета |
 
-Код — `functions/` (TypeScript, Node.js 24, firebase-functions v2), параметры — `functions/.env.<projectId>`, подробности — `functions/README.md`. `publishChronicles` на этапе 1 — каркас: зарегистрирована, по расписанию пишет в лог, ничего не пишет в базу.
+Код — `functions/` (TypeScript, Node.js 24, firebase-functions v2), параметры — `functions/.env.<projectId>`, подробности — `functions/README.md`. `publishChronicles` на этапе 1 — каркас (только пишет в лог) и не деплоится: функция по расписанию занимает задание Cloud Scheduler (3 бесплатных на платёжный аккаунт). Экспортируется на этапе 2.
 
 Функции работают через Admin SDK в обход Rules — это доверенная сторона.
 

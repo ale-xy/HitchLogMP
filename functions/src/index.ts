@@ -14,12 +14,10 @@ import { setGlobalOptions } from "firebase-functions/v2";
 import * as logger from "firebase-functions/logger";
 import { defineString } from "firebase-functions/params";
 import { onMessagePublished } from "firebase-functions/v2/pubsub";
-import { onSchedule } from "firebase-functions/v2/scheduler";
 import { type BillingClient, CloudBillingRestClient } from "./killSwitch/billingClient";
 import { DEFAULT_MAX_EVENT_AGE_HOURS, DEFAULT_THRESHOLD, loadKillSwitchConfig } from "./killSwitch/decision";
 import { EmulatorBillingClient } from "./killSwitch/emulatorBillingClient";
 import { handleBudgetMessage } from "./killSwitch/handler";
-import { runPublishChronicles } from "./publishChronicles";
 
 const functionsRegion = defineString("FUNCTIONS_REGION", {
   default: "europe-west1",
@@ -96,15 +94,13 @@ export const billingKillSwitch = onMessagePublished(
   },
 );
 
-/** Publishes race chronicles when `chroniclesPublicAt` comes (§5.2). Stage 1: skeleton only. */
-export const publishChronicles = onSchedule(
-  {
-    schedule: "every 60 minutes",
-    timeZone: "Europe/Moscow",
-    memory: "256MiB",
-    timeoutSeconds: 120,
-  },
-  async (event) => {
-    await runPublishChronicles(event.scheduleTime);
-  },
-);
+/*
+ * publishChronicles (§5.2) is not exported, so it is not deployed: a scheduled function creates a
+ * Cloud Scheduler job (3 free per billing account), and the stage 1 skeleton only logs.
+ * Stage 2 exports it here:
+ *
+ *   export const publishChronicles = onSchedule(
+ *     { schedule: "every 60 minutes", timeZone: "Europe/Moscow", memory: "256MiB", timeoutSeconds: 120 },
+ *     async (event) => { await runPublishChronicles(event.scheduleTime); },
+ *   );
+ */

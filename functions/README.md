@@ -6,7 +6,7 @@ TypeScript, firebase-functions v2 (2-е поколение, Cloud Run), Node.js 
 | Функция | Триггер | Что делает |
 |---|---|---|
 | `billingKillSwitch` | Pub/Sub, топик бюджета (`BILLING_TOPIC`, `billing-alerts`) | При фактических тратах ≥ 100% бюджета отвязывает биллинг от проекта |
-| `publishChronicles` | Расписание, раз в час | Каркас: только пишет в лог. Логика — этап 2 (§5.2) |
+| `publishChronicles` | Расписание, раз в час | Каркас: только пишет в лог. **Не экспортируется и не деплоится** до этапа 2 (§5.2): каждая функция по расписанию — задание Cloud Scheduler, бесплатно 3 на платёжный аккаунт |
 
 ## Структура
 
@@ -53,7 +53,7 @@ npm run serve           # эмуляторы для ручной проверк�
 | `FUNCTIONS_REGION` | `europe-west1` | регион всех функций (рядом с Firestore `eur3`) |
 | `BILLING_TOPIC` | `billing-alerts` | топик, в который публикует бюджет |
 | `KILL_SWITCH_BUDGET_NAME` | prod `hitchlog`, dev `hitchlogmp-dev monthly` | реагировать только на этот бюджет |
-| `KILL_SWITCH_BUDGET_ID` | пусто | необязательно: ID бюджета (строже имени) |
+| `KILL_SWITCH_BUDGET_ID` | пусто | ID бюджета, проверяется вместе с именем. Задан в dev и prod; узнать: `gcloud billing budgets list --billing-account=… --billing-project=<проект>` |
 | `KILL_SWITCH_THRESHOLD` | `1.0` | доля бюджета, при которой биллинг отключается |
 | `KILL_SWITCH_MAX_EVENT_AGE_HOURS` | `24` | более старые сообщения игнорируются |
 | `KILL_SWITCH_DRY_RUN` | `false` | `true` — только писать решение в лог |
@@ -105,8 +105,8 @@ gcloud billing projects link <PROJECT_ID> --billing-account=<BILLING_ACCOUNT_ID>
 чем нужно: для отвязки одного проекта хватает роли на проекте. Привязать биллинг обратно этот аккаунт
 не может (для этого нужна роль на платёжном аккаунте) — и не должен.
 
-`publishChronicles` пока работает от сервисного аккаунта Compute Engine по умолчанию; когда появится
-запись в Firestore (этап 2), лучше дать ей свой аккаунт с `roles/datastore.user`.
+`publishChronicles` на этапе 2 (когда её начнут деплоить и она будет писать в Firestore) лучше
+запускать от своего аккаунта с `roles/datastore.user`, а не от аккаунта Compute Engine по умолчанию.
 
 ## Деплой
 
