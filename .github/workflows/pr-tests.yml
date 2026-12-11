@@ -35,9 +35,9 @@ jobs:
           jq '.client += [.client[0] | .client_info.android_client_info.package_name += ".debug"]' \
             composeApp/google-services.json.example > composeApp/google-services.json
 
-      # :shared:jsTest and :webConsole:jsTest run in Karma ChromeHeadless (Chrome is preinstalled on ubuntu-latest)
+      # :shared:jsTest, :composeApp:jsTest and :webConsole:jsTest run in Karma ChromeHeadless (Chrome is preinstalled on ubuntu-latest)
       - name: Run unit tests
-        run: ./gradlew :shared:testDebugUnitTest :shared:jsTest :composeApp:testDebugUnitTest :webConsole:jsTest
+        run: ./gradlew :shared:testDebugUnitTest :shared:jsTest :composeApp:testDebugUnitTest :composeApp:jsTest :webConsole:jsTest
 
       - name: Upload test reports
         if: failure()
