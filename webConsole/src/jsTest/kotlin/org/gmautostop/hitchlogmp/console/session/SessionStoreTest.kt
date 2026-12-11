@@ -25,6 +25,7 @@ class SessionStoreTest {
         val userFlow = MutableSharedFlow<User?>()
         val auth = object : ConsoleAuth {
             override val users = userFlow
+            override val repositoryUserIds = emptyFlow<String?>()
             override suspend fun signIn(email: String, password: String) = Unit
             override suspend fun signInWithGoogle() = Unit
             override suspend fun signOut() = Unit
@@ -56,6 +57,7 @@ class SessionStoreTest {
     fun staysInitializingWithoutAnswer() = runTest(UnconfinedTestDispatcher()) {
         val auth = object : ConsoleAuth {
             override val users = emptyFlow<User?>()
+            override val repositoryUserIds = emptyFlow<String?>()
             override suspend fun signIn(email: String, password: String) = Unit
             override suspend fun signInWithGoogle() = Unit
             override suspend fun signOut() = Unit
