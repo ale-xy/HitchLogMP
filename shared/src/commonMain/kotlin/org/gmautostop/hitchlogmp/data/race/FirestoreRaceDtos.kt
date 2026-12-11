@@ -14,6 +14,8 @@ import org.gmautostop.hitchlogmp.domain.model.race.MemberRole
 import org.gmautostop.hitchlogmp.domain.model.race.Participant
 import org.gmautostop.hitchlogmp.domain.model.race.ParticipantContact
 import org.gmautostop.hitchlogmp.domain.model.race.PublicParticipant
+import org.gmautostop.hitchlogmp.domain.model.race.PublicRaceInfo
+import org.gmautostop.hitchlogmp.domain.model.race.PublicRaceSnapshot
 import org.gmautostop.hitchlogmp.domain.model.race.RACE_TIME_ZONE
 import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.model.race.RaceKind
@@ -275,4 +277,71 @@ internal data class FirestoreUserCode(
     val displayName: String = "",
 ) {
     fun toOwner() = InviteCodeOwner(uid = uid, displayName = displayName)
+}
+
+/** Public fields of the race in `publicRaces/{raceId}` — exactly the keys the rules allow. */
+@Serializable
+internal data class FirestorePublicRaceInfo(
+    val number: Int? = null,
+    val name: String = "",
+    val kind: String = RaceKind.PAIR.name,
+    val status: String = RaceStatus.DRAFT.name,
+    val timeZone: String = RACE_TIME_ZONE,
+    val startAt: Timestamp? = null,
+    val controlEndsAt: Timestamp? = null,
+    val participantsPublishedAt: Timestamp? = null,
+    val legend: FirestoreLegend = FirestoreLegend(),
+    val arbiters: List<FirestoreArbiterInfo> = emptyList(),
+) {
+    constructor(from: PublicRaceInfo) : this(
+        number = from.number,
+        name = from.name,
+        kind = from.kind.name,
+        status = from.status.name,
+        timeZone = from.timeZone,
+        startAt = from.startAt?.toFirestoreTimestamp(),
+        controlEndsAt = from.controlEndsAt?.toFirestoreTimestamp(),
+        participantsPublishedAt = from.participantsPublishedAt?.toFirestoreTimestamp(),
+        legend = FirestoreLegend(from.legend),
+        arbiters = from.arbiters.map(::FirestoreArbiterInfo),
+    )
+
+    fun toPublicRaceInfo() = PublicRaceInfo(
+        number = number,
+        name = name,
+        kind = parseEnum(kind, RaceKind.PAIR),
+        status = parseEnum(status, RaceStatus.DRAFT),
+        timeZone = timeZone,
+        startAt = startAt?.toKotlinInstant(),
+        controlEndsAt = controlEndsAt?.toKotlinInstant(),
+        participantsPublishedAt = participantsPublishedAt?.toKotlinInstant(),
+        legend = legend.toLegend(),
+        arbiters = arbiters.map { it.toArbiterInfo() },
+    )
+}
+
+/** `publicRaces/{raceId}` — snapshot for the public page (rules: fixed keys, size limits). */
+@Serializable
+internal data class FirestorePublicRace(
+    val raceId: String = "",
+    val race: FirestorePublicRaceInfo = FirestorePublicRaceInfo(),
+    val checkpoints: List<FirestoreCheckpoint> = emptyList(),
+    val participants: List<FirestorePublicParticipant> = emptyList(),
+    val updatedAt: Timestamp? = null,
+) {
+    constructor(from: PublicRaceSnapshot) : this(
+        raceId = from.raceId,
+        race = FirestorePublicRaceInfo(from.race),
+        checkpoints = from.checkpoints.map(::FirestoreCheckpoint),
+        participants = from.participants.map(::FirestorePublicParticipant),
+        updatedAt = from.updatedAt.toFirestoreTimestamp(),
+    )
+
+    fun toSnapshot(documentId: String = raceId) = PublicRaceSnapshot(
+        raceId = documentId,
+        race = race.toPublicRaceInfo(),
+        checkpoints = checkpoints.map { it.toCheckpoint() },
+        participants = participants.map { it.toPublicParticipant() },
+        updatedAt = updatedAt?.toKotlinInstant() ?: Instant.fromEpochSeconds(0),
+    )
 }

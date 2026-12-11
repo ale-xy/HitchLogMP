@@ -17,6 +17,9 @@ import org.gmautostop.hitchlogmp.domain.model.race.RaceKind
 import org.gmautostop.hitchlogmp.domain.model.race.RaceStatus
 import org.gmautostop.hitchlogmp.domain.model.race.Sex
 import org.gmautostop.hitchlogmp.domain.model.race.toPublic
+import org.gmautostop.hitchlogmp.domain.logic.sortCheckpoints
+import org.gmautostop.hitchlogmp.domain.logic.sortParticipants
+import org.gmautostop.hitchlogmp.domain.logic.sortRaces
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull

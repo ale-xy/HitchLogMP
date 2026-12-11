@@ -13,8 +13,7 @@ rules_version = '2';
 //   userCodes/{code}                             uid, displayName — get by code, never list
 //   races/{raceId}                               createdBy, arbiters[uid], arbiterInfo{uid: {name, contact}},
 //                                                status, publicPage, startAt, controlEndsAt,
-//                                                legend{...}, ... — no participant uids (readable by all
-//                                                when publicPage)
+//                                                legend{...}, ... — managers and members only
 //   races/{raceId}/members/{uid}                 uid, raceId, participantId — membership of a linked
 //                                                account; read by that uid and managers
 //   races/{raceId}/private/linkProof             uid, code — proof of the last link by invite code,
@@ -23,6 +22,9 @@ rules_version = '2';
 //   races/{raceId}/participants/{pid}            members[], memberUids[], raceNumber, ...
 //   races/{raceId}/participants/{pid}/private/contact   phone — race managers only
 //   races/{raceId}/publicParticipants/{pid}      published participant list
+//   publicRaces/{raceId}                         raceId, race{...}, checkpoints[], participants[],
+//                                                updatedAt — snapshot for the public page (readable by
+//                                                all, written by the race's managers while publicPage)
 //   logs/{logId}                                 userId (creator), name, creationTime, ...;
 //                                                race chronicle: + raceId, participantId, memberUids[]
 //   logs/{logId}/records/{recordId}              timestamp, type, text, deleted, edited
@@ -63,14 +65,15 @@ service cloud.firestore {
     }
 
     // A participant linked to the race: races/{raceId}/members/{uid} exists (written by managers
-    // together with the link, by invite code). Participant uids are not stored in the race
-    // document: it is readable by everyone when publicPage.
+    // together with the link, by invite code). Participant uids are not stored in the race document.
     function isMemberOf(raceId) {
       return signedIn() && exists(/databases/$(database)/documents/races/$(raceId)/members/$(request.auth.uid));
     }
 
+    // The race and its subcollections are never public: the public page reads the snapshot
+    // publicRaces/{raceId} (written by the console).
     function canReadRace(raceId, race) {
-      return race.get('publicPage', false) == true || isManagerOf(race) || isMemberOf(raceId);
+      return isManagerOf(race) || isMemberOf(raceId);
     }
 
     function isOptionalTimestamp(data, field) {
@@ -196,6 +199,31 @@ service cloud.firestore {
           allow read, write: if isManagerOf(raceData(raceId));
         }
       }
+    }
+
+    // ---------- public page (§5.2) ----------
+
+    // Snapshot of a race for the public page: one document, 1 read per view. Readable by everyone.
+    // Written only by the race's managers and only while races/{raceId}.publicPage (getAfter: the
+    // console may switch publicPage on in the same batch); deleted by managers at any time.
+    // Only public data: no uids, phones, codes. Top-level and race keys are fixed.
+    function validPublicRace(raceId, data) {
+      return data.keys().hasOnly(['raceId', 'race', 'checkpoints', 'participants', 'updatedAt'])
+        && data.raceId == raceId
+        && data.race is map
+        && data.race.keys().hasOnly(['number', 'name', 'kind', 'status', 'timeZone', 'startAt',
+             'controlEndsAt', 'participantsPublishedAt', 'legend', 'arbiters'])
+        && (!('arbiters' in data.race) || (data.race.arbiters is list && data.race.arbiters.size() <= 20))
+        && data.checkpoints is list && data.checkpoints.size() <= 100
+        && data.participants is list && data.participants.size() <= 300;
+    }
+
+    match /publicRaces/{raceId} {
+      allow read: if true;
+      allow create, update: if isManagerOf(getAfter(/databases/$(database)/documents/races/$(raceId)).data)
+        && getAfter(/databases/$(database)/documents/races/$(raceId)).data.get('publicPage', false) == true
+        && validPublicRace(raceId, request.resource.data);
+      allow delete: if isManagerOf(raceData(raceId));
     }
 
     // App «Мои гонки»: collection group query members where uid == me, then get the races.

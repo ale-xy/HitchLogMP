@@ -328,8 +328,12 @@ describe("races: create, update, delete", () => {
       }),
     );
     const code = CODES[PARTNER];
-    // public reader and participants: the race, their crew and the published list have no code
-    for (const db of [unauth(), as(MEMBER), as(PARTNER)]) {
+    // participants: the race, their crew and the published list have no code
+    for (const db of [unauth(), as(STRANGER)]) {
+      await assertFails(getDoc(doc(db, racePath)));
+      await assertFails(getDoc(doc(db, proofPath)));
+    }
+    for (const db of [as(MEMBER), as(PARTNER)]) {
       const race = await assertSucceeds(getDoc(doc(db, racePath)));
       expect(JSON.stringify(race.data())).not.toContain(code);
       expect(race.data().linkProof).toBeUndefined();
@@ -362,13 +366,11 @@ describe("races: create, update, delete", () => {
     await assertFails(updateDoc(doc(as(ARB), racePath), { arbiterInfo: "строка" }));
     await assertFails(updateDoc(doc(as(MEMBER), racePath), { [`arbiterInfo.${ARB}.contact`]: "подделка" }));
     await assertFails(updateDoc(doc(as(ORG2), racePath), { [`arbiterInfo.${ARB}.contact`]: "подделка" }));
-    // visible wherever the race is: members, and everyone on a public race
+    // visible to members; the public sees the cards in the publicRaces snapshot, not the race
     const seen = await assertSucceeds(getDoc(doc(as(MEMBER), racePath)));
     expect(seen.data().arbiterInfo[ARB].contact).toBe("https://t.me/arbiter");
-    await assertFails(getDoc(doc(unauth(), racePath)));
     await assertSucceeds(updateDoc(doc(as(ORG), racePath), { publicPage: true }));
-    const pub = await assertSucceeds(getDoc(doc(unauth(), racePath)));
-    expect(pub.data().arbiterInfo[ARB].name).toBe("Арбитр");
+    await assertFails(getDoc(doc(unauth(), racePath)));
   });
 
   test("membership documents are created only by invite code", async () => {
@@ -435,27 +437,27 @@ describe("races: read", () => {
     await assertFails(getDoc(doc(unauth(), racePath)));
   });
 
-  test("a public race is readable by everyone, with checkpoints and published participants", async () => {
+  test("a public race is not readable by everyone: the public page uses the publicRaces snapshot", async () => {
     await seedBase({ race: { publicPage: true } });
-    const db = unauth();
-    await assertSucceeds(getDoc(doc(db, racePath)));
-    await assertSucceeds(getDocs(collection(db, `${racePath}/checkpoints`)));
-    await assertSucceeds(getDocs(collection(db, `${racePath}/publicParticipants`)));
-    await assertSucceeds(getDocs(query(collection(db, "races"), where("publicPage", "==", true))));
-    // but not the participants themselves or their contacts
-    await assertFails(getDocs(collection(db, `${racePath}/participants`)));
-    await assertFails(getDoc(doc(db, contactPath)));
-    await assertFails(getDoc(doc(as(STRANGER), participantPath)));
+    for (const db of [unauth(), as(STRANGER), asAnon()]) {
+      await assertFails(getDoc(doc(db, racePath)));
+      await assertFails(getDocs(collection(db, `${racePath}/checkpoints`)));
+      await assertFails(getDocs(collection(db, `${racePath}/publicParticipants`)));
+      await assertFails(getDocs(query(collection(db, "races"), where("publicPage", "==", true))));
+      await assertFails(getDocs(collection(db, `${racePath}/participants`)));
+      await assertFails(getDoc(doc(db, contactPath)));
+    }
   });
 
   test("participant uids are seen only by managers and by the participants themselves", async () => {
     await seedBase({ race: { publicPage: true }, participantUids: [MEMBER, PARTNER] });
-    // public reader / stranger: the race document carries no participant uids
+    // the race document carries no participant uids (even for those who may read it)
+    const race = await assertSucceeds(getDoc(doc(as(ARB), racePath)));
+    expect(JSON.stringify(race.data())).not.toContain(MEMBER);
+    expect(JSON.stringify(race.data())).not.toContain(PARTNER);
+    // public reader / stranger: no race, no memberships
     for (const db of [unauth(), as(STRANGER)]) {
-      const race = await assertSucceeds(getDoc(doc(db, racePath)));
-      const json = JSON.stringify(race.data());
-      expect(json).not.toContain(MEMBER);
-      expect(json).not.toContain(PARTNER);
+      await assertFails(getDoc(doc(db, racePath)));
       await assertFails(getDocs(collection(db, `${racePath}/members`)));
       await assertFails(getDoc(doc(db, memberPath(MEMBER))));
       await assertFails(getDocs(query(collectionGroup(db, "members"), where("uid", "==", MEMBER))));
@@ -721,5 +723,88 @@ describe("race chronicles (logs)", () => {
 
     await seedBase({ withLog: true, race: { startAt: hoursFromNow(-1) } });
     await assertFails(deleteDoc(doc(as(MEMBER), logPath)));
+  });
+});
+
+describe("publicRaces (public page snapshot)", () => {
+  const publicPath = `publicRaces/${RACE}`;
+  const snapshot = (overrides = {}) => ({
+    raceId: RACE,
+    race: {
+      number: 186,
+      name: "186 соревнования Гильдии",
+      kind: "PAIR",
+      status: "PUBLISHED",
+      timeZone: "Europe/Moscow",
+      startAt: hoursFromNow(24),
+      controlEndsAt: hoursFromNow(74),
+      participantsPublishedAt: null,
+      legend: { freeText: "Легенда", restMinutes: 540, restParts: 9, controlTimeMinutes: 2400 },
+      arbiters: [{ name: "Арбитр", contact: "@arbiter в Telegram" }],
+    },
+    checkpoints: [{ id: "cp1", code: "1", group: 1, description: "Тосно" }],
+    participants: [{ id: PID, raceNumber: 7, leaderName: "Иван", followerNames: [], category: "MIXED" }],
+    updatedAt: Timestamp.now(),
+    ...overrides,
+  });
+
+  test("everyone reads the snapshot, including without sign-in", async () => {
+    await seedBase({ race: { publicPage: true } });
+    await seed({ [publicPath]: snapshot() });
+    for (const db of [unauth(), asAnon(), as(STRANGER)]) {
+      const snap = await assertSucceeds(getDoc(doc(db, publicPath)));
+      expect(snap.data().race.name).toBe("186 соревнования Гильдии");
+      await assertSucceeds(getDocs(collection(db, "publicRaces")));
+    }
+  });
+
+  test("managers write it only while the race is public", async () => {
+    await seedBase();
+    await assertFails(setDoc(doc(as(ARB), publicPath), snapshot()));
+    // publicPage switched on in the same batch
+    const db = as(ORG);
+    const batch = writeBatch(db);
+    batch.update(doc(db, racePath), { publicPage: true });
+    batch.set(doc(db, publicPath), snapshot());
+    await assertSucceeds(batch.commit());
+    await assertSucceeds(setDoc(doc(as(ARB), publicPath), snapshot({ checkpoints: [] })));
+    for (const uid of [MEMBER, ORG2, STRANGER]) {
+      await assertFails(setDoc(doc(as(uid), publicPath), snapshot()));
+      await assertFails(deleteDoc(doc(as(uid), publicPath)));
+    }
+    await assertFails(setDoc(doc(unauth(), publicPath), snapshot()));
+    // publicPage off: no writes, but managers can delete the snapshot
+    await assertSucceeds(updateDoc(doc(as(ORG), racePath), { publicPage: false }));
+    await assertFails(setDoc(doc(as(ARB), publicPath), snapshot()));
+    await assertSucceeds(deleteDoc(doc(as(ARB), publicPath)));
+  });
+
+  test("a snapshot for a race that does not exist cannot be written", async () => {
+    await seedBase({ race: { publicPage: true } });
+    await assertFails(setDoc(doc(as(ORG), "publicRaces/missing"), snapshot({ raceId: "missing" })));
+  });
+
+  test("only public fields: no uids, phones, codes; size is limited", async () => {
+    await seedBase({ race: { publicPage: true } });
+    const db = as(ARB);
+    for (const extra of [
+      { uid: MEMBER },
+      { phone: "+7 900" },
+      { code: CODES[MEMBER] },
+      { linkProof: proof(MEMBER) },
+      { memberUids: [MEMBER] },
+      { arbiters: [ARB] },
+    ]) {
+      await assertFails(setDoc(doc(db, publicPath), snapshot(extra)));
+    }
+    const race = snapshot().race;
+    for (const extra of [{ memberUids: [MEMBER] }, { arbiterUids: [ARB] }, { createdBy: ORG }, { linkProof: proof(MEMBER) }]) {
+      await assertFails(setDoc(doc(db, publicPath), snapshot({ race: { ...race, ...extra } })));
+    }
+    await assertFails(setDoc(doc(db, publicPath), snapshot({ raceId: "race-2" })));
+    const many = (n) => Array.from({ length: n }, (_, i) => ({ id: `x${i}`, code: `${i}` }));
+    await assertFails(setDoc(doc(db, publicPath), snapshot({ checkpoints: many(101) })));
+    await assertFails(setDoc(doc(db, publicPath), snapshot({ participants: many(301) })));
+    await assertSucceeds(setDoc(doc(db, publicPath), snapshot({ checkpoints: many(100) })));
   });
 });

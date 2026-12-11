@@ -55,9 +55,10 @@ races/{raceId}
   status (DRAFT → PUBLISHED → CLOSED — хранится; «Идёт»/«Судейство» вычисляются, §5.11)
   timeZone = "Europe/Moscow", createdBy,
   arbiters[uid]                   // для Rules; добавляются только по коду (private/linkProof, §5.1);
-                                  // uid арбитров публичны вместе с их карточками — это допустимо
+                                  // uid арбитров видят управляющие и участники; в публичный снимок не попадают
   arbiterInfo { uid: { name, contact? } }   // публичная карточка арбитра: имя и контакт для заявок
-                                  // uid участников в документе гонки НЕ хранятся (его читают все при publicPage)
+                                  // uid участников в документе гонки НЕ хранятся
+                                  // гонка и её подколлекции не публичны: публичная страница — снимок publicRaces
   publicPage: bool, startAt?: Timestamp,
   controlEndsAt?: Timestamp       // конец КВП для всех (§5.11); пересчитывается при сохранении легенды
   participantsPublishedAt?: Timestamp
@@ -112,9 +113,19 @@ logs/{logId}                существующая коллекция
 ```
 `*` — задел для командных гонок.
 
+```
+publicRaces/{raceId}        снимок для публичной страницы (§5.2), читают все, в том числе без входа:
+  raceId, updatedAt,
+  race { number, name, kind, status, timeZone, startAt, controlEndsAt, participantsPublishedAt,
+         legend, arbiters[] { name, contact? } }          // карточки арбитров без uid
+  checkpoints[]               // как checkpoints/{cpId}
+  participants[]              // опубликованный список (publicParticipants), пусто до публикации
+  // без uid, телефонов, кодов; пишут управляющие гонки, только пока races/{id}.publicPage
+```
+
 Хроники остаются в `logs`: личные хроники без гонки продолжают работать, миграция не нужна. Правило «все запросы фильтруются по userId» заменяется раздельными правами на чтение и запись — см. §5.9.
 
-**Модель в коде (2.1).** Domain — `shared/.../domain/model/race/` (`Race`, `ArbiterInfo`, `Legend`, `Checkpoint`, `Participant`/`CrewMember`, `ParticipantContact`, `PublicParticipant`, `UserProfile`, `InviteCodeOwner`); логика — `domain/logic/RaceTiming.kt` (`controlEndsAt`, `effectiveStatus`) и `domain/logic/InviteCode.kt`. Репозитории — `RaceRepository` и `ProfileRepository` (реализации в `data/race/`, DTO internal, Koin `dataModule`). Перечисления хранятся строками и читаются мягко: неизвестное значение → значение по умолчанию. Записи консоли ждут ответа сервера (отказ Rules должен дойти до UI); записи гоночной хроники, как и остальная хроника, ставятся в офлайн-очередь.
+**Модель в коде (2.1).** Domain — `shared/.../domain/model/race/` (`Race`, `RaceMembership`, `ArbiterInfo`, `Legend`, `Checkpoint`, `Participant`/`CrewMember`, `ParticipantContact`, `PublicParticipant`, `PublicRaceSnapshot`, `UserProfile`, `InviteCodeOwner`); логика — `domain/logic/RaceTiming.kt` (`controlEndsAt`, `effectiveStatus`), `domain/logic/PublicRaceSnapshotBuilder.kt` (`buildPublicRaceSnapshot`), `domain/logic/RaceSorting.kt` и `domain/logic/InviteCode.kt`. Репозитории — `RaceRepository` и `ProfileRepository` (реализации в `data/race/`, DTO internal, Koin `dataModule`). Перечисления хранятся строками и читаются мягко: неизвестное значение → значение по умолчанию. Записи консоли ждут ответа сервера (отказ Rules должен дойти до UI); записи гоночной хроники, как и остальная хроника, ставятся в офлайн-очередь.
 
 **Управляющие гонкой** — организатор, создавший её (`createdBy`), и её `arbiters`. Другие организаторы к чужой гонке доступа не имеют. Организатор, не назначенный арбитром, управляет гонкой, но хроник не читает (§5.9).
 
@@ -175,7 +186,10 @@ logs/{logId}                существующая коллекция
 
 ### 5.2 Публичная страница гонки
 - Название, даты, описание, легенда; список участников — после публикации (`publicParticipants`); результаты — предварительные и окончательные по `resultsStatus`.
-- Читается без входа: Rules разрешают чтение `races/{id}` с `publicPage == true`, а также `checkpoints`, `publicParticipants`, `results` и `publishedChronicles`.
+- **Снимок `publicRaces/{raceId}` (решение 2026-12-11).** Публичная страница читает один документ — денормализованный снимок: публичные поля гонки, легенда, КП, карточки арбитров (имя, контакт; без uid) и опубликованный список участников (без uid, телефонов, кодов). Стоимость — 1 чтение на просмотр, вход не нужен. Сама гонка и её подколлекции (`races`, `checkpoints`, `publicParticipants`) публично не читаются — только управляющими и участниками.
+- Снимок пишет консоль: `RaceRepository` пересобирает его (`buildPublicRaceSnapshot`) после каждой записи, меняющей его содержимое — настройки и легенда, статус, арбитры и их карточки, КП, публикация списка участников; при `publicPage = false` снимок удаляется. Ошибка пересборки только пишется в лог; повторить можно `publishPublicSnapshot(raceId)` — будущая кнопка «Обновить публичную страницу» (2.2/2.9).
+- Rules: `publicRaces` читают все; создавать и менять могут только управляющие гонки и только пока `races/{id}.publicPage == true` (`getAfter`: можно включить публичность и записать снимок одной пачкой); удалять — управляющие всегда. Ключи фиксированы (верхний уровень и `race`), `uid`, `phone`, `code`, `linkProof`, `memberUids` запрещены; не больше 100 КП, 300 участников, 20 арбитров.
+- Результаты (этап 4) — тоже в виде публичного снимка; `publishedChronicles` — отдельно, пишет функция по таймеру (ниже).
 
 **Публикация хроник после гонки — автоматически, без участия арбитра:**
 - Хроники всех участников открываются разом, когда КВП истекло для всех. Отказаться от публикации нельзя.
@@ -245,9 +259,10 @@ logs/{logId}                существующая коллекция
 
 | Документ | Чтение | Запись |
 |---|---|---|
-| `races/{id}` | управляющие; участники (есть `members/{uid}`); все, в том числе без входа, при `publicPage` | создать — организатор (`roles`), только `DRAFT`, `createdBy` — он сам, без арбитров; менять — управляющие (`createdBy` не меняется; статус только DRAFT→PUBLISHED→CLOSED⇄PUBLISHED; новые арбитры — с `private/linkProof`; полей `linkProof` и `memberUids` нет; ключи `arbiterInfo` ⊆ `arbiters`); удалить — создатель, только `DRAFT` |
+| `races/{id}` | управляющие; участники (есть `members/{uid}`); публично — нет (см. `publicRaces`) | создать — организатор (`roles`), только `DRAFT`, `createdBy` — он сам, без арбитров; менять — управляющие (`createdBy` не меняется; статус только DRAFT→PUBLISHED→CLOSED⇄PUBLISHED; новые арбитры — с `private/linkProof`; полей `linkProof` и `memberUids` нет; ключи `arbiterInfo` ⊆ `arbiters`); удалить — создатель, только `DRAFT` |
 | `races/{id}/members/{uid}` | сам uid (в том числе collection group `members where uid == me`); управляющие | создать — управляющие с `private/linkProof` на этот uid (поля только `uid`, `raceId`, `participantId`); менять `participantId` и удалять — управляющие |
 | `checkpoints`, `publicParticipants` | как гонку | управляющие |
+| `publicRaces/{raceId}` | все, в том числе без входа | управляющие гонки, только при `publicPage` (удалять — всегда); фиксированные ключи, без uid/телефонов/кодов |
 | `participants/{pid}` | управляющие; члены экипажа — свой документ (`uid in memberUids`) | управляющие; новые uid — с `private/linkProof` |
 | `races/{id}/private/linkProof` | управляющие | управляющие |
 | `participants/{pid}/private/contact` | управляющие | управляющие |
@@ -264,7 +279,7 @@ logs/{logId}                существующая коллекция
 - Приложение, «Мои гонки»: collection group `members where uid == me` (документы членства, у каждого `raceId` и `participantId`), затем `get` каждой гонки; свой экипаж — `races/{id}/participants where memberUids array-contains uid`. Членство — отдельный документ с id = uid, потому что Rules должны проверить «участник этой гонки» без запроса: `exists(races/{raceId}/members/{uid})` открывает гонку, её легенду и опубликованный список. Так uid участников не попадают в документ гонки, который читают все при `publicPage`.
 - Хроники гонки у арбитра: `logs where raceId == id`; гоночные хроники участника, в том числе созданные партнёром: `logs where memberUids array-contains uid`.
 - Все запросы — одно равенство или `array-contains` без `orderBy` (сортировка в клиенте), составные индексы не нужны. Единственное добавление в `firestore.indexes.json` — `fieldOverrides` для `members.uid` с областью collection group (одиночные индексы с этой областью автоматически не создаются). В dev их выложит CI, в prod — вручную вместе с правилами.
-- uid участников видят только управляющие и сам участник (членство, документ своего экипажа). uid арбитров (`arbiters`) остаются в документе гонки и видны всем, кто её читает: арбитры и так публичны (имена и контакты в `arbiterInfo`), а Rules нужен этот список в самой гонке.
+- uid участников видят только управляющие и сам участник (членство, документ своего экипажа). uid арбитров (`arbiters`) остаются в документе гонки (он нужен Rules) и видны тем, кто читает гонку, — управляющим и участникам; в публичный снимок uid не попадают, только карточки.
 
 ### 5.10 Импорт и выгрузка КП (карта)
 

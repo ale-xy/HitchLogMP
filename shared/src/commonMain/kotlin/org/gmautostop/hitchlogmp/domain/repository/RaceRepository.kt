@@ -7,6 +7,7 @@ import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
 import org.gmautostop.hitchlogmp.domain.model.race.Participant
 import org.gmautostop.hitchlogmp.domain.model.race.ParticipantContact
 import org.gmautostop.hitchlogmp.domain.model.race.PublicParticipant
+import org.gmautostop.hitchlogmp.domain.model.race.PublicRaceSnapshot
 import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.model.race.RaceStatus
 
@@ -57,6 +58,21 @@ interface RaceRepository {
 
     /** Managers: an arbiter's public name and contact for applications (the arbiter must be in the race). */
     fun updateArbiterInfo(raceId: String, uid: String, info: ArbiterInfo): Flow<Response<Unit>>
+
+    // ----- public page -----
+
+    /**
+     * Public page: the snapshot `publicRaces/{raceId}` — works without sign-in, 1 read per view.
+     * Null when the race is not public.
+     */
+    fun observePublicRace(raceId: String): Flow<Response<PublicRaceSnapshot?>>
+
+    /**
+     * Managers: rebuilds the public snapshot from the race, checkpoints and the published list,
+     * or deletes it when publicPage is off. Writes below call it automatically (a failure there
+     * is only logged); this is for «Обновить публичную страницу».
+     */
+    fun publishPublicSnapshot(raceId: String): Flow<Response<Unit>>
 
     // ----- legend: checkpoints -----
 
