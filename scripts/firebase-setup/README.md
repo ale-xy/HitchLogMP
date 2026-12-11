@@ -118,6 +118,11 @@ ORGANIZER_UID=<uid из Firebase Auth> scripts/firebase-setup/setup.sh --env dev
      `org.gmautostop.hitchlogmp.debug`, + SHA-1);
    - iOS-ключ: iOS apps (bundle id `org.gmautostop.hitchlogmp.HitchLogMP`).
    Ключи кладутся в `local.properties` / GitHub Secrets, в git — никогда.
+   Аудит prod (1.9, 2026-12-11): ключей три — веб, Android, iOS, все ограничены. Два неиспользуемых
+   ключа без ограничений («Android key» и «GMA Hitchlog», созданы Firebase в мае 2026, 0 обращений за
+   30 дней) удалены; восстановить в течение 30 дней — `gcloud services api-keys undelete <uid>`.
+   Какой ключ реально используется: `gcloud services api-keys lookup <keyString>` и метрика
+   `serviceruntime.googleapis.com/api/request_count` по `credential_id` (Monitoring).
 5. **Платёжный аккаунт.** Привязку делает `--apply --only billing`, но Google может потребовать
    подтверждение в консоли (Billing → Account management) или права Billing Account User.
    Бюджет создаётся в валюте платёжного аккаунта (ILS); почтовые оповещения получают администраторы
