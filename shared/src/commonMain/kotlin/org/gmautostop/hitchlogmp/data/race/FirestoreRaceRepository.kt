@@ -5,6 +5,7 @@ import dev.gitlive.firebase.firestore.CollectionReference
 import dev.gitlive.firebase.firestore.DocumentReference
 import dev.gitlive.firebase.firestore.DocumentSnapshot
 import dev.gitlive.firebase.firestore.FieldValue
+import dev.gitlive.firebase.firestore.FirebaseFirestore
 import dev.gitlive.firebase.firestore.QuerySnapshot
 import dev.gitlive.firebase.firestore.Timestamp
 import dev.gitlive.firebase.firestore.Transaction
@@ -70,8 +71,12 @@ import kotlin.uuid.Uuid
 @OptIn(ExperimentalUuidApi::class, ExperimentalCoroutinesApi::class)
 internal class FirestoreRaceRepository(
     private val flows: FirestoreFlows,
+    /**
+     * The default app's Firestore in the app and the console. A parameter only for the emulator
+     * tests (jsTest `*EmulatorTest`): each signed-in test user has its own Firebase app.
+     */
+    private val firestore: FirebaseFirestore = Firebase.firestore,
 ) : RaceRepository {
-    private val firestore = Firebase.firestore
 
     private val racesRef = firestore.collection("races")
     private val logsRef = firestore.collection("logs")

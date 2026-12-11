@@ -26,7 +26,7 @@ val dataModule = module {
     singleOf(::FirestoreSyncTracker)
     singleOf(::FirestoreFlows)
     singleOf(::FirestoreRepository).bind<Repository>()
-    singleOf(::FirestoreRaceRepository).bind<RaceRepository>()
+    single { FirestoreRaceRepository(get()) }.bind<RaceRepository>()
     singleOf(::FirestoreProfileRepository).bind<ProfileRepository>()
     single { LastOpenedLogPreferences() }
 }

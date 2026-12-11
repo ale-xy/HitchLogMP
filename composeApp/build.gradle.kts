@@ -28,6 +28,12 @@ val firebaseStorageBucket = localProperties.getProperty("firebase.storageBucket"
 val firebaseGcmSenderId = localProperties.getProperty("firebase.gcmSenderId") ?: ""
 val firebaseApplicationId = localProperties.getProperty("firebase.applicationId") ?: ""
 
+// Google sign-in: web OAuth client ("serverId") of the Firebase project the Android build talks to.
+// Public values. Prod is also the default in Initializer (iOS, web).
+val prodGoogleServerClientId = "869765129540-5pmuegm08d0e77b2idbqqpfkjf7ghpuk.apps.googleusercontent.com"
+val devGoogleServerClientId = "383298487304-9gmikqb19sv3t1irf2587nig17h010rd.apps.googleusercontent.com"
+val debugUsesDevProject = file("src/debug/google-services.json").exists()
+
 // Android signing configuration
 val signingStoreFile = localProperties.getProperty("signing.storeFile") ?: ""
 val signingStorePassword = localProperties.getProperty("signing.storePassword") ?: ""
@@ -203,9 +209,20 @@ android {
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".debug"
-            resValue("string", "app_name", "GMA Hitchlog (debug)")
+            // Debug builds talk to the dev project (hitchlogmp-dev) when its config is present:
+            // src/debug/google-services.json (app org.gmautostop.hitchlogmp.debug, not in git, see
+            // scripts/firebase-setup/README.md). Without it the google-services plugin falls back to
+            // the root (prod) file, so the Google client must stay prod too.
+            if (debugUsesDevProject) {
+                resValue("string", "app_name", "GMA Hitchlog (dev)")
+                buildConfigField("String", "GOOGLE_SERVER_CLIENT_ID", "\"$devGoogleServerClientId\"")
+            } else {
+                resValue("string", "app_name", "GMA Hitchlog (debug)")
+                buildConfigField("String", "GOOGLE_SERVER_CLIENT_ID", "\"$prodGoogleServerClientId\"")
+            }
         }
         getByName("release") {
+            buildConfigField("String", "GOOGLE_SERVER_CLIENT_ID", "\"$prodGoogleServerClientId\"")
             resValue("string", "app_name", "GMA Hitchlog")
             isMinifyEnabled = true
             isShrinkResources = true

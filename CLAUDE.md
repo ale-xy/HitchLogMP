@@ -70,6 +70,10 @@ webConsole/
 - Tests: `./gradlew :shared:testDebugUnitTest :composeApp:testDebugUnitTest :webConsole:jsTest`
   (`:webConsole:jsTest` runs in headless Chrome)
 - Firestore rules tests: `cd firestore-tests && npm install && npm test` (needs Java 21+, starts the Firestore emulator)
+- `FirestoreRaceRepository` on the emulators: `shared/emulator-tests/run.sh` (Firebase CLI, Java 21+, Chrome) — starts
+  Firestore + Auth emulators (`firebase.emulator-tests.json`, ports 8180/9199, demo project, real `firestore.rules`) and
+  runs `:shared:jsBrowserEmulatorTest`: jsTest classes `*EmulatorTest`, excluded from `:shared:jsTest`. Each test user is
+  its own Firebase app signed in to the Auth emulator; seeding/checks go through an admin app with the emulator's `owner` token
 - Cloud Functions (`functions/`, TypeScript — not a Gradle module): `cd functions && npm test`, `npm run test:emulator`
 
 ### Web console (`:webConsole`)
@@ -212,7 +216,8 @@ val events: Flow<T> = _events.receiveAsFlow()
 - `.firebaserc` aliases: `dev`, `prod`; `default` is dev. Always pass `--project dev|prod` explicitly.
 - Old dev sites `hitchlog-dev` / `gma-gonki-dev` stay in the prod project (site IDs can't move or be reused); they only redirect to the `-test` sites and are no longer `.firebaserc` targets.
 - Project setup (APIs, billing budget, Pub/Sub, Storage, Hosting sites, Auth, organizer) is scripted: `scripts/firebase-setup/setup.sh --env prod|dev --check` (read-only) / `--apply`. See `scripts/firebase-setup/README.md` for what stays manual.
-- Web build target project (app and console): `FIREBASE_ENV=dev|prod` (default `prod`) picks `FirebasePublicConfig.dev/prod` and the matching secrets (`firebase.dev.*` keys in `local.properties` for dev). Shared webpack logic: `scripts/web/firebase-env.js`. Android/iOS use prod.
+- Web build target project (app and console): `FIREBASE_ENV=dev|prod` (default `prod`) picks `FirebasePublicConfig.dev/prod` and the matching secrets (`firebase.dev.*` keys in `local.properties` for dev). Shared webpack logic: `scripts/web/firebase-env.js`.
+- Android debug builds use dev when `composeApp/src/debug/google-services.json` exists (app `org.gmautostop.hitchlogmp.debug` in `hitchlogmp-dev`, not in git; download command and SHA registration in `scripts/firebase-setup/README.md`), otherwise prod. The Google sign-in client follows (`GOOGLE_SERVER_CLIENT_ID` in `composeApp/build.gradle.kts`). Release builds and iOS use prod.
 
 ### Web Deployment
 - CI: `.github/workflows/deploy.yml`, unit tests first, then by branch:

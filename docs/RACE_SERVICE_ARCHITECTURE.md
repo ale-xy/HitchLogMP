@@ -359,7 +359,7 @@ publicRaces/{raceId}        снимок для публичной страни�
   - Скрипт: `scripts/firebase-setup/setup.sh --env prod|dev --check|--apply`, параметры — `scripts/firebase-setup/env/{prod,dev}.conf` (без секретов; ID платёжного аккаунта и uid организатора — переменные окружения). Вручную остаются: OAuth consent screen, инициализация Authentication, регистрация Android/iOS-приложений и SHA, ограничения API-ключей (см. README скрипта).
   - Сайты Hosting: имя сайта глобально и после удаления не освобождается, поэтому dev-проект получает новые сайты `hitchlog-test` (приложение) и `gma-gonki-test` (консоль). Старые `hitchlog-dev` и `gma-gonki-dev` остаются в prod-проекте только с редиректом на новые (1.8).
   - CI (1.8): вход в Google Cloud без ключей (Workload Identity Federation, аккаунт `github-deploy@` в каждом проекте, раздел `ci` в `setup.sh`). `develop` → dev: сайты, правила и индексы Firestore, функции. `master` → prod: только сайты; правила, индексы и функции в prod — вручную, после проверки в dev.
-  - Веб-сборка выбирает проект по `FIREBASE_ENV=dev|prod` (по умолчанию prod). Android и iOS пока на prod; план — debug-сборка Android и отдельная схема iOS на dev.
+  - Веб-сборка выбирает проект по `FIREBASE_ENV=dev|prod` (по умолчанию prod). Android: debug-сборка — на dev, если есть `composeApp/src/debug/google-services.json` (приложение `org.gmautostop.hitchlogmp.debug` в dev-проекте, Google-вход через dev-клиент), иначе на prod; release — на prod. iOS пока на prod; план — отдельная схема iOS на dev.
 
 ### Этап 2. MVP
 Консоль:
