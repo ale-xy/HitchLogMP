@@ -1,0 +1,80 @@
+package org.gmautostop.hitchlogmp.domain.model.race
+
+import kotlin.time.Instant
+
+/** Race time zone (docs/RACE_SERVICE_ARCHITECTURE.md §2 «Время»). */
+const val RACE_TIME_ZONE = "Europe/Moscow"
+
+enum class RaceKind { SOLO, PAIR, TEAM }
+
+/**
+ * Stored race status, changed by hand in the console: «Опубликовать» (DRAFT → PUBLISHED),
+ * «Закрыть гонку» (PUBLISHED → CLOSED); a closed race can be reopened, never returned to DRAFT.
+ * «Идёт» and «Судейство» are not stored — see [RacePhase] and effectiveStatus().
+ */
+enum class RaceStatus { DRAFT, PUBLISHED, CLOSED }
+
+/** Status shown to people: stored [RaceStatus] plus the phases derived from time. */
+enum class RacePhase { DRAFT, PUBLISHED, RUNNING, JUDGING, CLOSED }
+
+/**
+ * A race (`races/{raceId}`). [startAt] and [controlEndsAt] are moments: the start, and the end of
+ * the control time for everyone (see controlEndsAt()); kept in sync when the legend is saved.
+ *
+ * [arbiters] are uids (for rules), added only by invite code; [arbiterInfo] — each arbiter's
+ * public name and contact for applications (keys ⊆ [arbiters]). [memberUids] — union of all
+ * participants' memberUids (for rules and «Мои гонки»). The race document is readable by everyone when [publicPage] is on, so it holds
+ * nothing private (contacts live in participants/{id}/private/contact).
+ */
+data class Race(
+    val id: String = "",
+    val number: Int? = null,
+    val name: String = "",
+    val kind: RaceKind = RaceKind.PAIR,
+    val status: RaceStatus = RaceStatus.DRAFT,
+    val timeZone: String = RACE_TIME_ZONE,
+    val createdBy: String = "",
+    val arbiters: List<String> = emptyList(),
+    val arbiterInfo: Map<String, ArbiterInfo> = emptyMap(),
+    val memberUids: List<String> = emptyList(),
+    val publicPage: Boolean = false,
+    val startAt: Instant? = null,
+    val controlEndsAt: Instant? = null,
+    /** When the participant list was last published to publicParticipants; null — never. */
+    val participantsPublishedAt: Instant? = null,
+    val legend: Legend = Legend(),
+) {
+    fun isManager(uid: String): Boolean = uid == createdBy || uid in arbiters
+    fun isArbiter(uid: String): Boolean = uid in arbiters
+}
+
+/**
+ * Public card of an arbiter, shown wherever the race is visible (public page, participants in the
+ * app): [name] (initially the name from the invite code) and an optional [contact] for
+ * applications — free text: «+7 911 …», «@nick в Telegram», a link. Written by the race's managers.
+ * Not the crew's phone (participants/{id}/private/contact, managers only).
+ */
+data class ArbiterInfo(
+    val name: String = "",
+    val contact: String? = null,
+)
+
+/**
+ * Structured legend (§4). The start moment is [Race.startAt].
+ * [controlTimeMinutes] — КВП for a mixed pair (coefficient 1.0); male/female pairs via
+ * coefficients 0.9 / 1.05 (see [CrewCategory.coefficient]).
+ */
+data class Legend(
+    val freeText: String = "",
+    val startPlace: String = "",
+    val restMinutes: Int? = null,
+    val restParts: Int? = null,
+    val controlTimeMinutes: Int? = null,
+    /** СБ — safety deadline. */
+    val safetyDeadline: Instant? = null,
+    /** Sections closed for driving (walking allowed). */
+    val closures: List<String> = emptyList(),
+    val mapUrl: String? = null,
+    /** Path of the GPX/KML file in Storage (task 2.10). */
+    val mapFile: String? = null,
+)

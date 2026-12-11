@@ -23,4 +23,14 @@ data class HitchLog(
      * the zone changes only how they are shown.
      */
     val timeZone: String? = null,
-)
+    /**
+     * Race chronicle (stage 2): [raceId] is not empty, [participantId] is the crew in the race and
+     * [memberUids] are the crew's linked accounts (copied from the participant; they read and write
+     * the chronicle). Personal chronicles have raceId "" and no members — [userId] is the owner.
+     * raceId / participantId never change once set (firestore.rules).
+     */
+    val participantId: String? = null,
+    val memberUids: List<String> = emptyList(),
+) {
+    val isRaceLog: Boolean get() = raceId.isNotEmpty()
+}

@@ -9,6 +9,10 @@ sealed class AppError {
     data object NotFound : AppError() {
         override val displayMessage = "Not found"
     }
+    /** The operation needs an account with a sign-in method (anonymous accounts get no invite code). */
+    data object AccountRequired : AppError() {
+        override val displayMessage = "Account required"
+    }
     data class NetworkError(val message: String) : AppError() {
         override val displayMessage get() = message
     }

@@ -1,0 +1,271 @@
+package org.gmautostop.hitchlogmp.data.race
+
+import dev.gitlive.firebase.firestore.Timestamp
+import kotlinx.serialization.Serializable
+import org.gmautostop.hitchlogmp.domain.model.race.ArbiterInfo
+import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
+import org.gmautostop.hitchlogmp.domain.model.race.ChronicleMode
+import org.gmautostop.hitchlogmp.domain.model.race.CrewCategory
+import org.gmautostop.hitchlogmp.domain.model.race.CrewMember
+import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
+import org.gmautostop.hitchlogmp.domain.model.race.InviteCodeOwner
+import org.gmautostop.hitchlogmp.domain.model.race.Legend
+import org.gmautostop.hitchlogmp.domain.model.race.MemberRole
+import org.gmautostop.hitchlogmp.domain.model.race.Participant
+import org.gmautostop.hitchlogmp.domain.model.race.ParticipantContact
+import org.gmautostop.hitchlogmp.domain.model.race.PublicParticipant
+import org.gmautostop.hitchlogmp.domain.model.race.RACE_TIME_ZONE
+import org.gmautostop.hitchlogmp.domain.model.race.Race
+import org.gmautostop.hitchlogmp.domain.model.race.RaceKind
+import org.gmautostop.hitchlogmp.domain.model.race.RaceStatus
+import org.gmautostop.hitchlogmp.domain.model.race.Sex
+import org.gmautostop.hitchlogmp.domain.model.race.UserProfile
+import kotlin.time.Instant
+
+// Firestore documents of the race service (docs/RACE_SERVICE_ARCHITECTURE.md §4).
+// Enums are stored as strings and parsed leniently: an unknown value (written by a newer client)
+// falls back to a default instead of failing the whole list.
+
+internal fun Instant.toFirestoreTimestamp(): Timestamp = Timestamp(epochSeconds, nanosecondsOfSecond)
+internal fun Timestamp.toKotlinInstant(): Instant = Instant.fromEpochSeconds(seconds, nanoseconds)
+
+private inline fun <reified E : Enum<E>> parseEnum(value: String?, default: E): E =
+    enumValues<E>().firstOrNull { it.name == value } ?: default
+
+/**
+ * Proof that an account was added by its invite code: the rules let a write add at most one uid
+ * to arbiters / memberUids, and only together with an existing `userCodes/{code}` of that uid.
+ */
+@Serializable
+internal data class FirestoreLinkProof(
+    val uid: String = "",
+    val code: String = "",
+)
+
+@Serializable
+internal data class FirestoreArbiterInfo(
+    val name: String = "",
+    val contact: String? = null,
+) {
+    constructor(from: ArbiterInfo) : this(
+        name = from.name.trim(),
+        contact = from.contact?.trim()?.takeIf { it.isNotEmpty() },
+    )
+
+    fun toArbiterInfo() = ArbiterInfo(name = name, contact = contact)
+}
+
+@Serializable
+internal data class FirestoreLegend(
+    val freeText: String = "",
+    val startPlace: String = "",
+    val restMinutes: Int? = null,
+    val restParts: Int? = null,
+    val controlTimeMinutes: Int? = null,
+    val safetyDeadline: Timestamp? = null,
+    val closures: List<String> = emptyList(),
+    val mapUrl: String? = null,
+    val mapFile: String? = null,
+) {
+    constructor(from: Legend) : this(
+        freeText = from.freeText,
+        startPlace = from.startPlace,
+        restMinutes = from.restMinutes,
+        restParts = from.restParts,
+        controlTimeMinutes = from.controlTimeMinutes,
+        safetyDeadline = from.safetyDeadline?.toFirestoreTimestamp(),
+        closures = from.closures,
+        mapUrl = from.mapUrl,
+        mapFile = from.mapFile,
+    )
+
+    fun toLegend() = Legend(
+        freeText = freeText,
+        startPlace = startPlace,
+        restMinutes = restMinutes,
+        restParts = restParts,
+        controlTimeMinutes = controlTimeMinutes,
+        safetyDeadline = safetyDeadline?.toKotlinInstant(),
+        closures = closures,
+        mapUrl = mapUrl,
+        mapFile = mapFile,
+    )
+}
+
+@Serializable
+internal data class FirestoreRace(
+    val id: String = "",
+    val number: Int? = null,
+    val name: String = "",
+    val kind: String = RaceKind.PAIR.name,
+    val status: String = RaceStatus.DRAFT.name,
+    val timeZone: String = RACE_TIME_ZONE,
+    val createdBy: String = "",
+    val arbiters: List<String> = emptyList(),
+    val arbiterInfo: Map<String, FirestoreArbiterInfo> = emptyMap(),
+    val memberUids: List<String> = emptyList(),
+    val publicPage: Boolean = false,
+    val startAt: Timestamp? = null,
+    val controlEndsAt: Timestamp? = null,
+    val participantsPublishedAt: Timestamp? = null,
+    val legend: FirestoreLegend = FirestoreLegend(),
+) {
+    constructor(from: Race) : this(
+        id = from.id,
+        number = from.number,
+        name = from.name,
+        kind = from.kind.name,
+        status = from.status.name,
+        timeZone = from.timeZone,
+        createdBy = from.createdBy,
+        arbiters = from.arbiters,
+        arbiterInfo = from.arbiterInfo.mapValues { FirestoreArbiterInfo(it.value) },
+        memberUids = from.memberUids,
+        publicPage = from.publicPage,
+        startAt = from.startAt?.toFirestoreTimestamp(),
+        controlEndsAt = from.controlEndsAt?.toFirestoreTimestamp(),
+        participantsPublishedAt = from.participantsPublishedAt?.toFirestoreTimestamp(),
+        legend = FirestoreLegend(from.legend),
+    )
+
+    /** [documentId] wins over the stored id field. */
+    fun toRace(documentId: String = id) = Race(
+        id = documentId,
+        number = number,
+        name = name,
+        kind = parseEnum(kind, RaceKind.PAIR),
+        status = parseEnum(status, RaceStatus.DRAFT),
+        timeZone = timeZone,
+        createdBy = createdBy,
+        arbiters = arbiters,
+        arbiterInfo = arbiterInfo.mapValues { it.value.toArbiterInfo() },
+        memberUids = memberUids,
+        publicPage = publicPage,
+        startAt = startAt?.toKotlinInstant(),
+        controlEndsAt = controlEndsAt?.toKotlinInstant(),
+        participantsPublishedAt = participantsPublishedAt?.toKotlinInstant(),
+        legend = legend.toLegend(),
+    )
+}
+
+@Serializable
+internal data class FirestoreCheckpoint(
+    val id: String = "",
+    val code: String = "",
+    val group: Int? = null,
+    val description: String = "",
+    val finishMode: String? = null,
+) {
+    constructor(from: Checkpoint) : this(
+        id = from.id,
+        code = from.code,
+        group = from.group,
+        description = from.description,
+        finishMode = from.finishMode?.name,
+    )
+
+    fun toCheckpoint(documentId: String = id) = Checkpoint(
+        id = documentId,
+        code = code,
+        group = group,
+        description = description,
+        finishMode = finishMode?.let { parseEnum(it, FinishMode.CHECKPOINT) },
+    )
+}
+
+@Serializable
+internal data class FirestoreCrewMember(
+    val role: String = MemberRole.LEADER.name,
+    val name: String = "",
+    val sex: String = Sex.M.name,
+    val uid: String? = null,
+) {
+    constructor(from: CrewMember) : this(from.role.name, from.name, from.sex.name, from.uid)
+
+    fun toCrewMember() = CrewMember(
+        role = parseEnum(role, MemberRole.LEADER),
+        name = name,
+        sex = parseEnum(sex, Sex.M),
+        uid = uid?.takeIf { it.isNotEmpty() },
+    )
+}
+
+@Serializable
+internal data class FirestoreParticipant(
+    val id: String = "",
+    val raceNumber: Int? = null,
+    val members: List<FirestoreCrewMember> = emptyList(),
+    /** Derived from members[].uid — for rules and array-contains queries. */
+    val memberUids: List<String> = emptyList(),
+    /** Derived from members[].sex. */
+    val category: String = CrewCategory.MIXED.name,
+    val chronicleMode: String = ChronicleMode.APP.name,
+    val linkProof: FirestoreLinkProof? = null,
+) {
+    constructor(from: Participant, linkProof: FirestoreLinkProof? = null) : this(
+        id = from.id,
+        raceNumber = from.raceNumber,
+        members = from.members.map(::FirestoreCrewMember),
+        memberUids = from.memberUids,
+        category = from.category.name,
+        chronicleMode = from.chronicleMode.name,
+        linkProof = linkProof,
+    )
+
+    fun toParticipant(documentId: String = id) = Participant(
+        id = documentId,
+        raceNumber = raceNumber,
+        members = members.map { it.toCrewMember() },
+        chronicleMode = parseEnum(chronicleMode, ChronicleMode.APP),
+    )
+}
+
+@Serializable
+internal data class FirestoreParticipantContact(
+    val phone: String? = null,
+) {
+    constructor(from: ParticipantContact) : this(phone = from.phone?.trim()?.takeIf { it.isNotEmpty() })
+
+    fun toContact() = ParticipantContact(phone = phone)
+}
+
+@Serializable
+internal data class FirestorePublicParticipant(
+    val id: String = "",
+    val raceNumber: Int? = null,
+    val leaderName: String = "",
+    val followerNames: List<String> = emptyList(),
+    val category: String = CrewCategory.MIXED.name,
+) {
+    constructor(from: PublicParticipant) : this(
+        id = from.id,
+        raceNumber = from.raceNumber,
+        leaderName = from.leaderName,
+        followerNames = from.followerNames,
+        category = from.category.name,
+    )
+
+    fun toPublicParticipant(documentId: String = id) = PublicParticipant(
+        id = documentId,
+        raceNumber = raceNumber,
+        leaderName = leaderName,
+        followerNames = followerNames,
+        category = parseEnum(category, CrewCategory.MIXED),
+    )
+}
+
+@Serializable
+internal data class FirestoreUserProfile(
+    val displayName: String = "",
+    val inviteCode: String? = null,
+) {
+    fun toUserProfile(uid: String) = UserProfile(uid = uid, displayName = displayName, inviteCode = inviteCode)
+}
+
+@Serializable
+internal data class FirestoreUserCode(
+    val uid: String = "",
+    val displayName: String = "",
+) {
+    fun toOwner() = InviteCodeOwner(uid = uid, displayName = displayName)
+}

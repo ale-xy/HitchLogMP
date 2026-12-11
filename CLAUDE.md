@@ -85,14 +85,29 @@ webConsole/
 - Adding npm dependencies changes `kotlin-js-store/yarn.lock`: run `./gradlew kotlinUpgradeYarnLock` and commit it.
 
 ### Domain Model
-- **HitchLog:** id, userId, raceId, teamId, name, creationTime, timeZone (IANA id, optional — null = device zone)
+- **HitchLog:** id, userId, raceId, teamId, name, creationTime, timeZone (IANA id, optional — null = device zone),
+  participantId?, memberUids[] — race chronicle when raceId is not empty (personal chronicles: raceId "", no members)
+- **Races (stage 2, `domain/model/race/`):** Race (stored status DRAFT/PUBLISHED/CLOSED, startAt, controlEndsAt, legend,
+  arbiters + arbiterInfo{name, contact}, memberUids), Checkpoint, Participant/CrewMember, ParticipantContact (phone),
+  PublicParticipant, UserProfile, invite code (`domain/logic/InviteCode.kt`). RUNNING/JUDGING are derived:
+  `effectiveStatus(race, now)`, `controlEndsAt()` in `domain/logic/RaceTiming.kt`.
+  Repositories: `RaceRepository`, `ProfileRepository` (impl. `data/race/`, shared flow helpers `data/FirestoreFlows.kt`)
 - **HitchLogRecord:** id, time (LocalDateTime), type, text
 - **Record types:** START, LIFT, GET_OFF, WALK, WALK_END, CHECKPOINT, MEET, REST_ON, REST_OFF, OFFSIDE_ON, OFFSIDE_OFF, FINISH, RETIRE, FREE_TEXT
 
 ### Firestore Structure
 ```
-logs/{logId} → HitchLog fields
+logs/{logId} → HitchLog fields (+ raceId, participantId, memberUids for race chronicles)
   └── records/{recordId} → FirestoreHitchLogRecord
+        └── history/{historyId}
+roles/{uid}                        organizer: bool (Console / Admin SDK only)
+users/{uid}                        displayName, inviteCode (owner only)
+userCodes/{code}                   uid, displayName (get by code, no list)
+races/{raceId}                     FirestoreRace (createdBy, arbiters, arbiterInfo, memberUids, status, legend, ...)
+  ├── checkpoints/{cpId}
+  ├── participants/{pid}           members[], memberUids[]
+  │     └── private/contact        phone (race managers only)
+  └── publicParticipants/{pid}
 ```
 - Logs: query by `userId`, order by `creationTime DESC`
 - Records: order by `timestamp ASC`
@@ -123,9 +138,9 @@ All use `ViewState<T>`: Loading, Show(value), Error(error)
 
 **Strings:** Use `stringResource(Res.string.*)` — never hardcode. Include `contentDescription` for all icons/images.
 
-**Firebase:** All queries must filter by `userId`
+**Firebase:** Every query must be allowed by the rules as a whole: logs by `userId` / `memberUids array-contains` / `raceId` (arbiter); races by `createdBy` / `arbiters` / `memberUids array-contains` / `publicPage`
 
-**Firestore rules:** `firestore.rules` (tests in `firestore-tests/`). Logs, records and history are owner-only; records are soft-deleted, history is append-only. `roles/{uid}` is readable only by its owner and is never written by clients — roles are set in the Firebase Console or via Admin SDK. Any new collection is closed until rules and tests are added. Rules are deployed manually, dev first: `firebase deploy --only firestore:rules --project dev`, then `--project prod` (aliases in `.firebaserc`; the default project is dev). `scripts/firebase-setup/setup.sh --env prod|dev --check --only rules` shows whether the deployed rules match the file.
+**Firestore rules:** `firestore.rules` (tests in `firestore-tests/`, `rules.test.js` + `races.test.js`). Personal logs, records and history are owner-only (`userId`); race chronicles — members (`memberUids`) write, members + race arbiters read; records are soft-deleted, history is append-only. Races: «managers» = creator (`createdBy`) + `arbiters` write races and subcollections; participants (`race.memberUids`) read the race, checkpoints and published list; everyone when `publicPage`; crew phone (`private/contact`) — managers only. Accounts get into `arbiters`/`memberUids` only by invite code (`linkProof` → existing `userCodes/{code}`), anonymous accounts can't have codes. Full table: `docs/RACE_SERVICE_ARCHITECTURE.md` §5.9. `roles/{uid}` is readable only by its owner and is never written by clients — roles are set in the Firebase Console or via Admin SDK. Any new collection is closed until rules and tests are added. Rules are deployed manually, dev first: `firebase deploy --only firestore:rules --project dev`, then `--project prod` (aliases in `.firebaserc`; the default project is dev). `scripts/firebase-setup/setup.sh --env prod|dev --check --only rules` shows whether the deployed rules match the file.
 
 **Cloud Functions:** `functions/` — TypeScript, firebase-functions v2, Node.js 24, region `europe-west1` (details: `functions/README.md`). `billingKillSwitch` (Pub/Sub `billing-alerts`: unlinks billing at 100% of the budget; runs as `billing-kill-switch@<project>`), `publishChronicles` (hourly; skeleton, not exported/deployed until stage 2). Params live in `functions/.env.<projectId>` (no secrets) and must match `scripts/firebase-setup/env/*.conf`. Billing API is behind `BillingClient`; the emulator uses a fake, never the real API.
 - `cd functions && npm install && npm run lint && npm run build && npm test` — lint, build, unit tests

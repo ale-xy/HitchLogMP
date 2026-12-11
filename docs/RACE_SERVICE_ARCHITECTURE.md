@@ -1,4 +1,4 @@
-# Сервис гонок + интеграция с HitchLog — архитектура (черновик v0.22)
+# Сервис гонок + интеграция с HitchLog — архитектура (черновик v0.23)
 
 Статус: обсуждение, высокий уровень. Открытые вопросы — в конце.
 
@@ -47,17 +47,22 @@ Firebase Blaze (Auth, Firestore, Hosting, Storage, Cloud Functions)
 
 ```
 roles/{uid}                 organizer: bool
-users/{uid}                 displayName, inviteCode (читают арбитры/организаторы)
-userCodes/{inviteCode}      uid — только get (без list), чтобы код нельзя было перебрать
+users/{uid}                 displayName, inviteCode? — только владелец (2.1)
+userCodes/{inviteCode}      uid, displayName — get (без list) для аккаунтов с входом; пишет владелец
 
 races/{raceId}
   number (Int — «186 соревнования Гильдии»), name, kind (SOLO | PAIR | TEAM*),
-  status (DRAFT → PUBLISHED → RUNNING → JUDGING → CLOSED)
-  timezone = "Europe/Moscow", arbiters[uid], createdBy,
-  publicPage: bool, resultsStatus (NONE | PRELIMINARY | FINAL),
-  chroniclesPublicAt: Timestamp   // = старт + КВП + полный rest; арбитр может сдвинуть
-  chroniclesPublishedAt?: Timestamp  // ставит функция publishChronicles
-  legend { freeText (обозначения, контакты арбитра и пр.), startTime, startPlace,
+  status (DRAFT → PUBLISHED → CLOSED — хранится; «Идёт»/«Судейство» вычисляются, §5.11)
+  timeZone = "Europe/Moscow", createdBy,
+  arbiters[uid]                   // для Rules; добавляются только по коду (linkProof, §5.1)
+  arbiterInfo { uid: { name, contact? } }   // публичная карточка арбитра: имя и контакт для заявок
+  memberUids[uid]                 // объединение memberUids всех участников — для Rules и «Моих гонок»
+  linkProof? { uid, code }        // код, по которому добавлен последний аккаунт (проверяют Rules)
+  publicPage: bool, startAt?: Timestamp,
+  controlEndsAt?: Timestamp       // конец КВП для всех (§5.11); пересчитывается при сохранении легенды
+  participantsPublishedAt?: Timestamp
+  resultsStatus (NONE | PRELIMINARY | FINAL)*, chroniclesPublicAt*, chroniclesPublishedAt*   // этапы 3–4
+  legend { freeText (обозначения и пр.), startPlace,   // момент старта — race.startAt
            restMinutes, restParts (в легенде «9:00/9»),
            controlTimeMinutes (КВП для смешанной двойки; для мужской/женской — через коэффициенты 0.9/1.05),
            safetyDeadline (СБ), closures[] (закрытые для проезда участки, пешком можно),
@@ -74,9 +79,11 @@ races/{raceId}
   │                                         аккаунт привязывается к каждому члену отдельно, может отсутствовать (бумажная хроника, нет аккаунта),
   │                                       category (M | F | MIXED — коэффициент двоек; производное от members[].sex),
   │                                       memberUids[] (производное от members[].uid — для Rules и запросов array-contains),
+  │                                       linkProof? { uid, code } (как у гонки),
   │                                       chronicleMode (APP | PAPER), paperScanUrl?, logId?, teamId?*, role?*
-  ├── participants/{participantId}/private/contact   телефон и пр. — видят только арбитры
-  ├── publicParticipants/{participantId}  номер, имена ведущего и ведомого, категория (после публикации списка)
+  ├── participants/{participantId}/private/contact   phone? — телефон экипажа (необязательный); читают и
+  │                                       пишут только организатор гонки и её арбитры
+  ├── publicParticipants/{participantId}  raceNumber, leaderName, followerNames[], category (после публикации списка)
   ├── results/{participantId}             outcome (FINISHED | RETIRED (сход) | DISQUALIFIED (снят с трассы) | DNS),
   │                                       outcomeRule? (напр. «9.1.1»), finishTime?, restUsedMinutes, restPartsUsed,
   │                                       movingMinutes (чистое время × коэффициент), penaltyMinutes, totalMinutes, place?
@@ -89,7 +96,9 @@ races/{raceId}
 
 logs/{logId}                существующая коллекция
   timeZone?                 IANA id пояса хроники (этап 1, задача 1.5); нет поля — пояс устройства
-  + raceId?, participantId?, memberUids[], source (APP | TRANSCRIBED)
+  + raceId (пустая строка — личная хроника, как всегда писало приложение), participantId?,
+    memberUids[] (аккаунты экипажа — копия participant.memberUids), source (APP | TRANSCRIBED)*
+    userId — создатель; у гоночной хроники остаётся и читает её всегда (нужно запросу getLogs)
   + sharing { mode: PRIVATE | USERS | LINK, viewers[uid], linkToken? }
   └── records/{recordId}    + authorUid, serverCreatedAt, checkpointId?, meetParticipantId?,
                               marks[] { participantId?, rawNumber, date, time, restUsed, restParts }
@@ -98,6 +107,10 @@ logs/{logId}                существующая коллекция
 `*` — задел для командных гонок.
 
 Хроники остаются в `logs`: личные хроники без гонки продолжают работать, миграция не нужна. Правило «все запросы фильтруются по userId» заменяется раздельными правами на чтение и запись — см. §5.9.
+
+**Модель в коде (2.1).** Domain — `shared/.../domain/model/race/` (`Race`, `ArbiterInfo`, `Legend`, `Checkpoint`, `Participant`/`CrewMember`, `ParticipantContact`, `PublicParticipant`, `UserProfile`, `InviteCodeOwner`); логика — `domain/logic/RaceTiming.kt` (`controlEndsAt`, `effectiveStatus`) и `domain/logic/InviteCode.kt`. Репозитории — `RaceRepository` и `ProfileRepository` (реализации в `data/race/`, DTO internal, Koin `dataModule`). Перечисления хранятся строками и читаются мягко: неизвестное значение → значение по умолчанию. Записи консоли ждут ответа сервера (отказ Rules должен дойти до UI); записи гоночной хроники, как и остальная хроника, ставятся в офлайн-очередь.
+
+**Управляющие гонкой** — организатор, создавший её (`createdBy`), и её `arbiters`. Другие организаторы к чужой гонке доступа не имеют. Организатор, не назначенный арбитром, управляет гонкой, но хроник не читает (§5.9).
 
 ## 5. Ключевые механизмы
 
@@ -141,7 +154,14 @@ logs/{logId}                существующая коллекция
 
 Почему так: совпадает с текущим процессом (заявка и так идёт через мессенджер); не зависит от способа входа и от того, совпадает ли email; не нужны подтверждение email и серверный код; участник сам дал согласие, отправив код. Код можно перевыпустить.
 
-Правила: `userCodes` — только `get` для организаторов/арбитров, `list` запрещён; создать/изменить — только владелец (`uid == request.auth.uid`). Анонимный аккаунт кода не получает: приложение предлагает привязать email или Google (`linkWithCredential`), хроники сохраняются.
+Правила: `userCodes` — только `get`, `list` запрещён; создать/изменить/удалить — только владелец (`uid == request.auth.uid`). Перевыпуск кода — одна пачка записей: удалить старый, создать новый, обновить `users/{uid}.inviteCode`.
+
+Решения 2.1:
+- **Формат кода.** 8 символов алфавита без похожих знаков — `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (нет 0/O, 1/I/L; 31^8 ≈ 8,5·10^11). Показывается как `K7QF-2MXA`, хранится без дефиса (`userCodes/K7QF2MXA`); ввод нормализуется (регистр, пробелы, дефис). Rules проверяют id регуляркой `^[2-9A-HJKMNP-Z]{8}$`.
+- **Кто читает код.** `get` разрешён любому аккаунту с входом (не анонимному), а не только «организаторам и арбитрам»: арбитр — роль в конкретной гонке, и Rules не могут проверить «арбитр хоть какой-то гонки» без индекса, который поддерживал бы сервер. Риск мал: код знает только тот, кому его отправил владелец (это и есть согласие), перебор без `list` невозможен, документ содержит только uid и имя.
+- **Имя — в самом коде.** `userCodes/{code}` = `{uid, displayName}`, поэтому `users/{uid}` читает только владелец: консоли хватает одного `get` по коду. Имя меняется в обоих документах (`ProfileRepository.saveDisplayName`).
+- **Анонимные аккаунты к гонкам не привязываются — это закреплено в Rules, не только в приложении.** Анонимный (`sign_in_provider == 'anonymous'`) не может создать `userCodes` и записать `users.inviteCode` (он обязан ссылаться на собственный существующий код). Аккаунт попадает в `arbiters`, `memberUids` участника и `memberUids` гонки только вместе с `linkProof {uid, code}` — существующим `userCodes/{code}` этого uid; одна запись добавляет не больше одного аккаунта. Удалять uid из списков можно без доказательства. Приложение предлагает анонимному пользователю привязать email или Google (`linkWithCredential`), хроники сохраняются.
+- **Арбитры добавляются только по коду** (организатором гонки или её арбитрами); поиска по имени нет — `users` не читаются и не перечисляются. Имя из кода становится карточкой арбитра `arbiterInfo[uid].name`; контакт для заявок и связи (`contact`, свободная строка: «+7 911 …», «@nick в Telegram», ссылка) вписывают управляющие гонкой. Карточки публичны там же, где видна гонка (публичная страница, участники в приложении). Это не телефон экипажа (`private/contact` — только управляющие).
 
 **Дополнительно (позже, по желанию):** приглашение по email — арбитр вписывает email в заявку, участник при входе видит приглашение и принимает его (Rules проверяют `token.email` и `email_verified`). Удобно, если участник ещё не установил приложение.
 
@@ -215,6 +235,29 @@ logs/{logId}                существующая коллекция
 - `publishedChronicles` пишет только функция `publishChronicles`; читают по правилам таблицы выше.
 - Аналогично для гонки: `races`, `checkpoints`, `participants`, `penalties`, `results` — читать по ролям/публичности, писать только организатору и арбитрам этой гонки; `publicParticipants` читают все, пишет арбитр.
 
+**Реализация в Rules (2.1, этап 2):**
+
+| Документ | Чтение | Запись |
+|---|---|---|
+| `races/{id}` | управляющие; участники (`uid in race.memberUids`); все, в том числе без входа, при `publicPage` | создать — организатор (`roles`), только `DRAFT`, `createdBy` — он сам, без арбитров и участников; менять — управляющие (`createdBy` не меняется; статус только DRAFT→PUBLISHED→CLOSED⇄PUBLISHED; новые uid — с `linkProof`; ключи `arbiterInfo` ⊆ `arbiters`); удалить — создатель, только `DRAFT` |
+| `checkpoints`, `publicParticipants` | как гонку | управляющие |
+| `participants/{pid}` | управляющие; члены экипажа — свой документ (`uid in memberUids`) | управляющие; новые uid — с `linkProof` |
+| `participants/{pid}/private/contact` | управляющие | управляющие |
+| `logs/{id}` личная (`raceId` пустой или нет) | `userId` | `userId`; `memberUids` пустой |
+| `logs/{id}` гоночная | `userId` (создатель), `memberUids`, арбитры гонки | создать или привязать личную — член экипажа (`memberUids` = `participant.memberUids`, он в них); менять — члены (`raceId`, `participantId`, `userId` неизменны, `memberUids` — только на текущие из участника); арбитр — только синхронизация `memberUids`; удалить — член экипажа, только до `startAt` |
+| `records`, `history` | как хронику | члены (гоночная) / `userId` (личная); soft delete, история только дописывается |
+
+- Создатель гоночной хроники (`userId`) читает её всегда, даже отвязанный: иначе запрос приложения `logs where userId == uid` отклонялся бы целиком. Писать отвязанный не может.
+- Старые версии приложения, переписывающие хронику целиком (`set` без `participantId`/`memberUids`), получат отказ на гоночной хронике; личные хроники работают как раньше.
+- Остальные коллекции закрыты (`results`, `penalties`, `publishedChronicles` — этапы 3–4).
+
+**Запросы (2.1):**
+- Консоль, гонки управляющего: `races where arbiters array-contains uid` + `races where createdBy == uid` (объединяются в клиенте).
+- Приложение, «Мои гонки»: `races where memberUids array-contains uid`, затем свой экипаж — `races/{id}/participants where memberUids array-contains uid` (нужен `participantId` для хроники). Collection group по `participants` не нужен: членство хранится в `race.memberUids`, и оно же нужно Rules, чтобы участник читал легенду и опубликованный список непубличной гонки (из подколлекции Rules не найдут участника, не зная `participantId`).
+- Хроники гонки у арбитра: `logs where raceId == id`; гоночные хроники участника, в том числе созданные партнёром: `logs where memberUids array-contains uid`.
+- Все запросы — одно равенство или `array-contains` без `orderBy` (сортировка в клиенте), поэтому составные индексы не нужны и `firestore.indexes.json` не меняется.
+- Цена: `race.memberUids` и `arbiters` видны всем, кто читает гонку (в том числе на публичной странице). Firebase uid — непрозрачный идентификатор, `users` закрыты, поэтому принимаем.
+
 ### 5.10 Импорт и выгрузка КП (карта)
 
 Порядок подготовки сейчас: точки КП, старта и финиша ставят в Конструкторе карт Яндекса → по ним пишут легенду → формулировки КП и данные гонки переписывают из легенды обратно на карту → экспортируют в GPX/KML. Поэтому файл на момент заведения гонки обычно содержит только точки с названиями, а описания и метаданные появляются в нём позже (или не появляются).
@@ -244,6 +287,18 @@ logs/{logId}                существующая коллекция
 - Пользовательская карта (Конструктор карт) отдаёт данные через неофициальный адрес виджета (`api-maps.yandex.ru/services/constructor/…?um=constructor:<id>`); короткие ссылки (`clck.ru/…`) сначала раскрываются.
 - Из браузера напрямую не прочитать (CORS) — нужна функция-прокси `importYandexMap` (Cloud Functions).
 - API неофициальный и может сломаться без предупреждения, поэтому импорт из файла остаётся основным путём, а по ссылке — удобство поверх него. Ссылка в любом случае сохраняется в `legend.mapUrl`.
+
+### 5.11 Статус гонки: хранимый и вычисляемый (решение 2026-12-11)
+
+- Хранится `status`: `DRAFT → PUBLISHED → CLOSED` — вручную, кнопками «Опубликовать» и «Закрыть гонку». Закрытую гонку можно открыть снова (`CLOSED → PUBLISHED`); вернуть в `DRAFT` нельзя: черновик можно удалить, а у опубликованной гонки уже могут быть хроники.
+- «Идёт» (RUNNING) и «Судейство» (JUDGING) не хранятся, а вычисляются из времени: `effectiveStatus(race, now)` в `:shared`. Для `PUBLISHED`: до `startAt` — PUBLISHED, с `startAt` — RUNNING, с `controlEndsAt` — JUDGING; нет `startAt` — PUBLISHED, нет `controlEndsAt` — RUNNING. `DRAFT` и `CLOSED` показываются как есть.
+- `controlEndsAt` — самый поздний момент, когда кто-то ещё может легально быть на трассе. Время чистого движения = (финиш − старт − rest) × коэффициент ≤ КВП, поэтому последний финиш экипажа = старт + весь rest + КВП / коэффициент, а для гонки берётся наименьший коэффициент:
+  - одиночная: `controlEndsAt = startAt + restMinutes + controlTimeMinutes`;
+  - парная (и командная): `controlEndsAt = startAt + restMinutes + ⌈controlTimeMinutes / 0,9⌉` (мужские двойки);
+  - округление вверх до минуты; нет rest — 0; нет старта или КВП — `null`.
+  - **Проверить по правилам Гильдии:** что КВП мужской/женской двойки действительно равно КВП / коэффициент и что прибавляется полный rest.
+- Пересчитывается при каждом сохранении гонки и легенды (`RaceRepository.createRace`/`updateRace`). От него же по умолчанию будет считаться `chroniclesPublicAt` (этап 3).
+- Правила, зависящие от фазы, сравнивают `request.time` с теми же полями. Сейчас такое правило одно: гоночную хронику можно удалить только до `startAt`.
 
 ## 6. Веб-консоль: технология
 

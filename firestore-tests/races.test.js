@@ -1,0 +1,622 @@
+// Tests for the race service part of ../firestore.rules (stage 2, task 2.1):
+// users, userCodes, races and subcollections, race chronicles in logs.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+} from "@firebase/rules-unit-testing";
+import {
+  Timestamp,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from "firebase/firestore";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+
+const ORG = "org-uid"; // organizer, created the race
+const ORG2 = "org2-uid"; // another organizer, not related to the race
+const ARB = "arbiter-uid";
+const MEMBER = "member-uid"; // crew leader, linked
+const PARTNER = "partner-uid"; // crew follower, linked later
+const STRANGER = "stranger-uid";
+const ANON = "anon-uid";
+
+const CODES = {
+  [ARB]: "ARB2CDEF",
+  [MEMBER]: "MEMB2345",
+  [PARTNER]: "PART6789",
+  [STRANGER]: "STRA2345",
+};
+
+const RACE = "race-1";
+const racePath = `races/${RACE}`;
+const PID = "participant-1";
+const participantPath = `${racePath}/participants/${PID}`;
+const contactPath = `${participantPath}/private/contact`;
+const LOG = "race-log-1";
+const logPath = `logs/${LOG}`;
+
+let env;
+
+beforeAll(async () => {
+  const rulesFile = process.env.RULES_FILE ?? "../firestore.rules";
+  env = await initializeTestEnvironment({
+    projectId: "demo-hitchlogmp",
+    firestore: { rules: readFileSync(resolve(rulesFile), "utf8") },
+  });
+});
+
+afterAll(async () => {
+  await env?.cleanup();
+});
+
+beforeEach(async () => {
+  await env.clearFirestore();
+});
+
+const as = (uid) =>
+  env.authenticatedContext(uid, { firebase: { sign_in_provider: "password" } }).firestore();
+const asAnon = (uid = ANON) =>
+  env.authenticatedContext(uid, { firebase: { sign_in_provider: "anonymous" } }).firestore();
+const unauth = () => env.unauthenticatedContext().firestore();
+
+const hoursFromNow = (h) => Timestamp.fromMillis(Date.now() + h * 3600 * 1000);
+
+const raceData = (overrides = {}) => ({
+  id: RACE,
+  number: 186,
+  name: "186 соревнования Гильдии",
+  kind: "PAIR",
+  status: "DRAFT",
+  timeZone: "Europe/Moscow",
+  createdBy: ORG,
+  arbiters: [],
+  arbiterInfo: {},
+  memberUids: [],
+  publicPage: false,
+  startAt: hoursFromNow(24),
+  controlEndsAt: hoursFromNow(24 + 50),
+  legend: { freeText: "", restMinutes: 540, restParts: 9, controlTimeMinutes: 2400 },
+  ...overrides,
+});
+
+const participantData = (memberUids, overrides = {}) => ({
+  id: PID,
+  raceNumber: 7,
+  members: [
+    { role: "LEADER", name: "Иван", sex: "M", uid: memberUids[0] ?? null },
+    { role: "FOLLOWER", name: "Мария", sex: "F", uid: memberUids[1] ?? null },
+  ],
+  memberUids,
+  chronicleMode: "APP",
+  ...overrides,
+});
+
+const raceLogData = (userId, memberUids, overrides = {}) => ({
+  id: LOG,
+  userId,
+  raceId: RACE,
+  participantId: PID,
+  memberUids,
+  teamId: "",
+  name: "186 гонка",
+  creationTime: Timestamp.now(),
+  color: "BLUE",
+  timeZone: "Europe/Moscow",
+  ...overrides,
+});
+
+const recordData = () => ({
+  id: "r1",
+  timestamp: Timestamp.now(),
+  type: "LIFT",
+  text: "",
+  deleted: false,
+  edited: false,
+});
+
+const proof = (uid) => ({ uid, code: CODES[uid] });
+
+async function seed(paths) {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    for (const [path, data] of Object.entries(paths)) {
+      await setDoc(doc(db, path), data);
+    }
+  });
+}
+
+async function seedBase({ race = {}, participantUids = [MEMBER], withLog = false } = {}) {
+  const docs = {
+    [`roles/${ORG}`]: { organizer: true },
+    [`roles/${ORG2}`]: { organizer: true },
+    [racePath]: raceData({
+      arbiters: [ARB],
+      arbiterInfo: { [ARB]: { name: "Арбитр", contact: "@arbiter в Telegram" } },
+      memberUids: participantUids,
+      ...race,
+    }),
+    [participantPath]: participantData(participantUids),
+    [contactPath]: { phone: "+7 900 000-00-00" },
+    [`${racePath}/checkpoints/cp1`]: { id: "cp1", code: "1", group: 1, description: "Тосно" },
+    [`${racePath}/publicParticipants/${PID}`]: { id: PID, raceNumber: 7, leaderName: "Иван" },
+  };
+  for (const [uid, code] of Object.entries(CODES)) {
+    docs[`userCodes/${code}`] = { uid, displayName: `Имя ${uid}` };
+  }
+  if (withLog) {
+    docs[logPath] = raceLogData(MEMBER, participantUids);
+    docs[`${logPath}/records/r1`] = recordData();
+  }
+  await seed(docs);
+}
+
+describe("users", () => {
+  test("owner writes and reads own profile; others cannot read it", async () => {
+    await seed({ [`userCodes/${CODES[MEMBER]}`]: { uid: MEMBER, displayName: "Иван" } });
+    const db = as(MEMBER);
+    await assertSucceeds(setDoc(doc(db, `users/${MEMBER}`), { displayName: "Иван", inviteCode: null }));
+    await assertSucceeds(
+      setDoc(doc(db, `users/${MEMBER}`), { displayName: "Иван", inviteCode: CODES[MEMBER] }),
+    );
+    await assertSucceeds(getDoc(doc(db, `users/${MEMBER}`)));
+    await assertFails(getDoc(doc(as(ARB), `users/${MEMBER}`)));
+    await assertFails(getDoc(doc(as(ORG), `users/${MEMBER}`)));
+    await assertFails(setDoc(doc(as(STRANGER), `users/${MEMBER}`), { displayName: "x" }));
+  });
+
+  test("inviteCode must be the owner's own existing code", async () => {
+    await seed({ [`userCodes/${CODES[STRANGER]}`]: { uid: STRANGER, displayName: "x" } });
+    const db = as(MEMBER);
+    await assertFails(setDoc(doc(db, `users/${MEMBER}`), { displayName: "Иван", inviteCode: "ABCD2345" }));
+    await assertFails(
+      setDoc(doc(db, `users/${MEMBER}`), { displayName: "Иван", inviteCode: CODES[STRANGER] }),
+    );
+  });
+
+  test("anonymous user has a profile without an invite code", async () => {
+    const db = asAnon();
+    await assertSucceeds(setDoc(doc(db, `users/${ANON}`), { displayName: "Аноним", inviteCode: null }));
+    await seed({ "userCodes/ANON2345": { uid: ANON, displayName: "x" } });
+    await assertFails(setDoc(doc(db, `users/${ANON}`), { displayName: "Аноним", inviteCode: "ANON2345" }));
+  });
+});
+
+describe("userCodes", () => {
+  test("an account creates its code, reissues it, and others get it by code", async () => {
+    const db = as(MEMBER);
+    await assertSucceeds(setDoc(doc(db, "userCodes/K7QF2MXA"), { uid: MEMBER, displayName: "Иван" }));
+    await assertSucceeds(setDoc(doc(db, `users/${MEMBER}`), { displayName: "Иван", inviteCode: "K7QF2MXA" }));
+    // rename
+    await assertSucceeds(updateDoc(doc(db, "userCodes/K7QF2MXA"), { displayName: "Иван П." }));
+    // get by code (arbiter), and the result is the uid + name
+    const snap = await assertSucceeds(getDoc(doc(as(ARB), "userCodes/K7QF2MXA")));
+    expect(snap.data()).toEqual({ uid: MEMBER, displayName: "Иван П." });
+
+    // reissue: delete old + create new + update profile, one batch
+    const batch = writeBatch(db);
+    batch.delete(doc(db, "userCodes/K7QF2MXA"));
+    batch.set(doc(db, "userCodes/Z9W8V7U6"), { uid: MEMBER, displayName: "Иван П." });
+    batch.set(doc(db, `users/${MEMBER}`), { displayName: "Иван П.", inviteCode: "Z9W8V7U6" });
+    await assertSucceeds(batch.commit());
+    const old = await assertSucceeds(getDoc(doc(as(ARB), "userCodes/K7QF2MXA")));
+    expect(old.exists()).toBe(false);
+  });
+
+  test("anonymous accounts cannot create or read codes", async () => {
+    await assertFails(setDoc(doc(asAnon(), "userCodes/K7QF2MXA"), { uid: ANON, displayName: "x" }));
+    await seed({ "userCodes/K7QF2MXA": { uid: MEMBER, displayName: "Иван" } });
+    await assertFails(getDoc(doc(asAnon(), "userCodes/K7QF2MXA")));
+    await assertFails(getDoc(doc(unauth(), "userCodes/K7QF2MXA")));
+  });
+
+  test("codes cannot be listed", async () => {
+    await seed({ "userCodes/K7QF2MXA": { uid: MEMBER, displayName: "Иван" } });
+    await assertFails(getDocs(collection(as(ORG), "userCodes")));
+    await assertFails(getDocs(query(collection(as(ORG), "userCodes"), where("uid", "==", MEMBER))));
+  });
+
+  test("wrong format, someone else's uid or extra fields are rejected", async () => {
+    const db = as(MEMBER);
+    for (const bad of ["k7qf2mxa", "K7QF-2MXA", "K7QF2MX", "K7QF2MXA9", "K7QF2MX0", "K7QF2MXI", "K7QF2MXL", "K7QF2MXO"]) {
+      await assertFails(setDoc(doc(db, `userCodes/${bad}`), { uid: MEMBER, displayName: "x" }));
+    }
+    await assertFails(setDoc(doc(db, "userCodes/K7QF2MXA"), { uid: STRANGER, displayName: "x" }));
+    await assertFails(setDoc(doc(db, "userCodes/K7QF2MXA"), { uid: MEMBER, displayName: "x", email: "a@b" }));
+  });
+
+  test("someone else's code cannot be taken over or deleted", async () => {
+    await seed({ "userCodes/K7QF2MXA": { uid: STRANGER, displayName: "x" } });
+    const db = as(MEMBER);
+    await assertFails(setDoc(doc(db, "userCodes/K7QF2MXA"), { uid: MEMBER, displayName: "Иван" }));
+    await assertFails(deleteDoc(doc(db, "userCodes/K7QF2MXA")));
+  });
+});
+
+describe("races: create, update, delete", () => {
+  beforeEach(() => seedBase());
+
+  test("an organizer creates a draft race of their own", async () => {
+    await assertSucceeds(setDoc(doc(as(ORG2), "races/race-2"), raceData({ id: "race-2", createdBy: ORG2 })));
+  });
+
+  test("non-organizers cannot create races; organizers only as DRAFT, own, without people", async () => {
+    await assertFails(setDoc(doc(as(STRANGER), "races/race-2"), raceData({ createdBy: STRANGER })));
+    await assertFails(setDoc(doc(as(ARB), "races/race-2"), raceData({ createdBy: ARB })));
+    const db = as(ORG2);
+    await assertFails(setDoc(doc(db, "races/race-2"), raceData({ createdBy: ORG })));
+    await assertFails(setDoc(doc(db, "races/race-2"), raceData({ createdBy: ORG2, status: "PUBLISHED" })));
+    await assertFails(setDoc(doc(db, "races/race-2"), raceData({ createdBy: ORG2, arbiters: [ARB] })));
+    await assertFails(setDoc(doc(db, "races/race-2"), raceData({ createdBy: ORG2, memberUids: [MEMBER] })));
+  });
+
+  test("the creator and arbiters update the race; others cannot", async () => {
+    await assertSucceeds(updateDoc(doc(as(ORG), racePath), { name: "Новое имя" }));
+    await assertSucceeds(updateDoc(doc(as(ARB), racePath), { "legend.freeText": "Легенда" }));
+    await assertFails(updateDoc(doc(as(ORG2), racePath), { name: "чужое" }));
+    await assertFails(updateDoc(doc(as(MEMBER), racePath), { name: "чужое" }));
+    await assertFails(updateDoc(doc(as(STRANGER), racePath), { name: "чужое" }));
+    await assertFails(updateDoc(doc(as(ARB), racePath), { createdBy: ARB }));
+    await assertFails(updateDoc(doc(as(ORG), racePath), { startAt: "завтра" }));
+  });
+
+  test("arbiters are added one at a time by invite code (linkProof)", async () => {
+    const db = as(ARB);
+    // without proof
+    await assertFails(updateDoc(doc(db, racePath), { arbiters: [ARB, STRANGER] }));
+    // proof of another account
+    await assertFails(
+      updateDoc(doc(db, racePath), { arbiters: [ARB, STRANGER], linkProof: proof(PARTNER) }),
+    );
+    // code that does not exist
+    await assertFails(
+      updateDoc(doc(db, racePath), { arbiters: [ARB, STRANGER], linkProof: { uid: STRANGER, code: "ZZZZ2222" } }),
+    );
+    // two at once
+    await assertFails(
+      updateDoc(doc(db, racePath), { arbiters: [ARB, STRANGER, PARTNER], linkProof: proof(STRANGER) }),
+    );
+    // anonymous accounts have no code
+    await assertFails(updateDoc(doc(db, racePath), { arbiters: [ARB, ANON], linkProof: { uid: ANON, code: "ANON2345" } }));
+    // correct
+    await assertSucceeds(
+      updateDoc(doc(db, racePath), {
+        arbiters: [ARB, STRANGER],
+        "arbiterInfo.stranger-uid": { name: "Имя", contact: null },
+        linkProof: proof(STRANGER),
+      }),
+    );
+    // removal needs no proof (the card goes together with the uid)
+    await assertFails(updateDoc(doc(as(ORG), racePath), { arbiters: [STRANGER] }));
+    await assertSucceeds(
+      updateDoc(doc(as(ORG), racePath), { arbiters: [STRANGER], arbiterInfo: { [STRANGER]: { name: "Имя" } } }),
+    );
+  });
+
+  test("arbiter cards (name, contact): managers write them, only for the race's arbiters", async () => {
+    await assertSucceeds(
+      updateDoc(doc(as(ARB), racePath), { [`arbiterInfo.${ARB}`]: { name: "Арбитр", contact: "+7 911 000-00-00" } }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(as(ORG), racePath), { [`arbiterInfo.${ARB}.contact`]: "https://t.me/arbiter" }),
+    );
+    await assertFails(updateDoc(doc(as(ARB), racePath), { [`arbiterInfo.${STRANGER}`]: { name: "Не арбитр" } }));
+    await assertFails(updateDoc(doc(as(ARB), racePath), { arbiterInfo: "строка" }));
+    await assertFails(updateDoc(doc(as(MEMBER), racePath), { [`arbiterInfo.${ARB}.contact`]: "подделка" }));
+    await assertFails(updateDoc(doc(as(ORG2), racePath), { [`arbiterInfo.${ARB}.contact`]: "подделка" }));
+    // visible wherever the race is: members, and everyone on a public race
+    const seen = await assertSucceeds(getDoc(doc(as(MEMBER), racePath)));
+    expect(seen.data().arbiterInfo[ARB].contact).toBe("https://t.me/arbiter");
+    await assertFails(getDoc(doc(unauth(), racePath)));
+    await assertSucceeds(updateDoc(doc(as(ORG), racePath), { publicPage: true }));
+    const pub = await assertSucceeds(getDoc(doc(unauth(), racePath)));
+    expect(pub.data().arbiterInfo[ARB].name).toBe("Арбитр");
+  });
+
+  test("race memberUids get new accounts only by invite code", async () => {
+    const db = as(ARB);
+    await assertFails(updateDoc(doc(db, racePath), { memberUids: [MEMBER, PARTNER] }));
+    await assertFails(updateDoc(doc(db, racePath), { memberUids: [MEMBER, ANON], linkProof: { uid: ANON, code: "ANON2345" } }));
+    await assertSucceeds(updateDoc(doc(db, racePath), { memberUids: [MEMBER, PARTNER], linkProof: proof(PARTNER) }));
+    await assertSucceeds(updateDoc(doc(db, racePath), { memberUids: [PARTNER] }));
+  });
+
+  test("status: DRAFT → PUBLISHED → CLOSED → PUBLISHED; never back to DRAFT", async () => {
+    const db = as(ORG);
+    await assertFails(updateDoc(doc(db, racePath), { status: "RUNNING" }));
+    await assertFails(updateDoc(doc(db, racePath), { status: "CLOSED" }));
+    await assertSucceeds(updateDoc(doc(db, racePath), { status: "PUBLISHED" }));
+    await assertFails(updateDoc(doc(db, racePath), { status: "DRAFT" }));
+    await assertSucceeds(updateDoc(doc(as(ARB), racePath), { status: "CLOSED" }));
+    await assertFails(updateDoc(doc(db, racePath), { status: "DRAFT" }));
+    await assertSucceeds(updateDoc(doc(db, racePath), { status: "PUBLISHED" }));
+  });
+
+  test("only the creator deletes, and only a draft", async () => {
+    await assertFails(deleteDoc(doc(as(ARB), racePath)));
+    await assertFails(deleteDoc(doc(as(ORG2), racePath)));
+    await assertSucceeds(deleteDoc(doc(as(ORG), racePath)));
+    await seedBase({ race: { status: "PUBLISHED" } });
+    await assertFails(deleteDoc(doc(as(ORG), racePath)));
+  });
+});
+
+describe("races: read", () => {
+  beforeEach(() => seedBase());
+
+  test("managers and members read the race; others cannot (non-public race)", async () => {
+    for (const uid of [ORG, ARB, MEMBER]) {
+      await assertSucceeds(getDoc(doc(as(uid), racePath)));
+    }
+    for (const uid of [ORG2, STRANGER, PARTNER]) {
+      await assertFails(getDoc(doc(as(uid), racePath)));
+    }
+    await assertFails(getDoc(doc(asAnon(), racePath)));
+    await assertFails(getDoc(doc(unauth(), racePath)));
+  });
+
+  test("a public race is readable by everyone, with checkpoints and published participants", async () => {
+    await seedBase({ race: { publicPage: true } });
+    const db = unauth();
+    await assertSucceeds(getDoc(doc(db, racePath)));
+    await assertSucceeds(getDocs(collection(db, `${racePath}/checkpoints`)));
+    await assertSucceeds(getDocs(collection(db, `${racePath}/publicParticipants`)));
+    await assertSucceeds(getDocs(query(collection(db, "races"), where("publicPage", "==", true))));
+    // but not the participants themselves or their contacts
+    await assertFails(getDocs(collection(db, `${racePath}/participants`)));
+    await assertFails(getDoc(doc(db, contactPath)));
+    await assertFails(getDoc(doc(as(STRANGER), participantPath)));
+  });
+
+  test("a missing race reads as not found for signed-in users", async () => {
+    const snap = await assertSucceeds(getDoc(doc(as(STRANGER), "races/missing")));
+    expect(snap.exists()).toBe(false);
+  });
+
+  test("console queries: races where I am an arbiter / which I created", async () => {
+    const byArbiter = await assertSucceeds(
+      getDocs(query(collection(as(ARB), "races"), where("arbiters", "array-contains", ARB))),
+    );
+    expect(byArbiter.size).toBe(1);
+    const byCreator = await assertSucceeds(
+      getDocs(query(collection(as(ORG), "races"), where("createdBy", "==", ORG))),
+    );
+    expect(byCreator.size).toBe(1);
+    await assertFails(getDocs(query(collection(as(ORG2), "races"), where("createdBy", "==", ORG))));
+    await assertFails(getDocs(collection(as(ORG), "races")));
+  });
+
+  test("app query «Мои гонки»: races where memberUids array-contains me, then my crew", async () => {
+    const db = as(MEMBER);
+    const races = await assertSucceeds(
+      getDocs(query(collection(db, "races"), where("memberUids", "array-contains", MEMBER))),
+    );
+    expect(races.size).toBe(1);
+    const crews = await assertSucceeds(
+      getDocs(query(collection(db, `${racePath}/participants`), where("memberUids", "array-contains", MEMBER))),
+    );
+    expect(crews.docs.map((d) => d.id)).toEqual([PID]);
+    await assertSucceeds(getDoc(doc(db, participantPath)));
+    await assertSucceeds(getDocs(collection(db, `${racePath}/checkpoints`)));
+    await assertSucceeds(getDocs(collection(db, `${racePath}/publicParticipants`)));
+    // not all participants, not the contacts
+    await assertFails(getDocs(collection(db, `${racePath}/participants`)));
+    await assertFails(getDoc(doc(db, contactPath)));
+    // a stranger asking for someone else's races
+    await assertFails(
+      getDocs(query(collection(as(STRANGER), "races"), where("memberUids", "array-contains", MEMBER))),
+    );
+  });
+});
+
+describe("race subcollections: write", () => {
+  beforeEach(() => seedBase());
+
+  test("managers write checkpoints and the published list; members and others cannot", async () => {
+    for (const uid of [ORG, ARB]) {
+      const db = as(uid);
+      await assertSucceeds(setDoc(doc(db, `${racePath}/checkpoints/cp2`), { code: "2" }));
+      await assertSucceeds(deleteDoc(doc(db, `${racePath}/checkpoints/cp2`)));
+      await assertSucceeds(setDoc(doc(db, `${racePath}/publicParticipants/p2`), { raceNumber: 8 }));
+    }
+    for (const uid of [MEMBER, ORG2, STRANGER]) {
+      const db = as(uid);
+      await assertFails(setDoc(doc(db, `${racePath}/checkpoints/cp2`), { code: "2" }));
+      await assertFails(setDoc(doc(db, `${racePath}/publicParticipants/p2`), { raceNumber: 8 }));
+    }
+  });
+
+  test("participants: managers create and edit; accounts are linked by invite code only", async () => {
+    const db = as(ARB);
+    await assertSucceeds(setDoc(doc(db, `${racePath}/participants/p2`), participantData([], { id: "p2" })));
+    await assertFails(
+      setDoc(doc(db, `${racePath}/participants/p3`), participantData([STRANGER], { id: "p3" })),
+    );
+    await assertSucceeds(
+      setDoc(doc(db, `${racePath}/participants/p3`), {
+        ...participantData([STRANGER], { id: "p3" }),
+        linkProof: proof(STRANGER),
+      }),
+    );
+    // second member of an existing crew
+    await assertFails(updateDoc(doc(db, participantPath), { memberUids: [MEMBER, PARTNER] }));
+    await assertFails(
+      updateDoc(doc(db, participantPath), { memberUids: [MEMBER, ANON], linkProof: { uid: ANON, code: "ANON2345" } }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(db, participantPath), {
+        memberUids: [MEMBER, PARTNER],
+        "members": participantData([MEMBER, PARTNER]).members,
+        linkProof: proof(PARTNER),
+      }),
+    );
+    // unlink without proof
+    await assertSucceeds(updateDoc(doc(as(ORG), participantPath), { memberUids: [MEMBER] }));
+    await assertSucceeds(deleteDoc(doc(db, `${racePath}/participants/p2`)));
+    // members and others cannot edit
+    await assertFails(updateDoc(doc(as(MEMBER), participantPath), { raceNumber: 1 }));
+    await assertFails(updateDoc(doc(as(ORG2), participantPath), { raceNumber: 1 }));
+  });
+
+  test("contact phone: only the race's managers read and write", async () => {
+    for (const uid of [ORG, ARB]) {
+      const db = as(uid);
+      await assertSucceeds(getDoc(doc(db, contactPath)));
+      await assertSucceeds(setDoc(doc(db, contactPath), { phone: null }));
+    }
+    for (const uid of [MEMBER, ORG2, STRANGER]) {
+      const db = as(uid);
+      await assertFails(getDoc(doc(db, contactPath)));
+      await assertFails(setDoc(doc(db, contactPath), { phone: "1" }));
+    }
+  });
+});
+
+describe("race chronicles (logs)", () => {
+  test("a linked member creates the crew's chronicle; others cannot", async () => {
+    await seedBase();
+    await assertSucceeds(setDoc(doc(as(MEMBER), logPath), raceLogData(MEMBER, [MEMBER])));
+    // stranger claiming the crew
+    await assertFails(
+      setDoc(doc(as(STRANGER), "logs/l2"), raceLogData(STRANGER, [MEMBER], { id: "l2" })),
+    );
+    await assertFails(
+      setDoc(doc(as(STRANGER), "logs/l2"), raceLogData(STRANGER, [STRANGER], { id: "l2" })),
+    );
+    // member with wrong memberUids
+    await assertFails(
+      setDoc(doc(as(MEMBER), "logs/l2"), raceLogData(MEMBER, [MEMBER, STRANGER], { id: "l2" })),
+    );
+    // missing participant
+    await assertFails(
+      setDoc(doc(as(MEMBER), "logs/l2"), raceLogData(MEMBER, [MEMBER], { id: "l2", participantId: "nope" })),
+    );
+  });
+
+  test("a personal chronicle cannot carry memberUids", async () => {
+    const db = as(MEMBER);
+    const personal = { id: "p", userId: MEMBER, raceId: "", name: "x", creationTime: Timestamp.now() };
+    await assertSucceeds(setDoc(doc(db, "logs/p"), { ...personal, memberUids: [] }));
+    await assertFails(setDoc(doc(db, "logs/p2"), { ...personal, id: "p2", memberUids: [STRANGER] }));
+    await assertFails(updateDoc(doc(db, "logs/p"), { memberUids: [MEMBER, STRANGER] }));
+    await assertFails(getDoc(doc(as(STRANGER), "logs/p")));
+  });
+
+  test("members read and write records and history; arbiters only read", async () => {
+    await seedBase({ withLog: true });
+    const member = as(MEMBER);
+    await assertSucceeds(getDoc(doc(member, logPath)));
+    await assertSucceeds(setDoc(doc(member, `${logPath}/records/r2`), recordData()));
+    await assertSucceeds(updateDoc(doc(member, `${logPath}/records/r1`), { deleted: true }));
+    await assertSucceeds(setDoc(doc(member, `${logPath}/records/r1/history/h1`), { text: "" }));
+    await assertFails(deleteDoc(doc(member, `${logPath}/records/r1`)));
+    await assertFails(updateDoc(doc(member, `${logPath}/records/r1/history/h1`), { text: "подделка" }));
+    await assertSucceeds(updateDoc(doc(member, logPath), { name: "Новое имя" }));
+
+    const arbiter = as(ARB);
+    await assertSucceeds(getDoc(doc(arbiter, logPath)));
+    await assertSucceeds(getDocs(collection(arbiter, `${logPath}/records`)));
+    await assertSucceeds(getDocs(collection(arbiter, `${logPath}/records/r1/history`)));
+    const raceLogs = await assertSucceeds(
+      getDocs(query(collection(arbiter, "logs"), where("raceId", "==", RACE))),
+    );
+    expect(raceLogs.size).toBe(1);
+    await assertFails(setDoc(doc(arbiter, `${logPath}/records/r3`), recordData()));
+    await assertFails(updateDoc(doc(arbiter, logPath), { name: "арбитр" }));
+
+    // the race's organizer who is not an arbiter, other organizers, strangers: no access
+    for (const uid of [ORG, ORG2, STRANGER]) {
+      const db = as(uid);
+      await assertFails(getDoc(doc(db, logPath)));
+      await assertFails(getDocs(collection(db, `${logPath}/records`)));
+      await assertFails(getDocs(query(collection(db, "logs"), where("raceId", "==", RACE))));
+      await assertFails(setDoc(doc(db, `${logPath}/records/r3`), recordData()));
+    }
+  });
+
+  test("raceId, participantId and memberUids are not changed by members (except sync)", async () => {
+    await seedBase({ withLog: true });
+    const db = as(MEMBER);
+    await assertFails(updateDoc(doc(db, logPath), { raceId: "race-2" }));
+    await assertFails(updateDoc(doc(db, logPath), { raceId: "" }));
+    await assertFails(updateDoc(doc(db, logPath), { participantId: "p2" }));
+    await assertFails(updateDoc(doc(db, logPath), { memberUids: [MEMBER, STRANGER] }));
+    await assertFails(updateDoc(doc(db, logPath), { userId: STRANGER }));
+    // old app versions overwrite the document without the race fields — rejected
+    const { raceId, participantId, memberUids, ...oldAppLog } = raceLogData(MEMBER, [MEMBER]);
+    await assertFails(setDoc(doc(db, logPath), { ...oldAppLog, raceId: "" }));
+  });
+
+  test("after the partner is linked, memberUids are synced and the partner gets access", async () => {
+    await seedBase({ withLog: true, participantUids: [MEMBER, PARTNER] });
+    // log still has [MEMBER]; participant now has [MEMBER, PARTNER]
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), logPath), { memberUids: [MEMBER] });
+    });
+    await assertFails(getDoc(doc(as(PARTNER), logPath)));
+    await assertSucceeds(updateDoc(doc(as(MEMBER), logPath), { memberUids: [MEMBER, PARTNER] }));
+    const partner = as(PARTNER);
+    await assertSucceeds(getDoc(doc(partner, logPath)));
+    await assertSucceeds(setDoc(doc(partner, `${logPath}/records/r2`), recordData()));
+    // the partner's chronicle list
+    const mine = await assertSucceeds(
+      getDocs(query(collection(partner, "logs"), where("memberUids", "array-contains", PARTNER))),
+    );
+    expect(mine.size).toBe(1);
+  });
+
+  test("an arbiter may sync memberUids only", async () => {
+    await seedBase({ withLog: true, participantUids: [MEMBER, PARTNER] });
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), logPath), { memberUids: [MEMBER] });
+    });
+    const db = as(ARB);
+    await assertFails(updateDoc(doc(db, logPath), { memberUids: [MEMBER, PARTNER], name: "x" }));
+    await assertFails(updateDoc(doc(db, logPath), { memberUids: [ARB] }));
+    await assertSucceeds(updateDoc(doc(db, logPath), { memberUids: [MEMBER, PARTNER] }));
+  });
+
+  test("an unlinked member loses write access (the creator still reads via userId)", async () => {
+    await seedBase({ withLog: true, participantUids: [PARTNER] });
+    // participant now has only PARTNER; arbiter syncs the log
+    await assertSucceeds(updateDoc(doc(as(ARB), logPath), { memberUids: [PARTNER] }));
+    const db = as(MEMBER);
+    await assertSucceeds(getDoc(doc(db, logPath)));
+    await assertFails(setDoc(doc(db, `${logPath}/records/r2`), recordData()));
+    await assertFails(updateDoc(doc(db, logPath), { name: "x" }));
+  });
+
+  test("a personal chronicle is attached to the race by a linked member only", async () => {
+    await seedBase();
+    const personal = { id: "p", userId: MEMBER, raceId: "", teamId: "", name: "x", creationTime: Timestamp.now() };
+    await seed({ "logs/p": personal, "logs/s": { ...personal, id: "s", userId: STRANGER } });
+    await assertFails(
+      updateDoc(doc(as(STRANGER), "logs/s"), { raceId: RACE, participantId: PID, memberUids: [MEMBER] }),
+    );
+    await assertFails(
+      updateDoc(doc(as(MEMBER), "logs/p"), { raceId: RACE, participantId: PID, memberUids: [MEMBER, STRANGER] }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(as(MEMBER), "logs/p"), { raceId: RACE, participantId: PID, memberUids: [MEMBER] }),
+    );
+    await assertSucceeds(getDoc(doc(as(ARB), "logs/p")));
+  });
+
+  test("a race chronicle is deleted by a member only before the start", async () => {
+    await seedBase({ withLog: true, race: { startAt: hoursFromNow(1) } });
+    await assertFails(deleteDoc(doc(as(ARB), logPath)));
+    await assertSucceeds(deleteDoc(doc(as(MEMBER), logPath)));
+
+    await seedBase({ withLog: true, race: { startAt: hoursFromNow(-1) } });
+    await assertFails(deleteDoc(doc(as(MEMBER), logPath)));
+  });
+});
