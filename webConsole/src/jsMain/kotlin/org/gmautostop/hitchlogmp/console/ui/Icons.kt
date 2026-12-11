@@ -1,7 +1,5 @@
 package org.gmautostop.hitchlogmp.console.ui
 
-import org.gmautostop.hitchlogmp.console.ui.theme.PRIMARY_COLOR
-import org.gmautostop.hitchlogmp.console.ui.theme.SECONDARY_COLOR
 import react.FC
 import react.Props
 import react.dom.svg.ReactSVG.circle
@@ -34,18 +32,32 @@ private fun strokeIcon(defaultSize: Double, body: react.ChildrenBuilder.() -> Un
     }
 }
 
-/** Brand mark: yellow triangle with a blue one inside. */
+/** Club logo (ГМА): blue triangle with a white frame, yellow «Г» and the road. Source: GMA-logo.svg. */
 val LogoIcon = FC<IconProps> { props ->
     val size = props.size ?: 28.0
     svg {
         width = size
         height = size
-        viewBox = "0 0 28 28"
+        viewBox = "0 0 2560 2560"
         ariaHidden = true
-        polygon { points = "14,2 27,25 1,25"; fill = SECONDARY_COLOR }
-        polygon { points = "14,10 20.5,21.5 7.5,21.5"; fill = PRIMARY_COLOR }
+        path { d = "M1279.23,242.5L32.44,2402h2493.58L1279.23,242.5z"; fill = LOGO_WHITE }
+        path { d = "M1279.23,287.94L72.53,2378h2413.39L1279.23,287.94z"; fill = LOGO_BLUE }
+        polygon { points = "1196.43,1467 1362.02,1467 1335.55,1111 1222.9,1111"; fill = LOGO_WHITE }
+        polygon { points = "1295.96,579.03 1279.52,343 1279.24,343 1262.49,579.21 1279.43,547.63"; fill = LOGO_WHITE }
+        polygon { points = "1135.46,2274 1129.35,2359 1429.1,2359 1422.99,2274"; fill = LOGO_WHITE }
+        polygon { points = "1385.09,1771 1173.36,1771 1152.11,2056 1406.34,2056"; fill = LOGO_WHITE }
+        polygon {
+            points = "1823.75,1529 1280,1529 1280,1709 1721.91,1709 1933.8,2076 627.93,2076 1280.49,945.73 " +
+                "1405.93,1163 1613.67,1163 1279.99,585.05 315.84,2255 2242.9,2255"
+            fill = LOGO_YELLOW
+        }
     }
 }
+
+// Logo colours are the club's own, not the theme's.
+private const val LOGO_WHITE = "#FFFFFF"
+private const val LOGO_BLUE = "#2400B9"
+private const val LOGO_YELLOW = "#FFF100"
 
 /** Google «G» of the sign-in button. */
 val GoogleIcon = FC<IconProps> { props ->
