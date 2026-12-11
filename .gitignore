@@ -41,3 +41,7 @@ composeApp/build/kotlin-webpack/
 *.keystore
 hitchlog-release.jks
 firebase-debug.log
+
+# Firestore / Auth emulator logs (firestore-tests, shared/emulator-tests/run.sh)
+firestore-debug.log
+auth-debug.log

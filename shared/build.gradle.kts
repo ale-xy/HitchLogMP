@@ -13,7 +13,24 @@ kotlin {
     }
 
     js(IR) {
-        browser()
+        browser {
+            // Repository tests on the Firestore + Auth emulators (classes *EmulatorTest in jsTest) are not
+            // part of jsTest, which needs no emulator. Run them with shared/emulator-tests/run.sh: it starts
+            // the emulators and runs :shared:jsBrowserEmulatorTest.
+            testTask {
+                filter.excludeTestsMatching("*EmulatorTest*")
+            }
+            testRuns.create("emulator") {
+                executionTask.configure {
+                    filter.includeTestsMatching("*EmulatorTest*")
+                    useKarma {
+                        useChromeHeadless()
+                        // Mocha's 2 s timeout is too short for tests that talk to the emulators.
+                        useConfigDirectory(project.file("emulator-tests/karma.config.d"))
+                    }
+                }
+            }
+        }
         compilations.all {
             compileTaskProvider.configure {
                 compilerOptions.freeCompilerArgs.add("-Xir-property-lazy-initialization")
