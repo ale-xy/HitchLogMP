@@ -2,6 +2,7 @@ package org.gmautostop.hitchlogmp.ui.designsystem.components
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +20,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.nav_chronicles
 import hitchlogmp.composeapp.generated.resources.nav_profile
+import hitchlogmp.composeapp.generated.resources.nav_races
 import hitchlogmp.composeapp.generated.resources.nav_sections
 import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLTypography
@@ -27,10 +29,11 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * Top-level sections (design RcNotes / RcProfile: «Хроники» · «Гонки» · «Профиль»).
- * «Гонки» comes with «Мои гонки» (task 2.7).
+ * «Гонки» does nothing until «Мои гонки» (task 2.7).
  */
 enum class HLSection(val label: StringResource, val icon: ImageVector) {
     Chronicles(Res.string.nav_chronicles, Icons.Default.AutoStories),
+    Races(Res.string.nav_races, Icons.Default.Flag),
     Profile(Res.string.nav_profile, Icons.Default.Person),
 }
 

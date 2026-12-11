@@ -22,6 +22,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Share
@@ -29,6 +34,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -37,6 +43,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,6 +64,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mmk.kmpauth.google.GoogleButtonUiContainer
 import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.auth_google_icon_desc
+import hitchlogmp.composeapp.generated.resources.profile_banner_dismiss
+import hitchlogmp.composeapp.generated.resources.profile_edit_name
+import hitchlogmp.composeapp.generated.resources.profile_anonymous_code_hint_web
+import hitchlogmp.composeapp.generated.resources.profile_linked
+import hitchlogmp.composeapp.generated.resources.profile_linked_email_text
+import hitchlogmp.composeapp.generated.resources.profile_provider_email
+import hitchlogmp.composeapp.generated.resources.profile_race_code_error_hint
+import hitchlogmp.composeapp.generated.resources.profile_race_code_loading
+import hitchlogmp.composeapp.generated.resources.profile_set_name
+import hitchlogmp.composeapp.generated.resources.profile_sign_in_by_email
 import hitchlogmp.composeapp.generated.resources.cancel
 import hitchlogmp.composeapp.generated.resources.ic_google
 import hitchlogmp.composeapp.generated.resources.logout_confirm
@@ -104,10 +121,20 @@ fun ProfileScreen(
     viewModel: ProfileViewModel,
     onSelectSection: (HLSection) -> Unit,
     signOut: () -> Unit,
+    linkedEmail: String? = null,
+    onLinkedEmailConsumed: () -> Unit = {},
+    onLinkEmail: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(linkedEmail) {
+        if (linkedEmail != null) {
+            viewModel.onAction(ProfileAction.OnEmailLinked(linkedEmail))
+            onLinkedEmailConsumed()
+        }
+    }
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
@@ -125,6 +152,7 @@ fun ProfileScreen(
         state = state,
         onAction = viewModel::onAction,
         onSelectSection = onSelectSection,
+        onLinkEmail = onLinkEmail,
         snackbarHostState = snackbarHostState,
     )
 }
@@ -134,6 +162,7 @@ fun ProfileScreen(
     state: ProfileState,
     onAction: (ProfileAction) -> Unit,
     onSelectSection: (HLSection) -> Unit,
+    onLinkEmail: () -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     Scaffold(
@@ -151,10 +180,13 @@ fun ProfileScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             val account = state.account
+            state.linkedEmailBanner?.let { email ->
+                LinkedEmailBanner(email = email, onDismiss = { onAction(ProfileAction.OnBannerDismiss) })
+            }
             if (account != null) {
-                AccountRow(account)
+                AccountRow(account, onAction)
                 if (account.isAnonymous) {
-                    AnonymousCodeCard(isGoogleLinking = state.isGoogleLinking, onAction = onAction)
+                    AnonymousCodeCard(onLinkEmail = onLinkEmail, onAction = onAction)
                 } else {
                     RaceCodeCard(code = state.raceCode, isReissuing = state.isReissuing, onAction = onAction)
                 }
@@ -174,6 +206,22 @@ fun ProfileScreen(
                 )
             }
         }
+    }
+
+    LinkDialogHost(
+        dialog = state.linkDialog,
+        onCancel = { onAction(ProfileAction.OnLinkDialogCancel) },
+        onRetry = { onAction(ProfileAction.OnLinkRetry) },
+        onSignInExisting = { onAction(ProfileAction.OnLinkSignInExisting) },
+    )
+
+    if (state.showNameDialog) {
+        NameDialog(
+            name = state.nameDraft,
+            onNameChange = { onAction(ProfileAction.OnNameChange(it)) },
+            onDismiss = { onAction(ProfileAction.OnNameDismiss) },
+            onSave = { onAction(ProfileAction.OnNameSave) },
+        )
     }
 
     HLConfirmationDialog(
@@ -227,9 +275,10 @@ private fun ProfileHeader() {
 }
 
 @Composable
-private fun AccountRow(account: ProfileAccount) {
+private fun AccountRow(account: ProfileAccount, onAction: (ProfileAction) -> Unit) {
+  val hasInitials = !account.isAnonymous && account.name != null
+  Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(
-        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -238,11 +287,11 @@ private fun AccountRow(account: ProfileAccount) {
                 .size(56.dp)
                 .clip(CircleShape)
                 .background(
-                    if (account.isAnonymous) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primary
+                    if (hasInitials) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            if (account.isAnonymous) {
+            if (!hasInitials) {
                 Icon(
                     Icons.Default.Person,
                     contentDescription = null,
@@ -261,14 +310,23 @@ private fun AccountRow(account: ProfileAccount) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val title: String
             val subtitle: String
+            val providerLabel = if (account.isGoogle) {
+                stringResource(Res.string.profile_provider_google)
+            } else {
+                stringResource(Res.string.profile_provider_email)
+            }
+            val signInByEmail = stringResource(Res.string.profile_sign_in_by_email)
             if (account.isAnonymous) {
                 title = stringResource(Res.string.profile_anonymous_name)
                 subtitle = stringResource(Res.string.profile_anonymous_subtitle)
             } else {
-                val google = if (account.isGoogle) stringResource(Res.string.profile_provider_google) else null
-                // Design: name, then «email · Google». Without a name the email is the title.
+                // Design: name, then «email · Google / Email». Without a name: the email and «Вход по email».
                 title = account.name ?: account.email.orEmpty()
-                subtitle = listOfNotNull(account.email.takeIf { account.name != null }, google).joinToString(" · ")
+                subtitle = if (account.name != null) {
+                    listOfNotNull(account.email, providerLabel).joinToString(" · ")
+                } else {
+                    signInByEmail
+                }
             }
             Text(
                 text = title,
@@ -286,7 +344,35 @@ private fun AccountRow(account: ProfileAccount) {
                 )
             }
         }
+        if (account.canRename) {
+            IconButton(onClick = { onAction(ProfileAction.OnNameClick) }) {
+                Icon(
+                    Icons.Default.Edit,
+                    contentDescription = stringResource(Res.string.profile_edit_name),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
     }
+    if (account.needsName) {
+        OutlinedButton(
+            onClick = { onAction(ProfileAction.OnNameClick) },
+            modifier = Modifier.padding(start = 64.dp).height(40.dp),
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
+        ) {
+            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(
+                text = stringResource(Res.string.profile_set_name),
+                modifier = Modifier.padding(start = 8.dp),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+  }
 }
 
 @Composable
@@ -326,22 +412,22 @@ private fun CardText(text: String) {
     )
 }
 
-/** RcProfile: the code in monospace 32 sp, «Поделиться» and «Перевыпустить». */
+/** RcProfile: the code in monospace 32 sp, «Поделиться» and «Перевыпустить»; code-loading, code-error. */
 @Composable
 private fun RaceCodeCard(code: ViewState<String>, isReissuing: Boolean, onAction: (ProfileAction) -> Unit) {
     ProfileCard {
         CardTitle()
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .padding(16.dp)
-                .height(40.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            when {
-                code is ViewState.Show && !isReissuing -> Text(
+        when (code) {
+            is ViewState.Show -> Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(16.dp)
+                    .height(40.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
                     text = code.value,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 32.sp,
@@ -351,15 +437,58 @@ private fun RaceCodeCard(code: ViewState<String>, isReissuing: Boolean, onAction
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                // Not in the design: loading and error states of the code.
-                code is ViewState.Error -> CardText(stringResource(Res.string.profile_race_code_error))
-                else -> CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+            }
+            is ViewState.Error -> Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    Icons.Default.Error,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(22.dp),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(Res.string.profile_race_code_error),
+                        fontSize = 15.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    Text(
+                        text = stringResource(Res.string.profile_race_code_error_hint),
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            }
+            else -> Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(72.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                CardText(stringResource(Res.string.profile_race_code_loading))
             }
         }
         CardText(stringResource(Res.string.profile_race_code_hint))
         if (code is ViewState.Error) {
-            ProfileOutlinedButton(onClick = { onAction(ProfileAction.OnRetryCode) }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(Res.string.profile_race_code_retry), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Button(
+                onClick = { onAction(ProfileAction.OnRetryCode) },
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                shape = RoundedCornerShape(22.dp),
+            ) {
+                ButtonLabel(Icons.Default.Refresh, stringResource(Res.string.profile_race_code_retry))
             }
         } else {
             val ready = code is ViewState.Show && !isReissuing
@@ -389,12 +518,59 @@ private fun RaceCodeCard(code: ViewState<String>, isReissuing: Boolean, onAction
     }
 }
 
+/** «Аккаунт привязан, хроники сохранены» + the verification email notice, closed with the cross. */
+@Composable
+private fun LinkedEmailBanner(email: String, onDismiss: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            Icons.Default.CheckCircle,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.size(22.dp),
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = stringResource(Res.string.profile_linked),
+                fontSize = 15.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Text(
+                text = stringResource(Res.string.profile_linked_email_text, email),
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+        }
+        IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
+            Icon(
+                Icons.Default.Close,
+                contentDescription = stringResource(Res.string.profile_banner_dismiss),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
 /** RcProfileAnon: no code; «Привязать Google» / «Привязать email» — chronicles are kept. */
 @Composable
-private fun AnonymousCodeCard(isGoogleLinking: Boolean, onAction: (ProfileAction) -> Unit) {
+private fun AnonymousCodeCard(onLinkEmail: () -> Unit, onAction: (ProfileAction) -> Unit) {
     ProfileCard {
         CardTitle()
-        CardText(stringResource(Res.string.profile_anonymous_code_hint))
+        CardText(
+            stringResource(
+                if (isGoogleAuthUiSupported()) Res.string.profile_anonymous_code_hint else Res.string.profile_anonymous_code_hint_web
+            )
+        )
         // Google Sign-In UI exists on Android and iOS only (KMPAuth); the web app has no Google sign-in.
         if (isGoogleAuthUiSupported()) {
             GoogleButtonUiContainer(
@@ -404,22 +580,14 @@ private fun AnonymousCodeCard(isGoogleLinking: Boolean, onAction: (ProfileAction
                 },
             ) {
                 ProfileOutlinedButton(
-                    onClick = {
-                        onAction(ProfileAction.OnGoogleLinkStarted)
-                        this.onClick()
-                    },
-                    enabled = !isGoogleLinking,
+                    onClick = { this.onClick() },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    if (isGoogleLinking) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    } else {
-                        Image(
-                            painter = painterResource(Res.drawable.ic_google),
-                            contentDescription = stringResource(Res.string.auth_google_icon_desc),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                    Image(
+                        painter = painterResource(Res.drawable.ic_google),
+                        contentDescription = stringResource(Res.string.auth_google_icon_desc),
+                        modifier = Modifier.size(18.dp),
+                    )
                     Text(
                         text = stringResource(Res.string.profile_link_google),
                         modifier = Modifier.padding(start = 10.dp),
@@ -429,10 +597,7 @@ private fun AnonymousCodeCard(isGoogleLinking: Boolean, onAction: (ProfileAction
                 }
             }
         }
-        // TODO(2.6): linking email needs the «Перевести в обычный аккаунт» screen (email + password,
-        //  «account already exists» warning), which is not in the design yet. Disabled until then;
-        //  the data part is ready: AccountSession.linkAnonymousAccount(AccountCredential.EmailPassword).
-        ProfileOutlinedButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
+ProfileOutlinedButton(onClick = onLinkEmail, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.Mail, contentDescription = null, modifier = Modifier.size(18.dp))
             Text(
                 text = stringResource(Res.string.profile_link_email),

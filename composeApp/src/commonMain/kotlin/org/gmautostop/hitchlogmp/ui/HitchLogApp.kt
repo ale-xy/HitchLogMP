@@ -43,6 +43,8 @@ import org.gmautostop.hitchlogmp.ui.hitchlog.HitchLogScreen
 import org.gmautostop.hitchlogmp.ui.hitchlog.HitchLogViewModel
 import org.gmautostop.hitchlogmp.ui.loglist.LogListScreen
 import org.gmautostop.hitchlogmp.ui.loglist.LogListViewModel
+import org.gmautostop.hitchlogmp.ui.profile.LinkEmailScreen
+import org.gmautostop.hitchlogmp.ui.profile.LinkEmailViewModel
 import org.gmautostop.hitchlogmp.ui.profile.ProfileScreen
 import org.gmautostop.hitchlogmp.ui.profile.ProfileViewModel
 import org.gmautostop.hitchlogmp.ui.recordedit.EditRecordScreen
@@ -166,12 +168,17 @@ fun HitchLogApp(navController: NavHostController) {
                         )
                     }
                 }
-                composable<Screen.Profile> {
+                composable<Screen.Profile> { backStackEntry ->
+                    val linkedEmail by backStackEntry.savedStateHandle
+                        .getStateFlow<String?>(LINKED_EMAIL_KEY, null).collectAsState()
                     val authService = koinInject<AuthService>()
                     val syncTracker = koinInject<FirestoreSyncTracker>()
                     val scope = rememberCoroutineScope()
                     ProfileScreen(
                         viewModel = koinViewModel<ProfileViewModel>(),
+                        linkedEmail = linkedEmail,
+                        onLinkedEmailConsumed = { backStackEntry.savedStateHandle[LINKED_EMAIL_KEY] = null },
+                        onLinkEmail = { navController.navigate(Screen.LinkEmail) },
                         onSelectSection = { section -> navController.navigateToSection(section) },
                         signOut = {
                             scope.launch {
@@ -182,6 +189,17 @@ fun HitchLogApp(navController: NavHostController) {
                                 }
                             }
                         }
+                    )
+                }
+                composable<Screen.LinkEmail> {
+                    LinkEmailScreen(
+                        onNavigateBack = { navController.popBackStack() },
+                        onLinked = { email ->
+                            navController.previousBackStackEntry?.savedStateHandle?.set(LINKED_EMAIL_KEY, email)
+                            navController.popBackStack()
+                        },
+                        onSignedIn = { navController.popBackStack() },
+                        viewModel = koinViewModel<LinkEmailViewModel>(),
                     )
                 }
                 composable<Screen.EditLog> { backStackEntry ->
@@ -257,12 +275,16 @@ fun HitchLogApp(navController: NavHostController) {
     }
 }
 
+private const val LINKED_EMAIL_KEY = "linkedEmail"
+
 /** Bottom navigation: sections share one back stack entry each, «Хроники» is the root. */
 private fun NavHostController.navigateToSection(section: HLSection) {
     when (section) {
         HLSection.Chronicles -> if (!popBackStack(Screen.LogList, inclusive = false)) {
             navigate(Screen.LogList) { launchSingleTop = true }
         }
+        // «Мои гонки» — task 2.7.
+        HLSection.Races -> Unit
         HLSection.Profile -> navigate(Screen.Profile) {
             popUpTo(Screen.LogList) { inclusive = false }
             launchSingleTop = true

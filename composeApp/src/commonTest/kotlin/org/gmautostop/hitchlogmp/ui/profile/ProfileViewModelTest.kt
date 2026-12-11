@@ -1,7 +1,7 @@
 package org.gmautostop.hitchlogmp.ui.profile
 
 import hitchlogmp.composeapp.generated.resources.Res
-import hitchlogmp.composeapp.generated.resources.profile_link_google_in_use
+import hitchlogmp.composeapp.generated.resources.profile_name_saved
 import hitchlogmp.composeapp.generated.resources.profile_linked
 import hitchlogmp.composeapp.generated.resources.profile_reissue_done
 import hitchlogmp.composeapp.generated.resources.profile_reissue_failed
@@ -184,40 +184,126 @@ class ProfileViewModelTest {
         val events = mutableListOf<ProfileEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect { events += it } }
 
-        vm.onAction(ProfileAction.OnGoogleLinkStarted)
-        assertTrue(vm.state.value.isGoogleLinking)
         vm.onAction(ProfileAction.OnGoogleLinkResult(idToken = "id", accessToken = "access"))
 
         assertEquals(listOf<AccountCredential>(AccountCredential.Google("id", "access")), session.linked)
-        assertFalse(vm.state.value.isGoogleLinking)
+        assertEquals(LinkDialog.None, vm.state.value.linkDialog)
         assertFalse(vm.state.value.account!!.isAnonymous)
         assertEquals("K7QF-2MXA", (vm.state.value.raceCode as ViewState.Show).value)
         assertEquals(Res.string.profile_linked, ((events.single() as ProfileEvent.ShowMessage).message as UiText.StringResourceRef).id)
     }
 
     @Test
-    fun googleAccountInUseLeavesTheAnonymousAccount() = runTest {
+    fun googleAccountInUseShowsConflictAndKeepsTheAnonymousAccount() = runTest {
         session.user.value = anonymous
         session.linkResult = LinkResult.ALREADY_IN_USE
         val vm = viewModel()
-        val events = mutableListOf<ProfileEvent>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect { events += it } }
 
         vm.onAction(ProfileAction.OnGoogleLinkResult(idToken = "id", accessToken = null))
 
+        assertEquals(LinkDialog.Conflict(isGoogle = true), vm.state.value.linkDialog)
         assertTrue(vm.state.value.account!!.isAnonymous)
         assertEquals(0, profiles.ensureCalls)
-        assertEquals(Res.string.profile_link_google_in_use, ((events.single() as ProfileEvent.ShowMessage).message as UiText.StringResourceRef).id)
+        vm.onAction(ProfileAction.OnLinkDialogCancel)
+        assertEquals(LinkDialog.None, vm.state.value.linkDialog)
+    }
+
+    @Test
+    fun googleConflictSignInGoesToTheExistingAccount() = runTest {
+        session.user.value = anonymous
+        session.linkResult = LinkResult.ALREADY_IN_USE
+        val vm = viewModel()
+        vm.onAction(ProfileAction.OnGoogleLinkResult(idToken = "id", accessToken = "a"))
+        vm.onAction(ProfileAction.OnLinkSignInExisting)
+
+        assertEquals(listOf<AccountCredential>(AccountCredential.Google("id", "a")), session.signedIn)
+        assertEquals(LinkDialog.None, vm.state.value.linkDialog)
+    }
+
+    @Test
+    fun googleLinkErrorOffersRetry() = runTest {
+        session.user.value = anonymous
+        session.linkError = RuntimeException("A network error occurred")
+        val vm = viewModel()
+        vm.onAction(ProfileAction.OnGoogleLinkResult(idToken = "id", accessToken = null))
+        assertEquals(LinkDialog.Error(isNetwork = true), vm.state.value.linkDialog)
+
+        session.linkError = null
+        vm.onAction(ProfileAction.OnLinkRetry)
+        assertEquals(LinkDialog.None, vm.state.value.linkDialog)
+        assertFalse(vm.state.value.account!!.isAnonymous)
+        assertEquals(2, session.linked.size)
+    }
+
+    @Test
+    fun unknownLinkErrorIsNotANetworkError() = runTest {
+        session.user.value = anonymous
+        session.linkError = IllegalStateException("boom")
+        val vm = viewModel()
+        vm.onAction(ProfileAction.OnGoogleLinkResult(idToken = "id", accessToken = null))
+        assertEquals(LinkDialog.Error(isNetwork = false), vm.state.value.linkDialog)
     }
 
     @Test
     fun cancelledGoogleSignInChangesNothing() = runTest {
         session.user.value = anonymous
         val vm = viewModel()
-        vm.onAction(ProfileAction.OnGoogleLinkStarted)
         vm.onAction(ProfileAction.OnGoogleLinkResult(idToken = null, accessToken = null))
-        assertFalse(vm.state.value.isGoogleLinking)
+        assertEquals(LinkDialog.None, vm.state.value.linkDialog)
         assertTrue(session.linked.isEmpty())
+    }
+
+    @Test
+    fun emailAccountWithoutNameOffersToSetIt() = runTest {
+        session.user.value = User(id = "u2", isAnonymous = false, email = "a@b.ru", providerIds = listOf(User.PROVIDER_PASSWORD))
+        profiles.profile.value = null
+        val vm = viewModel()
+
+        val account = vm.state.value.account!!
+        assertTrue(account.needsName)
+        assertFalse(account.canRename)
+        assertTrue(profiles.savedNames.isEmpty())
+        assertEquals(1, profiles.ensureCalls)
+    }
+
+    @Test
+    fun nameDialogSavesTheNameAndShowsIt() = runTest {
+        session.user.value = User(id = "u2", isAnonymous = false, email = "a@b.ru", providerIds = listOf(User.PROVIDER_PASSWORD))
+        profiles.profile.value = null
+        val vm = viewModel()
+        val events = mutableListOf<ProfileEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect { events += it } }
+
+        vm.onAction(ProfileAction.OnNameClick)
+        assertTrue(vm.state.value.showNameDialog)
+        vm.onAction(ProfileAction.OnNameChange("  Иван Петров "))
+        vm.onAction(ProfileAction.OnNameSave)
+
+        assertFalse(vm.state.value.showNameDialog)
+        assertEquals(listOf("Иван Петров"), profiles.savedNames)
+        assertEquals("Иван Петров", vm.state.value.account?.name)
+        assertTrue(vm.state.value.account!!.canRename)
+        assertEquals(Res.string.profile_name_saved, ((events.single() as ProfileEvent.ShowMessage).message as UiText.StringResourceRef).id)
+    }
+
+    @Test
+    fun blankNameIsNotSaved() = runTest {
+        session.user.value = regular
+        val vm = viewModel()
+        vm.onAction(ProfileAction.OnNameClick)
+        vm.onAction(ProfileAction.OnNameChange("   "))
+        vm.onAction(ProfileAction.OnNameSave)
+        assertTrue(profiles.savedNames.isEmpty())
+    }
+
+    @Test
+    fun emailLinkedBannerIsShownUntilDismissed() = runTest {
+        session.user.value = anonymous
+        val vm = viewModel()
+        vm.onAction(ProfileAction.OnEmailLinked("a@b.ru"))
+        assertEquals("a@b.ru", vm.state.value.linkedEmailBanner)
+        vm.onAction(ProfileAction.OnBannerDismiss)
+        assertNull(vm.state.value.linkedEmailBanner)
     }
 
     @Test
@@ -257,17 +343,22 @@ class ProfileViewModelTest {
         val user = MutableStateFlow<User?>(null)
         override val currentUser: StateFlow<User?> get() = user
         var linkResult = LinkResult.LINKED
+        var linkError: Exception? = null
         val linked = mutableListOf<AccountCredential>()
+        val signedIn = mutableListOf<AccountCredential>()
 
         override suspend fun linkAnonymousAccount(credential: AccountCredential): LinkResult {
             linked += credential
+            linkError?.let { throw it }
             if (linkResult == LinkResult.LINKED) {
                 user.value = user.value?.copy(isAnonymous = false, providerIds = listOf(User.PROVIDER_GOOGLE))
             }
             return linkResult
         }
 
-        override suspend fun signInWith(credential: AccountCredential) = error("not used")
+        override suspend fun signInWith(credential: AccountCredential) {
+            signedIn += credential
+        }
     }
 
     private class FakeProfileRepository : ProfileRepository {

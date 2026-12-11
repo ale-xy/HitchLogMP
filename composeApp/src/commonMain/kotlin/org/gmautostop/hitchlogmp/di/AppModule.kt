@@ -17,6 +17,7 @@ import org.gmautostop.hitchlogmp.ui.history.RecordHistoryViewModel
 import org.gmautostop.hitchlogmp.ui.hitchlog.HitchLogViewModel
 import org.gmautostop.hitchlogmp.ui.loglist.LogListViewModel
 import org.gmautostop.hitchlogmp.ui.loglist.SortPreferences
+import org.gmautostop.hitchlogmp.ui.profile.LinkEmailViewModel
 import org.gmautostop.hitchlogmp.ui.profile.ProfileViewModel
 import org.gmautostop.hitchlogmp.ui.recordedit.EditRecordViewModel
 import org.gmautostop.hitchlogmp.ui.timezone.TimeZoneNames
@@ -62,6 +63,7 @@ val appModule = module {
     
     // Other ViewModels
     viewModel { LogListViewModel(get(), get(), get(), get()) }
+    viewModel { LinkEmailViewModel(get()) }
     viewModel { ProfileViewModel(get(), get(), get<FirestoreSyncTracker>().hasPendingWrites) }
     viewModel { params ->
         EditLogViewModel(params[0], get(), get(), get())
