@@ -40,6 +40,12 @@ data class CrewMember(
     val name: String = "",
     val sex: Sex = Sex.M,
     val uid: String? = null,
+    /**
+     * Stable id of the member within the crew: the linked account follows it, not the position, so
+     * removing or reordering members never moves an account to another person. Empty for a member
+     * not saved yet — saveParticipant assigns one.
+     */
+    val id: String = "",
 )
 
 /**

@@ -180,14 +180,17 @@ internal data class FirestoreCrewMember(
     val name: String = "",
     val sex: String = Sex.M.name,
     val uid: String? = null,
+    val id: String = "",
 ) {
-    constructor(from: CrewMember) : this(from.role.name, from.name, from.sex.name, from.uid)
+    constructor(from: CrewMember) : this(from.role.name, from.name, from.sex.name, from.uid, from.id)
 
-    fun toCrewMember() = CrewMember(
+    /** A member stored before ids existed gets "m{index}" — stable until the crew is saved with real ids. */
+    fun toCrewMember(index: Int) = CrewMember(
         role = parseEnum(role, MemberRole.LEADER),
         name = name,
         sex = parseEnum(sex, Sex.M),
         uid = uid?.takeIf { it.isNotEmpty() },
+        id = id.ifBlank { "m$index" },
     )
 }
 
@@ -214,7 +217,7 @@ internal data class FirestoreParticipant(
     fun toParticipant(documentId: String = id) = Participant(
         id = documentId,
         raceNumber = raceNumber,
-        members = members.map { it.toCrewMember() },
+        members = members.mapIndexed { index, member -> member.toCrewMember(index) },
         chronicleMode = parseEnum(chronicleMode, ChronicleMode.APP),
     )
 }

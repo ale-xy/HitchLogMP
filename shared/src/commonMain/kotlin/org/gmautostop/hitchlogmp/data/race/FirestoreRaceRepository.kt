@@ -27,6 +27,7 @@ import org.gmautostop.hitchlogmp.domain.logic.InviteCode
 import org.gmautostop.hitchlogmp.domain.logic.buildPublicRaceSnapshot
 import org.gmautostop.hitchlogmp.domain.logic.canDeleteRace
 import org.gmautostop.hitchlogmp.domain.logic.keepLinkedAccounts
+import org.gmautostop.hitchlogmp.domain.logic.withMemberIds
 import org.gmautostop.hitchlogmp.domain.logic.sortCheckpoints
 import org.gmautostop.hitchlogmp.domain.logic.sortParticipants
 import org.gmautostop.hitchlogmp.domain.logic.sortPublicParticipants
@@ -342,11 +343,12 @@ internal class FirestoreRaceRepository(
         flows.requireAuth()
         val id = participant.id.ifBlank { newId() }
         val ref = participantsRef(raceId).document(id)
-        // A transaction: accounts come from the stored document as it is at commit time, so a
-        // link made meanwhile by another arbiter is kept (keepLinkedAccounts).
+        val edited = participant.copy(id = id).withMemberIds { newId() }
+        // A transaction: accounts come from the stored document as it is at commit time, by member
+        // id, so a link made meanwhile by another arbiter is kept (keepLinkedAccounts).
         firestore.runTransaction {
             val stored = if (participant.id.isBlank()) null else get(ref).toParticipantOrNull()
-            val toStore = keepLinkedAccounts(participant.copy(id = id), stored)
+            val toStore = keepLinkedAccounts(edited, stored)
             set(ref, FirestoreParticipant(toStore))
             (stored?.memberUids.orEmpty() - toStore.memberUids.toSet()).forEach { uid ->
                 delete(membersRef(raceId).document(uid))
@@ -370,7 +372,7 @@ internal class FirestoreRaceRepository(
     override fun linkMemberByCode(
         raceId: String,
         participantId: String,
-        memberIndex: Int,
+        memberId: String,
         code: String,
     ) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
@@ -381,8 +383,8 @@ internal class FirestoreRaceRepository(
         firestore.runTransaction {
             val participant = get(participantsRef(raceId).document(participantId)).toParticipantOrNull()
                 ?: throw NotFoundException(participantId)
-            val member = participant.members.getOrNull(memberIndex)
-                ?: throw IllegalArgumentException("No member $memberIndex in participant $participantId")
+            val memberIndex = participant.memberIndexOf(memberId)
+            val member = participant.members[memberIndex]
             if (member.uid == owner.uid) return@runTransaction
             check(owner.uid !in participant.memberUids && !get(membersRef(raceId).document(owner.uid)).exists) {
                 "Account is already linked to a crew of race $raceId"
@@ -392,13 +394,14 @@ internal class FirestoreRaceRepository(
         }
     }
 
-    override fun unlinkMember(raceId: String, participantId: String, memberIndex: Int) =
+    override fun unlinkMember(raceId: String, participantId: String, memberId: String) =
         flows.repositoryFlow(isWrite = true) {
             flows.requireAuth()
             firestore.runTransaction {
                 val participant = get(participantsRef(raceId).document(participantId)).toParticipantOrNull()
                     ?: throw NotFoundException(participantId)
-                if (participant.members.getOrNull(memberIndex)?.uid != null) {
+                val memberIndex = participant.memberIndexOf(memberId)
+                if (participant.members[memberIndex].uid != null) {
                     writeMemberUid(raceId, participant, memberIndex, uid = null)
                 }
             }
@@ -463,14 +466,24 @@ internal class FirestoreRaceRepository(
         val publishedAt = Clock.System.now()
         val publishedList = participants.map { it.toPublic() }
         val after = readRace(raceId).copy(participantsPublishedAt = publishedAt)
-        var batch = firestore.batch()
-        publicParticipantsRef(raceId).get().documents
-            .filter { it.id !in currentIds }
-            .forEach { batch = batch.delete(it.reference) }
-        publishedList.forEach { published ->
-            batch = batch.set(publicParticipantsRef(raceId).document(published.id), FirestorePublicParticipant(published))
+        // The list itself (stale entries deleted, every crew set) in chunks of ≤ MAX_BATCH_WRITES:
+        // 300 crews plus removed ones may exceed one batch. publicParticipants is read only by the
+        // race's managers and members, so a partly written list is not public; a failed publish is
+        // repeated as a whole. The public page changes only in the last batch, together with
+        // participantsPublishedAt.
+        val listWrites: List<(WriteBatch) -> WriteBatch> =
+            publicParticipantsRef(raceId).get().documents
+                .filter { it.id !in currentIds }
+                .map { stale -> { batch: WriteBatch -> batch.delete(stale.reference) } } +
+                publishedList.map { published ->
+                    { batch: WriteBatch ->
+                        batch.set(publicParticipantsRef(raceId).document(published.id), FirestorePublicParticipant(published))
+                    }
+                }
+        listWrites.chunked(MAX_BATCH_WRITES).forEach { chunk ->
+            chunk.fold(firestore.batch()) { batch, write -> write(batch) }.commit()
         }
-        batch
+        firestore.batch()
             .updateFields(raceRef(raceId)) { "participantsPublishedAt" to publishedAt.toFirestoreTimestamp() }
             .withPublicSnapshot(after, published = { publishedList })
             .commit()
@@ -538,6 +551,10 @@ internal class FirestoreRaceRepository(
 
     private suspend fun readParticipant(raceId: String, participantId: String): Participant? =
         participantsRef(raceId).document(participantId).get().toParticipantOrNull()
+
+    private fun Participant.memberIndexOf(memberId: String): Int =
+        members.indexOfFirst { it.id == memberId }.takeIf { it >= 0 }
+            ?: throw IllegalArgumentException("No member $memberId in participant $id")
 
     private fun DocumentSnapshot.toParticipantOrNull(): Participant? =
         if (exists) data<FirestoreParticipant>().toParticipant(id) else null

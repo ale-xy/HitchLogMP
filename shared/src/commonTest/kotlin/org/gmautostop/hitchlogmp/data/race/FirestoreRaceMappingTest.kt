@@ -29,8 +29,8 @@ import kotlin.time.Instant
 
 class FirestoreRaceMappingTest {
 
-    private val leader = CrewMember(MemberRole.LEADER, "Иван", Sex.M, uid = "u1")
-    private val follower = CrewMember(MemberRole.FOLLOWER, "Мария", Sex.F, uid = null)
+    private val leader = CrewMember(MemberRole.LEADER, "Иван", Sex.M, uid = "u1", id = "m-lead")
+    private val follower = CrewMember(MemberRole.FOLLOWER, "Мария", Sex.F, uid = null, id = "m-follow")
 
     @Test
     fun `race round-trips through the Firestore document`() {
@@ -87,7 +87,7 @@ class FirestoreRaceMappingTest {
     @Test
     fun `empty uid in a stored member means not linked`() {
         val stored = FirestoreCrewMember(role = "FOLLOWER", name = "Мария", sex = "F", uid = "")
-        assertNull(stored.toCrewMember().uid)
+        assertNull(stored.toCrewMember(0).uid)
     }
 
     @Test
@@ -150,6 +150,20 @@ class FirestoreRaceMappingTest {
             org.gmautostop.hitchlogmp.domain.model.race.RaceMembership("u1", "r1", "p1"),
             FirestoreRaceMember(uid = "u1", raceId = "r1", participantId = "p1").toMembership(),
         )
+    }
+
+    @Test
+    fun `crew members stored before ids existed get stable positional ids`() {
+        val legacy = FirestoreParticipant(
+            id = "p1",
+            members = listOf(
+                FirestoreCrewMember(role = "LEADER", name = "Иван", uid = "u1"),
+                FirestoreCrewMember(role = "FOLLOWER", name = "Мария"),
+            ),
+        )
+        assertEquals(listOf("m0", "m1"), legacy.toParticipant().members.map { it.id })
+        // saved again, the ids are written and read back unchanged
+        assertEquals(legacy.toParticipant(), FirestoreParticipant(legacy.toParticipant()).toParticipant())
     }
 
     // publicRaces/{raceId} is read by everyone; the rules cannot check list elements (no loops), so the

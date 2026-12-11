@@ -93,19 +93,19 @@ interface RaceRepository {
     fun observeMyParticipant(raceId: String): Flow<Response<Participant?>>
 
     /**
-     * Managers: creates (empty id) or replaces a participant. `members[].uid` of [participant] are
-     * ignored: linked accounts are kept from the stored document (by member position) and change only
-     * by [linkMemberByCode] / [unlinkMember]; removing a member from the end of the list unlinks its
-     * account. Returns the id.
+     * Managers: creates (empty id) or replaces a participant. Members without an id get one
+     * ([org.gmautostop.hitchlogmp.domain.model.race.CrewMember.id]). `members[].uid` of [participant]
+     * are ignored: linked accounts are kept from the stored document by member id and change only by
+     * [linkMemberByCode] / [unlinkMember]; removing a member unlinks its account. Returns the id.
      */
     fun saveParticipant(raceId: String, participant: Participant): Flow<Response<String>>
 
     fun deleteParticipant(raceId: String, participantId: String): Flow<Response<Unit>>
 
-    /** Managers: links the account of the invite code to `members[memberIndex]` of the participant. */
-    fun linkMemberByCode(raceId: String, participantId: String, memberIndex: Int, code: String): Flow<Response<Unit>>
+    /** Managers: links the account of the invite code to the crew member [memberId] of the participant. */
+    fun linkMemberByCode(raceId: String, participantId: String, memberId: String, code: String): Flow<Response<Unit>>
 
-    fun unlinkMember(raceId: String, participantId: String, memberIndex: Int): Flow<Response<Unit>>
+    fun unlinkMember(raceId: String, participantId: String, memberId: String): Flow<Response<Unit>>
 
     /** Managers only. Null when no contact was saved. */
     fun observeParticipantContact(raceId: String, participantId: String): Flow<Response<ParticipantContact?>>
