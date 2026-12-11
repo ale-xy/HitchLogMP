@@ -115,7 +115,8 @@ ORGANIZER_UID=<uid из Firebase Auth> scripts/firebase-setup/setup.sh --env dev
    (`~/.android/debug.keystore`; у каждого разработчика свой — добавить:
    `firebase apps:android:sha:create <appId> <sha> --project hitchlogmp-dev`). Его конфиг кладётся в
    `composeApp/src/debug/google-services.json`:
-   `firebase apps:sdkconfig ANDROID 1:383298487304:android:ed6b4920a171a153633dbd --project hitchlogmp-dev -o composeApp/src/debug/google-services.json`.
+   `mkdir -p composeApp/src/debug && firebase apps:sdkconfig ANDROID 1:383298487304:android:ed6b4920a171a153633dbd --project hitchlogmp-dev -o composeApp/src/debug/google-services.json`
+   (папку CLI сам не создаёт: без `mkdir` — «An unexpected error has occurred»).
    С ним debug-сборки ходят в dev (название «GMA Hitchlog (dev)»), без него — в prod, как раньше.
 4. **API-ключи.** Firebase создаёт ключи автоматически при регистрации приложений. Вручную в
    Console → APIs & Services → Credentials:
