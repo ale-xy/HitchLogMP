@@ -23,7 +23,10 @@ interface RaceRepository {
     /** Console: races where the user is an arbiter or which they created. Sorted by start, newest first. */
     fun observeManagedRaces(): Flow<Response<List<Race>>>
 
-    /** App «Мои гонки»: races where the user is linked to a participant. Sorted by start, newest first. */
+    /**
+     * App «Мои гонки»: races where the user is linked to a participant (their memberships
+     * `races/{id}/members/{uid}`, collection group query). Sorted by start, newest first.
+     */
     fun observeMyRaces(): Flow<Response<List<Race>>>
 
     fun observeRace(raceId: String): Flow<Response<Race>>

@@ -12,8 +12,11 @@ rules_version = '2';
 //   users/{uid}                                  displayName, inviteCode — owner only
 //   userCodes/{code}                             uid, displayName — get by code, never list
 //   races/{raceId}                               createdBy, arbiters[uid], arbiterInfo{uid: {name, contact}},
-//                                                memberUids[uid], status, publicPage, startAt,
-//                                                controlEndsAt, legend{...}, ...
+//                                                status, publicPage, startAt, controlEndsAt,
+//                                                legend{...}, ... — no participant uids (readable by all
+//                                                when publicPage)
+//   races/{raceId}/members/{uid}                 uid, raceId, participantId — membership of a linked
+//                                                account; read by that uid and managers
 //   races/{raceId}/private/linkProof             uid, code — proof of the last link by invite code,
 //                                                managers only
 //   races/{raceId}/checkpoints/{cpId}
@@ -59,14 +62,15 @@ service cloud.firestore {
       return signedIn() && (race.createdBy == request.auth.uid || isArbiterOf(race));
     }
 
-    // Participants linked to the race (race.memberUids — union of participants' memberUids,
-    // kept in sync by the console together with each participant write).
-    function isMemberOf(race) {
-      return signedIn() && request.auth.uid in race.get('memberUids', []);
+    // A participant linked to the race: races/{raceId}/members/{uid} exists (written by managers
+    // together with the link, by invite code). Participant uids are not stored in the race
+    // document: it is readable by everyone when publicPage.
+    function isMemberOf(raceId) {
+      return signedIn() && exists(/databases/$(database)/documents/races/$(raceId)/members/$(request.auth.uid));
     }
 
-    function canReadRace(race) {
-      return race.get('publicPage', false) == true || isManagerOf(race) || isMemberOf(race);
+    function canReadRace(raceId, race) {
+      return race.get('publicPage', false) == true || isManagerOf(race) || isMemberOf(raceId);
     }
 
     function isOptionalTimestamp(data, field) {
@@ -77,7 +81,7 @@ service cloud.firestore {
       return data.createdBy is string
         && data.status in ['DRAFT', 'PUBLISHED', 'CLOSED']
         && data.arbiters is list
-        && data.memberUids is list
+        && !('memberUids' in data)
         && data.publicPage is bool
         // Public cards of arbiters (name, contact for applications): only for the race's arbiters.
         && (!('arbiterInfo' in data) || (data.arbiterInfo is map && data.arbiterInfo.keys().hasOnly(data.arbiters)))
@@ -85,7 +89,7 @@ service cloud.firestore {
         && isOptionalTimestamp(data, 'controlEndsAt');
     }
 
-    // Accounts get into a race (arbiters, participants' memberUids, race.memberUids) only by
+    // Accounts get into a race (arbiters, participants' memberUids, members/{uid}) only by
     // invite code (§5.1): a write may add at most one uid to such a list, and the same batch must
     // write races/{raceId}/private/linkProof {uid, code} pointing to an existing userCodes/{code}
     // of that uid (checked with getAfter). The proof lives in a managers-only document: the code
@@ -122,12 +126,11 @@ service cloud.firestore {
 
     match /races/{raceId} {
       // resource == null: reading a missing (e.g. deleted) race returns "not found".
-      allow read: if (resource == null && signedIn()) || (resource != null && canReadRace(resource.data));
+      allow read: if (resource == null && signedIn()) || (resource != null && canReadRace(raceId, resource.data));
       allow create: if isOrganizer()
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.status == 'DRAFT'
         && request.resource.data.arbiters == []
-        && request.resource.data.memberUids == []
         && noLinkProofField(request.resource.data)
         && validRace(request.resource.data);
       allow update: if isManagerOf(resource.data)
@@ -135,8 +138,7 @@ service cloud.firestore {
         && validRace(request.resource.data)
         && validStatusChange(resource.data.status, request.resource.data.status)
         && noLinkProofField(request.resource.data)
-        && addedUidsProven(raceId, resource.data, request.resource.data, 'arbiters')
-        && addedUidsProven(raceId, resource.data, request.resource.data, 'memberUids');
+        && addedUidsProven(raceId, resource.data, request.resource.data, 'arbiters');
       allow delete: if signedIn()
         && resource.data.createdBy == request.auth.uid
         && resource.data.status == 'DRAFT';
@@ -146,13 +148,31 @@ service cloud.firestore {
         allow read, write: if isManagerOf(raceData(raceId));
       }
 
+      // Membership of a linked account (the uid is the document id). Created by managers only with
+      // the invite-code proof for this uid; read by the member and managers.
+      match /members/{memberUid} {
+        allow read: if (signedIn() && request.auth.uid == memberUid) || isManagerOf(raceData(raceId));
+        allow create: if isManagerOf(raceData(raceId))
+          && request.resource.data.keys().hasOnly(['uid', 'raceId', 'participantId'])
+          && request.resource.data.uid == memberUid
+          && request.resource.data.raceId == raceId
+          && request.resource.data.participantId is string
+          && linkProofProves(raceId, [memberUid].toSet());
+        allow update: if isManagerOf(raceData(raceId))
+          && request.resource.data.keys().hasOnly(['uid', 'raceId', 'participantId'])
+          && request.resource.data.uid == memberUid
+          && request.resource.data.raceId == raceId
+          && request.resource.data.participantId is string;
+        allow delete: if isManagerOf(raceData(raceId));
+      }
+
       match /checkpoints/{checkpointId} {
-        allow read: if canReadRace(raceData(raceId));
+        allow read: if canReadRace(raceId, raceData(raceId));
         allow write: if isManagerOf(raceData(raceId));
       }
 
       match /publicParticipants/{participantId} {
-        allow read: if canReadRace(raceData(raceId));
+        allow read: if canReadRace(raceId, raceData(raceId));
         allow write: if isManagerOf(raceData(raceId));
       }
 
@@ -176,6 +196,11 @@ service cloud.firestore {
           allow read, write: if isManagerOf(raceData(raceId));
         }
       }
+    }
+
+    // App «Мои гонки»: collection group query members where uid == me, then get the races.
+    match /{path=**}/members/{memberUid} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
     }
 
     // ---------- users and invite codes (§5.1) ----------

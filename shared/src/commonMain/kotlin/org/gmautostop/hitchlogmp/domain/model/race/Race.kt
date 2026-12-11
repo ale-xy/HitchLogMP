@@ -22,9 +22,10 @@ enum class RacePhase { DRAFT, PUBLISHED, RUNNING, JUDGING, CLOSED }
  * the control time for everyone (see controlEndsAt()); kept in sync when the legend is saved.
  *
  * [arbiters] are uids (for rules), added only by invite code; [arbiterInfo] — each arbiter's
- * public name and contact for applications (keys ⊆ [arbiters]). [memberUids] — union of all
- * participants' memberUids (for rules and «Мои гонки»). The race document is readable by everyone when [publicPage] is on, so it holds
- * nothing private (contacts live in participants/{id}/private/contact).
+ * public name and contact for applications (keys ⊆ [arbiters]); arbiters are public anyway.
+ * The race document is readable by everyone when [publicPage] is on, so it holds nothing private:
+ * participants' uids live in `races/{id}/members/{uid}` ([RaceMembership]), contacts in
+ * participants/{id}/private/contact.
  */
 data class Race(
     val id: String = "",
@@ -36,7 +37,6 @@ data class Race(
     val createdBy: String = "",
     val arbiters: List<String> = emptyList(),
     val arbiterInfo: Map<String, ArbiterInfo> = emptyMap(),
-    val memberUids: List<String> = emptyList(),
     val publicPage: Boolean = false,
     val startAt: Instant? = null,
     val controlEndsAt: Instant? = null,
@@ -47,6 +47,17 @@ data class Race(
     fun isManager(uid: String): Boolean = uid == createdBy || uid in arbiters
     fun isArbiter(uid: String): Boolean = uid in arbiters
 }
+
+/**
+ * Membership of a linked account in a race (`races/{raceId}/members/{uid}`): written by the race's
+ * managers together with the link by invite code; read by that account and the managers.
+ * Gives the participant access to the race, its legend and the published list; «Мои гонки».
+ */
+data class RaceMembership(
+    val uid: String,
+    val raceId: String,
+    val participantId: String,
+)
 
 /**
  * Public card of an arbiter, shown wherever the race is visible (public page, participants in the

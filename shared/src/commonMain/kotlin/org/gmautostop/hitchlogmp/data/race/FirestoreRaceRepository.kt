@@ -9,7 +9,11 @@ import dev.gitlive.firebase.firestore.Timestamp
 import dev.gitlive.firebase.firestore.firestore
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeout
 import org.gmautostop.hitchlogmp.data.FirestoreFlows
@@ -35,12 +39,12 @@ import kotlin.uuid.Uuid
 
 /**
  * Firestore implementation of [RaceRepository]. Layout and rules: firestore.rules,
- * docs/RACE_SERVICE_ARCHITECTURE.md §4. Accounts get into arbiters / memberUids only together
+ * docs/RACE_SERVICE_ARCHITECTURE.md §4. Accounts get into arbiters / memberUids / members only together
  * with a [FirestoreLinkProof] (the invite code they were found by), one account per write. The
  * proof is written to the managers-only `races/{raceId}/private/linkProof` in the same batch —
  * never into the race or participant documents, which participants and the public read.
  */
-@OptIn(ExperimentalUuidApi::class)
+@OptIn(ExperimentalUuidApi::class, ExperimentalCoroutinesApi::class)
 internal class FirestoreRaceRepository(
     private val flows: FirestoreFlows,
 ) : RaceRepository {
@@ -56,6 +60,7 @@ internal class FirestoreRaceRepository(
         firestore.document("races/$raceId/participants/$participantId/private/contact")
     private fun codeRef(code: String) = firestore.collection("userCodes").document(code)
     private fun linkProofRef(raceId: String) = firestore.document("races/$raceId/private/linkProof")
+    private fun membersRef(raceId: String) = firestore.collection("races/$raceId/members")
 
     private fun newId() = Uuid.random().toString()
 
@@ -71,7 +76,19 @@ internal class FirestoreRaceRepository(
 
     override fun observeMyRaces(): Flow<Response<List<Race>>> =
         flows.authenticatedSnapshot(emptyValue = emptyList(), errorMessage = "observeMyRaces error") { uid ->
-            racesRef.where { "memberUids" contains uid }.snapshots.map { sortRaces(it.toRaces()) }
+            // Memberships (collection group, only my own), then each race by id.
+            firestore.collectionGroup("members").where { "uid" equalTo uid }.snapshots
+                .map { snapshot -> snapshot.documents.map { it.data<FirestoreRaceMember>().raceId }.distinct().sorted() }
+                .distinctUntilChanged()
+                .flatMapLatest { raceIds ->
+                    if (raceIds.isEmpty()) {
+                        flowOf(emptyList())
+                    } else {
+                        combine(raceIds.map { raceId ->
+                            raceRef(raceId).snapshots.map { s -> if (s.exists) s.data<FirestoreRace>().toRace(s.id) else null }
+                        }) { races -> sortRaces(races.filterNotNull()) }
+                    }
+                }
         }
 
     override fun observeRace(raceId: String): Flow<Response<Race>> =
@@ -91,7 +108,6 @@ internal class FirestoreRaceRepository(
             status = RaceStatus.DRAFT,
             arbiters = emptyList(),
             arbiterInfo = emptyMap(),
-            memberUids = emptyList(),
             participantsPublishedAt = null,
         ).withControlEndsAt()
         raceRef(id).set(FirestoreRace(created))
@@ -122,6 +138,7 @@ internal class FirestoreRaceRepository(
         flows.requireAuth()
         val participantIds = participantsRef(raceId).get().documents.map { it.id }
         var batch = firestore.batch()
+        membersRef(raceId).get().documents.forEach { batch = batch.delete(it.reference) }
         checkpointsRef(raceId).get().documents.forEach { batch = batch.delete(it.reference) }
         publicParticipantsRef(raceId).get().documents.forEach { batch = batch.delete(it.reference) }
         participantIds.forEach { id ->
@@ -205,9 +222,7 @@ internal class FirestoreRaceRepository(
         val removed = oldUids - participant.memberUids.toSet()
 
         var batch = firestore.batch().set(participantsRef(raceId).document(id), FirestoreParticipant(participant.copy(id = id)))
-        if (removed.isNotEmpty()) {
-            batch = batch.updateFields(raceRef(raceId)) { "memberUids" to FieldValue.arrayRemove(*removed.toTypedArray()) }
-        }
+        removed.forEach { batch = batch.delete(membersRef(raceId).document(it)) }
         batch.commit()
         id
     }
@@ -219,10 +234,7 @@ internal class FirestoreRaceRepository(
             .delete(contactRef(raceId, participantId))
             .delete(publicParticipantsRef(raceId).document(participantId))
             .delete(participantsRef(raceId).document(participantId))
-        val uids = existing?.memberUids.orEmpty()
-        if (uids.isNotEmpty()) {
-            batch = batch.updateFields(raceRef(raceId)) { "memberUids" to FieldValue.arrayRemove(*uids.toTypedArray()) }
-        }
+        existing?.memberUids.orEmpty().forEach { batch = batch.delete(membersRef(raceId).document(it)) }
         batch.commit()
     }
 
@@ -255,7 +267,7 @@ internal class FirestoreRaceRepository(
         }
 
     /**
-     * Sets members[memberIndex].uid and keeps race.memberUids in sync, in one batch. Adding an
+     * Sets members[memberIndex].uid and keeps races/{id}/members/{uid} in sync, in one batch. Adding an
      * account needs [proof], written to private/linkProof in the same batch (rules check it with
      * getAfter). Returns the written participant.
      */
@@ -276,10 +288,13 @@ internal class FirestoreRaceRepository(
         }
         batch = batch.set(participantsRef(raceId).document(participant.id), FirestoreParticipant(updated))
         if (uid != null && proof != null) {
-            batch = batch.updateFields(raceRef(raceId)) { "memberUids" to FieldValue.arrayUnion(uid) }
+            batch = batch.set(
+                membersRef(raceId).document(uid),
+                FirestoreRaceMember(uid = uid, raceId = raceId, participantId = participant.id),
+            )
         } else if (previousUid != null && previousUid !in updated.memberUids) {
             // Assumes an account is linked to one crew per race (the console checks it).
-            batch = batch.updateFields(raceRef(raceId)) { "memberUids" to FieldValue.arrayRemove(previousUid) }
+            batch = batch.delete(membersRef(raceId).document(previousUid))
         }
         batch.commit()
         return updated

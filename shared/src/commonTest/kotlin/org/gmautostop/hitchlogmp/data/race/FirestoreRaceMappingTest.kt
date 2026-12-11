@@ -38,7 +38,6 @@ class FirestoreRaceMappingTest {
             createdBy = "org",
             arbiters = listOf("a1"),
             arbiterInfo = mapOf("a1" to ArbiterInfo("Арбитр", "@arbiter в Telegram")),
-            memberUids = listOf("u1"),
             publicPage = true,
             startAt = Instant.parse("2026-05-01T07:00:00Z"),
             controlEndsAt = Instant.parse("2026-05-03T09:00:00.5Z"),
@@ -138,5 +137,13 @@ class FirestoreRaceMappingTest {
             Race(id = "new", startAt = Instant.parse("2026-05-01T07:00:00Z")),
         )
         assertEquals(listOf("draft", "new", "old"), sortRaces(list).map { it.id })
+    }
+
+    @Test
+    fun `membership document maps to the domain`() {
+        assertEquals(
+            org.gmautostop.hitchlogmp.domain.model.race.RaceMembership("u1", "r1", "p1"),
+            FirestoreRaceMember(uid = "u1", raceId = "r1", participantId = "p1").toMembership(),
+        )
     }
 }

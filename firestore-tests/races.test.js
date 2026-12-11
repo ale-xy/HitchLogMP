@@ -10,6 +10,7 @@ import {
 import {
   Timestamp,
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
@@ -81,7 +82,6 @@ const raceData = (overrides = {}) => ({
   createdBy: ORG,
   arbiters: [],
   arbiterInfo: {},
-  memberUids: [],
   publicPage: false,
   startAt: hoursFromNow(24),
   controlEndsAt: hoursFromNow(24 + 50),
@@ -125,6 +125,8 @@ const recordData = () => ({
 });
 
 const proof = (uid) => ({ uid, code: CODES[uid] });
+const memberPath = (uid) => `${racePath}/members/${uid}`;
+const membershipData = (uid, participantId = PID) => ({ uid, raceId: RACE, participantId });
 const proofPath = `${racePath}/private/linkProof`;
 
 // A link by invite code: the proof goes to the managers-only races/{id}/private/linkProof in the
@@ -152,7 +154,6 @@ async function seedBase({ race = {}, participantUids = [MEMBER], withLog = false
     [racePath]: raceData({
       arbiters: [ARB],
       arbiterInfo: { [ARB]: { name: "Арбитр", contact: "@arbiter в Telegram" } },
-      memberUids: participantUids,
       ...race,
     }),
     [participantPath]: participantData(participantUids),
@@ -162,6 +163,9 @@ async function seedBase({ race = {}, participantUids = [MEMBER], withLog = false
   };
   for (const [uid, code] of Object.entries(CODES)) {
     docs[`userCodes/${code}`] = { uid, displayName: `Имя ${uid}` };
+  }
+  for (const uid of participantUids) {
+    docs[memberPath(uid)] = membershipData(uid);
   }
   if (withLog) {
     docs[logPath] = raceLogData(MEMBER, participantUids);
@@ -320,7 +324,7 @@ describe("races: create, update, delete", () => {
           memberUids: [MEMBER, PARTNER],
           members: participantData([MEMBER, PARTNER]).members,
         });
-        batch.update(doc(db, racePath), { memberUids: [MEMBER, PARTNER] });
+        batch.set(doc(db, memberPath(PARTNER)), membershipData(PARTNER));
       }),
     );
     const code = CODES[PARTNER];
@@ -335,6 +339,8 @@ describe("races: create, update, delete", () => {
     for (const uid of [MEMBER, PARTNER]) {
       const crew = await assertSucceeds(getDoc(doc(as(uid), participantPath)));
       expect(JSON.stringify(crew.data())).not.toContain(code);
+      const membership = await assertSucceeds(getDoc(doc(as(uid), memberPath(uid))));
+      expect(JSON.stringify(membership.data())).not.toContain(code);
     }
     await assertFails(getDoc(doc(as(ORG2), proofPath)));
     await assertFails(getDoc(doc(as(STRANGER), proofPath)));
@@ -365,14 +371,34 @@ describe("races: create, update, delete", () => {
     expect(pub.data().arbiterInfo[ARB].name).toBe("Арбитр");
   });
 
-  test("race memberUids get new accounts only by invite code", async () => {
+  test("membership documents are created only by invite code", async () => {
     const db = as(ARB);
-    const addMembers = (memberUids) => (batch) => batch.update(doc(db, racePath), { memberUids });
-    await assertFails(updateDoc(doc(db, racePath), { memberUids: [MEMBER, PARTNER] }));
-    await assertFails(linkBatch(db, { uid: PARTNER, code: CODES[STRANGER] }, addMembers([MEMBER, PARTNER])));
-    await assertFails(linkBatch(db, { uid: ANON, code: "ANON2345" }, addMembers([MEMBER, ANON])));
-    await assertSucceeds(linkBatch(db, proof(PARTNER), addMembers([MEMBER, PARTNER])));
-    await assertSucceeds(updateDoc(doc(db, racePath), { memberUids: [PARTNER] }));
+    const addMembership = (uid, data = membershipData(uid)) => (batch) =>
+      batch.set(doc(db, memberPath(uid)), data);
+    // participant uids are never stored in the race document
+    await assertFails(updateDoc(doc(db, racePath), { memberUids: [MEMBER] }));
+    await assertFails(setDoc(doc(db, memberPath(PARTNER)), membershipData(PARTNER)));
+    await assertFails(linkBatch(db, { uid: PARTNER, code: CODES[STRANGER] }, addMembership(PARTNER)));
+    await assertFails(linkBatch(db, { uid: ANON, code: "ANON2345" }, addMembership(ANON)));
+    // the proof of PARTNER does not create a membership for someone else
+    await assertFails(linkBatch(db, proof(PARTNER), addMembership(STRANGER)));
+    await assertFails(
+      linkBatch(db, proof(PARTNER), addMembership(PARTNER, { ...membershipData(PARTNER), uid: STRANGER })),
+    );
+    await assertFails(
+      linkBatch(db, proof(PARTNER), addMembership(PARTNER, { ...membershipData(PARTNER), raceId: "race-2" })),
+    );
+    await assertFails(
+      linkBatch(db, proof(PARTNER), addMembership(PARTNER, { ...membershipData(PARTNER), code: CODES[PARTNER] })),
+    );
+    // the account itself or another organizer cannot link
+    await assertFails(linkBatch(as(PARTNER), proof(PARTNER), (batch, d) => batch.set(doc(d, memberPath(PARTNER)), membershipData(PARTNER))));
+    await assertFails(linkBatch(as(ORG2), proof(PARTNER), (batch, d) => batch.set(doc(d, memberPath(PARTNER)), membershipData(PARTNER))));
+    await assertSucceeds(linkBatch(db, proof(PARTNER), addMembership(PARTNER)));
+    // moving to another crew needs no new proof; unlinking deletes the membership
+    await assertSucceeds(setDoc(doc(db, memberPath(PARTNER)), membershipData(PARTNER, "p2")));
+    await assertSucceeds(deleteDoc(doc(as(ORG), memberPath(PARTNER))));
+    await assertFails(deleteDoc(doc(as(MEMBER), memberPath(MEMBER))));
   });
 
   test("status: DRAFT → PUBLISHED → CLOSED → PUBLISHED; never back to DRAFT", async () => {
@@ -422,6 +448,28 @@ describe("races: read", () => {
     await assertFails(getDoc(doc(as(STRANGER), participantPath)));
   });
 
+  test("participant uids are seen only by managers and by the participants themselves", async () => {
+    await seedBase({ race: { publicPage: true }, participantUids: [MEMBER, PARTNER] });
+    // public reader / stranger: the race document carries no participant uids
+    for (const db of [unauth(), as(STRANGER)]) {
+      const race = await assertSucceeds(getDoc(doc(db, racePath)));
+      const json = JSON.stringify(race.data());
+      expect(json).not.toContain(MEMBER);
+      expect(json).not.toContain(PARTNER);
+      await assertFails(getDocs(collection(db, `${racePath}/members`)));
+      await assertFails(getDoc(doc(db, memberPath(MEMBER))));
+      await assertFails(getDocs(query(collectionGroup(db, "members"), where("uid", "==", MEMBER))));
+    }
+    // a participant sees their own membership, not the others'
+    await assertSucceeds(getDoc(doc(as(MEMBER), memberPath(MEMBER))));
+    await assertFails(getDoc(doc(as(MEMBER), memberPath(PARTNER))));
+    await assertFails(getDocs(collection(as(MEMBER), `${racePath}/members`)));
+    // managers see all
+    await assertSucceeds(getDocs(collection(as(ARB), `${racePath}/members`)));
+    await assertSucceeds(getDocs(collection(as(ORG), `${racePath}/members`)));
+    await assertFails(getDocs(collection(as(ORG2), `${racePath}/members`)));
+  });
+
   test("a missing race reads as not found for signed-in users", async () => {
     const snap = await assertSucceeds(getDoc(doc(as(STRANGER), "races/missing")));
     expect(snap.exists()).toBe(false);
@@ -440,12 +488,14 @@ describe("races: read", () => {
     await assertFails(getDocs(collection(as(ORG), "races")));
   });
 
-  test("app query «Мои гонки»: races where memberUids array-contains me, then my crew", async () => {
+  test("app query «Мои гонки»: my memberships (collection group), then the races and my crew", async () => {
     const db = as(MEMBER);
-    const races = await assertSucceeds(
-      getDocs(query(collection(db, "races"), where("memberUids", "array-contains", MEMBER))),
+    const memberships = await assertSucceeds(
+      getDocs(query(collectionGroup(db, "members"), where("uid", "==", MEMBER))),
     );
-    expect(races.size).toBe(1);
+    expect(memberships.docs.map((d) => d.data().raceId)).toEqual([RACE]);
+    // the membership opens the non-public race, its legend and the published list
+    await assertSucceeds(getDoc(doc(db, racePath)));
     const crews = await assertSucceeds(
       getDocs(query(collection(db, `${racePath}/participants`), where("memberUids", "array-contains", MEMBER))),
     );
@@ -456,10 +506,20 @@ describe("races: read", () => {
     // not all participants, not the contacts
     await assertFails(getDocs(collection(db, `${racePath}/participants`)));
     await assertFails(getDoc(doc(db, contactPath)));
-    // a stranger asking for someone else's races
-    await assertFails(
-      getDocs(query(collection(as(STRANGER), "races"), where("memberUids", "array-contains", MEMBER))),
+    // a stranger: no membership, no access to the non-public race
+    const stranger = as(STRANGER);
+    await assertFails(getDocs(query(collectionGroup(stranger, "members"), where("uid", "==", MEMBER))));
+    await assertFails(getDocs(collectionGroup(stranger, "members")));
+    const none = await assertSucceeds(
+      getDocs(query(collectionGroup(stranger, "members"), where("uid", "==", STRANGER))),
     );
+    expect(none.size).toBe(0);
+    await assertFails(getDoc(doc(stranger, racePath)));
+    await assertFails(getDocs(collection(stranger, `${racePath}/checkpoints`)));
+    await assertFails(getDocs(collection(stranger, `${racePath}/publicParticipants`)));
+    // an unlinked member loses access together with the membership
+    await assertSucceeds(deleteDoc(doc(as(ARB), memberPath(MEMBER))));
+    await assertFails(getDoc(doc(db, racePath)));
   });
 });
 

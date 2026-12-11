@@ -17,6 +17,7 @@ import org.gmautostop.hitchlogmp.domain.model.race.PublicParticipant
 import org.gmautostop.hitchlogmp.domain.model.race.RACE_TIME_ZONE
 import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.model.race.RaceKind
+import org.gmautostop.hitchlogmp.domain.model.race.RaceMembership
 import org.gmautostop.hitchlogmp.domain.model.race.RaceStatus
 import org.gmautostop.hitchlogmp.domain.model.race.Sex
 import org.gmautostop.hitchlogmp.domain.model.race.UserProfile
@@ -34,7 +35,7 @@ private inline fun <reified E : Enum<E>> parseEnum(value: String?, default: E): 
 
 /**
  * Proof that an account was added by its invite code (`races/{raceId}/private/linkProof`, managers
- * only): the rules let a write add at most one uid to arbiters / memberUids, and only when this
+ * only): the rules let a write add at most one uid to arbiters / memberUids / members, and only when this
  * document, written in the same batch, points to an existing `userCodes/{code}` of that uid.
  */
 @Serializable
@@ -104,7 +105,6 @@ internal data class FirestoreRace(
     val createdBy: String = "",
     val arbiters: List<String> = emptyList(),
     val arbiterInfo: Map<String, FirestoreArbiterInfo> = emptyMap(),
-    val memberUids: List<String> = emptyList(),
     val publicPage: Boolean = false,
     val startAt: Timestamp? = null,
     val controlEndsAt: Timestamp? = null,
@@ -121,7 +121,6 @@ internal data class FirestoreRace(
         createdBy = from.createdBy,
         arbiters = from.arbiters,
         arbiterInfo = from.arbiterInfo.mapValues { FirestoreArbiterInfo(it.value) },
-        memberUids = from.memberUids,
         publicPage = from.publicPage,
         startAt = from.startAt?.toFirestoreTimestamp(),
         controlEndsAt = from.controlEndsAt?.toFirestoreTimestamp(),
@@ -140,7 +139,6 @@ internal data class FirestoreRace(
         createdBy = createdBy,
         arbiters = arbiters,
         arbiterInfo = arbiterInfo.mapValues { it.value.toArbiterInfo() },
-        memberUids = memberUids,
         publicPage = publicPage,
         startAt = startAt?.toKotlinInstant(),
         controlEndsAt = controlEndsAt?.toKotlinInstant(),
@@ -217,6 +215,16 @@ internal data class FirestoreParticipant(
         members = members.map { it.toCrewMember() },
         chronicleMode = parseEnum(chronicleMode, ChronicleMode.APP),
     )
+}
+
+/** `races/{raceId}/members/{uid}` — exactly these fields (rules). */
+@Serializable
+internal data class FirestoreRaceMember(
+    val uid: String = "",
+    val raceId: String = "",
+    val participantId: String = "",
+) {
+    fun toMembership() = RaceMembership(uid = uid, raceId = raceId, participantId = participantId)
 }
 
 @Serializable
