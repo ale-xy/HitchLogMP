@@ -1,17 +1,35 @@
 rules_version = '2';
 
-// Firestore security rules for HitchlogMP (project hitchlogmp, shared by dev and prod apps).
-// Tests: firestore-tests/ (cd firestore-tests && npm test). Deploy is manual:
-//   firebase deploy --only firestore:rules --project hitchlogmp
+// Firestore security rules for HitchlogMP. Tests: firestore-tests/ (cd firestore-tests && npm test).
+// Deploy: CI deploys to dev on push to develop; prod by hand after dev:
+//   firebase deploy --only firestore:rules --project prod
 // Rollback to the previous rules: see firestore.previous.rules.
 //
-// Data model (written by shared/.../data/FirestoreRepository.kt):
-//   logs/{logId}                                 userId (owner uid), name, creationTime, ...
-//   logs/{logId}/records/{recordId}              timestamp, type, text, deleted, edited
-//   logs/{logId}/records/{recordId}/history/{h}  append-only edit history
+// Data model (written by shared/.../data/FirestoreRepository.kt, FirestoreRaceRepository.kt,
+// FirestoreProfileRepository.kt; see docs/RACE_SERVICE_ARCHITECTURE.md §4, §5.9):
 //   roles/{uid}                                  organizer: bool — written only from the
 //                                                Firebase Console / Admin SDK (bypass rules)
-// Field schemas are not validated yet.
+//   users/{uid}                                  displayName, inviteCode — owner only
+//   userCodes/{code}                             uid, displayName — get by code, never list
+//   races/{raceId}                               createdBy, arbiters[uid], arbiterInfo{uid: {name, contact}},
+//                                                status, publicPage, startAt, controlEndsAt,
+//                                                legend{...}, ... — managers and members only
+//   races/{raceId}/members/{uid}                 uid, raceId, participantId — membership of a linked
+//                                                account; read by that uid and managers
+//   races/{raceId}/private/linkProof             uid, code — proof of the last link by invite code,
+//                                                managers only
+//   races/{raceId}/checkpoints/{cpId}
+//   races/{raceId}/participants/{pid}            members[], memberUids[], raceNumber, ...
+//   races/{raceId}/participants/{pid}/private/contact   phone — race managers only
+//   races/{raceId}/publicParticipants/{pid}      published participant list
+//   publicRaces/{raceId}                         raceId, race{...}, checkpoints[], participants[],
+//                                                updatedAt — snapshot for the public page (readable by
+//                                                all, written by the race's managers while publicPage)
+//   logs/{logId}                                 userId (creator), name, creationTime, ...;
+//                                                race chronicle: + raceId, participantId, memberUids[]
+//   logs/{logId}/records/{recordId}              timestamp, type, text, deleted, edited
+//   logs/{logId}/records/{recordId}/history/{h}  append-only edit history
+// Only the fields the rules rely on are validated.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -20,36 +38,361 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Records/history of a log that is not on the server yet are denied: the app's listener on a
-    // new log's records can arrive before the log write; it re-subscribes with a backoff
-    // (shared/.../data/RetryWithBackoff.kt, task 1.11).
-    function ownsLog(logId) {
+    // An account with a sign-in method (email, Google); anonymous accounts get no invite code.
+    function hasAccount() {
+      return signedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isOrganizer() {
       return signedIn()
-        && get(/databases/$(database)/documents/logs/$(logId)).data.userId == request.auth.uid;
+        && get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.get('organizer', false) == true;
+    }
+
+    // ---------- races ----------
+
+    function raceData(raceId) {
+      return get(/databases/$(database)/documents/races/$(raceId)).data;
+    }
+
+    function isArbiterOf(race) {
+      return signedIn() && request.auth.uid in race.get('arbiters', []);
+    }
+
+    // "Race managers": the organizer who created the race and the race's arbiters (§5.9:
+    // races and their subcollections are written only by them).
+    function isManagerOf(race) {
+      return signedIn() && (race.createdBy == request.auth.uid || isArbiterOf(race));
+    }
+
+    // A participant linked to the race: races/{raceId}/members/{uid} exists (written by managers
+    // together with the link, by invite code). Participant uids are not stored in the race document.
+    function isMemberOf(raceId) {
+      return signedIn() && exists(/databases/$(database)/documents/races/$(raceId)/members/$(request.auth.uid));
+    }
+
+    // The race and its subcollections are never public: the public page reads the snapshot
+    // publicRaces/{raceId} (written by the console).
+    function canReadRace(raceId, race) {
+      return isManagerOf(race) || isMemberOf(raceId);
+    }
+
+    function isOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] == null || data[field] is timestamp;
+    }
+
+    function validRace(data) {
+      return data.createdBy is string
+        && data.status in ['DRAFT', 'PUBLISHED', 'CLOSED']
+        && data.arbiters is list
+        && !('memberUids' in data)
+        && data.publicPage is bool
+        // Public cards of arbiters (name, contact for applications): only for the race's arbiters.
+        && (!('arbiterInfo' in data) || (data.arbiterInfo is map && data.arbiterInfo.keys().hasOnly(data.arbiters)))
+        && isOptionalTimestamp(data, 'startAt')
+        && isOptionalTimestamp(data, 'controlEndsAt');
+    }
+
+    // Accounts get into a race (arbiters, participants' memberUids, members/{uid}) only by
+    // invite code (§5.1): a write may add at most one uid to such a list, and the same batch must
+    // write races/{raceId}/private/linkProof {uid, code} pointing to an existing userCodes/{code}
+    // of that uid (checked with getAfter). The proof lives in a managers-only document: the code
+    // must never get into documents read by participants or the public. Anonymous accounts
+    // cannot create codes, so they can never be linked.
+    function linkProofProves(raceId, added) {
+      let proof = getAfter(/databases/$(database)/documents/races/$(raceId)/private/linkProof);
+      return proof != null
+        && proof.data.uid is string
+        && proof.data.code is string
+        && added.hasOnly([proof.data.uid])
+        && exists(/databases/$(database)/documents/userCodes/$(proof.data.code))
+        && get(/databases/$(database)/documents/userCodes/$(proof.data.code)).data.uid == proof.data.uid;
+    }
+
+    function addedUidsProven(raceId, before, after, field) {
+      let added = after.get(field, []).toSet().difference(before.get(field, []).toSet());
+      return added.size() == 0 || (added.size() == 1 && linkProofProves(raceId, added));
+    }
+
+    function noLinkProofField(data) {
+      return !('linkProof' in data);
+    }
+
+    // Stored status: DRAFT → PUBLISHED → CLOSED; a closed race can be reopened. Back to DRAFT is
+    // not allowed: a draft can be deleted, a published race may already have chronicles.
+    // RUNNING / JUDGING are not stored — derived from startAt / controlEndsAt (effectiveStatus).
+    function validStatusChange(before, after) {
+      return before == after
+        || (before == 'DRAFT' && after == 'PUBLISHED')
+        || (before == 'PUBLISHED' && after == 'CLOSED')
+        || (before == 'CLOSED' && after == 'PUBLISHED');
+    }
+
+    match /races/{raceId} {
+      // resource == null: reading a missing (e.g. deleted) race returns "not found".
+      allow read: if (resource == null && signedIn()) || (resource != null && canReadRace(raceId, resource.data));
+      allow create: if isOrganizer()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == 'DRAFT'
+        && request.resource.data.arbiters == []
+        && noLinkProofField(request.resource.data)
+        && validRace(request.resource.data);
+      allow update: if isManagerOf(resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && validRace(request.resource.data)
+        && validStatusChange(resource.data.status, request.resource.data.status)
+        && noLinkProofField(request.resource.data)
+        && addedUidsProven(raceId, resource.data, request.resource.data, 'arbiters');
+      allow delete: if signedIn()
+        && resource.data.createdBy == request.auth.uid
+        && resource.data.status == 'DRAFT';
+
+      // Managers-only documents of the race: private/linkProof {uid, code} (see linkProofProves).
+      match /private/{docId} {
+        allow read, write: if isManagerOf(raceData(raceId));
+      }
+
+      // Membership of a linked account (the uid is the document id). Created by managers only with
+      // the invite-code proof for this uid; read by the member and managers.
+      match /members/{memberUid} {
+        allow read: if (signedIn() && request.auth.uid == memberUid) || isManagerOf(raceData(raceId));
+        allow create: if isManagerOf(raceData(raceId))
+          && request.resource.data.keys().hasOnly(['uid', 'raceId', 'participantId'])
+          && request.resource.data.uid == memberUid
+          && request.resource.data.raceId == raceId
+          && request.resource.data.participantId is string
+          && linkProofProves(raceId, [memberUid].toSet());
+        allow update: if isManagerOf(raceData(raceId))
+          && request.resource.data.keys().hasOnly(['uid', 'raceId', 'participantId'])
+          && request.resource.data.uid == memberUid
+          && request.resource.data.raceId == raceId
+          && request.resource.data.participantId is string;
+        allow delete: if isManagerOf(raceData(raceId));
+      }
+
+      match /checkpoints/{checkpointId} {
+        allow read: if canReadRace(raceId, raceData(raceId));
+        allow write: if isManagerOf(raceData(raceId));
+      }
+
+      match /publicParticipants/{participantId} {
+        allow read: if canReadRace(raceId, raceData(raceId));
+        allow write: if isManagerOf(raceData(raceId));
+      }
+
+      match /participants/{participantId} {
+        // A participant reads their own crew's document (to learn participantId for the race
+        // chronicle): query participants where memberUids array-contains uid.
+        allow read: if (signedIn() && resource != null && request.auth.uid in resource.data.memberUids)
+          || isManagerOf(raceData(raceId));
+        allow create: if isManagerOf(raceData(raceId))
+          && request.resource.data.memberUids is list
+          && noLinkProofField(request.resource.data)
+          && addedUidsProven(raceId, {}, request.resource.data, 'memberUids');
+        allow update: if isManagerOf(raceData(raceId))
+          && request.resource.data.memberUids is list
+          && noLinkProofField(request.resource.data)
+          && addedUidsProven(raceId, resource.data, request.resource.data, 'memberUids');
+        allow delete: if isManagerOf(raceData(raceId));
+
+        // Contacts (phone): only the race's managers.
+        match /private/{docId} {
+          allow read, write: if isManagerOf(raceData(raceId));
+        }
+      }
+    }
+
+    // ---------- public page (§5.2) ----------
+
+    // Snapshot of a race for the public page: one document, 1 read per view. Readable by everyone.
+    // Written only by the race's managers and only while races/{raceId}.publicPage (getAfter: the
+    // console may switch publicPage on in the same batch); deleted by managers at any time.
+    // Only public data: no uids, phones, codes. Top-level, race and legend keys are fixed.
+    // Elements of the lists (arbiters, checkpoints, participants) cannot be checked: rules have no
+    // loops. Their shape is fixed by the snapshot DTOs (FirestorePublicRace and the types it holds have
+    // no uid / phone / code fields — FirestoreRaceMappingTest checks it); the 1 MiB document limit is
+    // Firestore's own.
+    function validPublicRace(raceId, data) {
+      return data.keys().hasOnly(['raceId', 'race', 'checkpoints', 'participants', 'updatedAt'])
+        && data.raceId == raceId
+        && data.race is map
+        && data.race.keys().hasOnly(['number', 'name', 'kind', 'status', 'timeZone', 'startAt',
+             'controlEndsAt', 'participantsPublishedAt', 'legend', 'arbiters'])
+        && (!('legend' in data.race) || (data.race.legend is map
+          && data.race.legend.keys().hasOnly(['freeText', 'startPlace', 'restMinutes', 'restParts',
+               'controlTimeMinutes', 'safetyDeadline', 'closures', 'mapUrl', 'mapFile'])))
+        && (!('arbiters' in data.race) || (data.race.arbiters is list && data.race.arbiters.size() <= 20))
+        && data.checkpoints is list && data.checkpoints.size() <= 100
+        && data.participants is list && data.participants.size() <= 300;
+    }
+
+    match /publicRaces/{raceId} {
+      allow read: if true;
+      // Manager before or after the batch: an arbiter removing themselves rewrites the snapshot
+      // (without their card) in the same batch.
+      allow create, update: if (isManagerOf(getAfter(/databases/$(database)/documents/races/$(raceId)).data)
+          || isManagerOf(raceData(raceId)))
+        && getAfter(/databases/$(database)/documents/races/$(raceId)).data.get('publicPage', false) == true
+        && validPublicRace(raceId, request.resource.data);
+      allow delete: if isManagerOf(raceData(raceId));
+    }
+
+    // App «Мои гонки»: collection group query members where uid == me, then get the races.
+    match /{path=**}/members/{memberUid} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // ---------- users and invite codes (§5.1) ----------
+
+    match /users/{uid} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      // inviteCode: null, or the owner's own existing code (anonymous accounts have none).
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.displayName is string
+        && (request.resource.data.get('inviteCode', null) == null
+          || (hasAccount()
+            && request.resource.data.inviteCode is string
+            && getAfter(/databases/$(database)/documents/userCodes/$(request.resource.data.inviteCode)).data.uid == uid));
+    }
+
+    // Code → account. Only get: knowing the code is the owner's consent (they sent it to the
+    // arbiter). Codes are 8 symbols of a 31-symbol alphabet (~8.5e11), list is closed.
+    // Reissue = delete the old code + create a new one.
+    match /userCodes/{code} {
+      allow get: if hasAccount();
+      allow list: if false;
+      allow create: if hasAccount()
+        && code.matches('^[2-9A-HJKMNP-Z]{8}$')
+        && request.resource.data.keys().hasOnly(['uid', 'displayName'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.displayName is string;
+      allow update: if hasAccount()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'displayName'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.displayName is string;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // ---------- logs (chronicles, §5.9) ----------
+
+    // A race chronicle has a non-empty raceId. Personal chronicles have raceId "" (the app has
+    // always written it) or no raceId; they keep working exactly as before (owner = userId).
+    function isRaceLog(data) {
+      return data.get('raceId', '') is string && data.get('raceId', '') != '';
+    }
+
+    function isLogMember(data) {
+      return 'memberUids' in data && request.auth.uid in data.memberUids;
+    }
+
+    function isLogArbiter(data) {
+      return isRaceLog(data) && isArbiterOf(raceData(data.raceId));
+    }
+
+    function participantPath(raceId, participantId) {
+      return /databases/$(database)/documents/races/$(raceId)/participants/$(participantId);
+    }
+
+    // A member of the crew now: in the chronicle's memberUids (a copy, for queries) and in the
+    // participant's memberUids (the source of truth). After an unlink the copy lags until
+    // syncRaceLogMembers; this check closes records and edits right away. Not used where a query
+    // must be provable (reading the log document: the list «logs where memberUids contains me»).
+    function isCrewMember(data) {
+      return isLogMember(data)
+        && request.auth.uid in get(participantPath(data.raceId, data.participantId)).data.memberUids;
+    }
+
+    // The log document. userId (the creator) always reads: the app lists logs where userId == uid.
+    // memberUids can be non-empty only in race chronicles (validated on write).
+    function canReadLog(data) {
+      return signedIn()
+        && (data.userId == request.auth.uid || isLogMember(data) || isLogArbiter(data));
+    }
+
+    // Records and history: as canReadLog, but a race chronicle's member must still be in the crew.
+    function canReadLogContent(data) {
+      return signedIn()
+        && (data.userId == request.auth.uid || isCrewMember(data) || isLogArbiter(data));
+    }
+
+    function canWriteLog(data) {
+      return signedIn()
+        && ((isRaceLog(data) && isCrewMember(data))
+          || (!isRaceLog(data) && data.userId == request.auth.uid));
+    }
+
+    // memberUids of a race chronicle are those of its participant (crew) at the moment of writing.
+    function memberUidsMatchParticipant(data) {
+      return data.memberUids == get(participantPath(data.raceId, data.participantId)).data.memberUids;
+    }
+
+    function validPersonalLog(data) {
+      return !isRaceLog(data) && data.get('memberUids', []) == [];
+    }
+
+    // A race chronicle is created (or a personal one attached) by a linked member of the crew.
+    function validRaceLink(data) {
+      return isRaceLog(data)
+        && data.participantId is string && data.participantId != ''
+        && exists(participantPath(data.raceId, data.participantId))
+        && memberUidsMatchParticipant(data)
+        && request.auth.uid in data.memberUids;
+    }
+
+    function logOf(logId) {
+      return get(/databases/$(database)/documents/logs/$(logId)).data;
     }
 
     match /logs/{logId} {
       // resource == null: reading a missing (e.g. deleted) log returns "not found",
       // not "permission denied".
-      allow read: if signedIn()
-        && (resource == null || resource.data.userId == request.auth.uid);
-      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
-      // The owner cannot hand the log over to someone else.
+      allow read: if signedIn() && (resource == null || canReadLog(resource.data));
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data));
+      // userId (creator) never changes. raceId / participantId never change once set;
+      // memberUids change only to the participant's current memberUids (sync after the arbiter
+      // linked/unlinked an account) — by a member or by an arbiter (that field only).
       allow update: if signedIn()
-        && resource.data.userId == request.auth.uid
-        && request.resource.data.userId == request.auth.uid;
-      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
+        && request.resource.data.userId == resource.data.userId
+        && (
+          // personal chronicle stays personal, or is attached to a race
+          (!isRaceLog(resource.data)
+            && resource.data.userId == request.auth.uid
+            && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data)))
+          // race chronicle edited by a member
+          || (isRaceLog(resource.data)
+            && isCrewMember(resource.data)
+            && request.resource.data.get('raceId', '') == resource.data.raceId
+            && request.resource.data.get('participantId', '') == resource.data.participantId
+            && (request.resource.data.get('memberUids', []) == resource.data.memberUids
+              || memberUidsMatchParticipant(request.resource.data)))
+          // arbiter syncs memberUids only
+          || (isLogArbiter(resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids'])
+            && memberUidsMatchParticipant(request.resource.data))
+        );
+      // Personal: the owner. Race chronicle: a member, only before the race start (or while it is not set)
+      // (phase check against request.time, same field as effectiveStatus uses).
+      allow delete: if signedIn()
+        && ((!isRaceLog(resource.data) && resource.data.userId == request.auth.uid)
+          || (isRaceLog(resource.data)
+            && isCrewMember(resource.data)
+            && (raceData(resource.data.raceId).get('startAt', null) == null
+              || request.time < raceData(resource.data.raceId).startAt)));
 
       match /records/{recordId} {
-        allow read: if ownsLog(logId);
-        allow create, update: if ownsLog(logId);
+        // The log must exist on the server: the app's listener on a new log's records can arrive
+        // before the log write; it re-subscribes with a backoff (RetryWithBackoff.kt, task 1.11).
+        allow read: if canReadLogContent(logOf(logId));
+        allow create, update: if canWriteLog(logOf(logId));
         // Records are soft-deleted (deleted = true).
         allow delete: if false;
 
         match /history/{historyId} {
           // Append-only: each history entry is a new document.
-          allow read: if ownsLog(logId);
-          allow create: if ownsLog(logId);
+          allow read: if canReadLogContent(logOf(logId));
+          allow create: if canWriteLog(logOf(logId));
           allow update, delete: if false;
         }
       }

@@ -2,27 +2,17 @@ package org.gmautostop.hitchlogmp.data
 
 import dev.gitlive.firebase.Firebase
 import dev.gitlive.firebase.firestore.Direction
-import dev.gitlive.firebase.firestore.FirebaseFirestoreException
-import dev.gitlive.firebase.firestore.FirestoreExceptionCode
 import dev.gitlive.firebase.firestore.Source
 import dev.gitlive.firebase.firestore.Timestamp
-import dev.gitlive.firebase.firestore.code
 import dev.gitlive.firebase.firestore.firestore
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
-import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.logic.isSameMinute
 import org.gmautostop.hitchlogmp.domain.logic.storedInstantFor
 import org.gmautostop.hitchlogmp.domain.logic.timeZoneOrDevice
@@ -40,22 +30,9 @@ import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-private class NotAuthenticatedException : Exception("Not authenticated")
-private class NotFoundException(id: String) : Exception("Document $id doesn't exist")
-
-/**
- * A snapshot listener denied by the security rules. For a log's records/history this is usually
- * transient: rules check the log document (`ownsLog`), and right after the log is created (or when
- * queued offline writes are sent on reconnect) the listen can reach the server before the log.
- * Same check on every platform: GitLive maps Android/iOS/JS errors to [FirebaseFirestoreException].
- */
-private fun Throwable.isPermissionDenied(): Boolean =
-    this is FirebaseFirestoreException && code == FirestoreExceptionCode.PERMISSION_DENIED
-
-@OptIn(ExperimentalUuidApi::class, ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalUuidApi::class)
 internal class FirestoreRepository(
-    private val authService: AuthService,
-    private val syncTracker: FirestoreSyncTracker
+    private val flows: FirestoreFlows,
 ) : Repository {
     private val firestore = Firebase.firestore
 
@@ -68,24 +45,6 @@ internal class FirestoreRepository(
         firestore.setLoggingEnabled(true)
     }
 
-    private fun <T> repositoryFlow(isWrite: Boolean = false, body: suspend () -> T): Flow<Response<T>> =
-        flow {
-            emit(Response.Loading())
-            val result = body()
-            if (isWrite) {
-                syncTracker.trackWrite()
-            }
-            emit(Response.Success(result))
-        }.catch { error ->
-            val appError = when (error) {
-                is NotAuthenticatedException -> AppError.NotAuthenticated
-                is NotFoundException -> AppError.NotFound
-                else -> AppError.NetworkError(error.message ?: "Unknown error")
-            }
-            log.e(err = error) { appError.displayMessage }
-            emit(Response.Failure(appError))
-        }.flowOn(Dispatchers.Default)
-
     private suspend inline fun <T> firestoreWrite(
         operationName: String,
         crossinline block: suspend () -> T
@@ -97,85 +56,6 @@ internal class FirestoreRepository(
         } catch (e: TimeoutCancellationException) {
             log.d { "$operationName: operation timed out, but write is queued locally" }
         }
-    }
-
-    /**
-     * Wraps a Firestore snapshot query with authentication check.
-     * Automatically cancels the listener when user logs out.
-     * Re-subscribes on PERMISSION_DENIED with a bounded backoff ([retryWithBackoff], [BackoffPolicy]).
-     *
-     * @param onUnauthenticated Flow to emit when user is not authenticated
-     * @param errorMessage Error message prefix for logging
-     * @param snapshotQuery Lambda that creates the Firestore snapshot flow when authenticated
-     */
-    private fun <T> authenticatedSnapshot(
-        errorMessage: String,
-        onUnauthenticated: () -> Flow<T>,
-        snapshotQuery: (userId: String) -> Flow<T>
-    ): Flow<Response<T>> {
-        return authService.currentUser
-            .map { user -> user?.id }
-            .flatMapLatest { userId ->
-                if (userId == null) {
-                    onUnauthenticated()
-                } else {
-                    // A listener terminated by PERMISSION_DENIED is not re-attached by Firestore:
-                    // subscribe again with a backoff; after the retries the error goes on as before.
-                    snapshotQuery(userId).retryWithBackoff(
-                        onRetry = { cause, retry, delay ->
-                            log.w { "$errorMessage: ${cause.message}; re-subscribing in $delay (retry $retry)" }
-                        },
-                        shouldRetry = { it.isPermissionDenied() },
-                    )
-                }
-            }
-            .map<T, Response<T>> { Response.Success(it) }
-            .catch { error ->
-                log.e(err = error) { "$errorMessage: ${error.message}" }
-                val appError = when (error) {
-                    is NotAuthenticatedException -> AppError.NotAuthenticated
-                    is NotFoundException -> AppError.NotFound
-                    else -> AppError.NetworkError(error.message ?: errorMessage)
-                }
-                emit(Response.Failure(appError))
-            }
-            .flowOn(Dispatchers.Default)
-    }
-
-    /**
-     * Wraps a Firestore snapshot query with authentication check.
-     * Returns empty value when user logs out.
-     */
-    private fun <T> authenticatedSnapshot(
-        emptyValue: T,
-        errorMessage: String,
-        snapshotQuery: (userId: String) -> Flow<T>
-    ): Flow<Response<T>> = authenticatedSnapshot(
-        errorMessage = errorMessage,
-        onUnauthenticated = { flow { emit(emptyValue) } },
-        snapshotQuery = snapshotQuery
-    )
-
-    /**
-     * Wraps a Firestore snapshot query with authentication check.
-     * Throws NotAuthenticatedException when user logs out.
-     */
-    private fun <T> authenticatedSnapshot(
-        errorMessage: String,
-        snapshotQuery: (userId: String) -> Flow<T>
-    ): Flow<Response<T>> = authenticatedSnapshot(
-        errorMessage = errorMessage,
-        onUnauthenticated = { flow { throw NotAuthenticatedException() } },
-        snapshotQuery = snapshotQuery
-    )
-
-    /**
-     * Checks if user is authenticated and returns userId.
-     * Throws NotAuthenticatedException if not authenticated.
-     */
-    private fun requireAuth(): String {
-        return authService.currentUser.value?.id
-            ?: throw NotAuthenticatedException()
     }
 
     /**
@@ -203,7 +83,7 @@ internal class FirestoreRepository(
         return timeZoneOrDevice(if (snapshot.exists) snapshot.data<HitchLog>().timeZone else null)
     }
 
-    override fun getLogs() = authenticatedSnapshot(
+    override fun getLogs() = flows.authenticatedSnapshot(
         emptyValue = emptyList<HitchLog>(),
         errorMessage = "getLogs error"
     ) { userId ->
@@ -219,7 +99,7 @@ internal class FirestoreRepository(
 
 
     override fun getLog(logId: String): Flow<Response<HitchLog>> = 
-        authenticatedSnapshot(
+        flows.authenticatedSnapshot(
             errorMessage = "getLog error"
         ) { userId ->
             logsRef.document(logId).snapshots
@@ -229,8 +109,8 @@ internal class FirestoreRepository(
                 }
         }
 
-    override fun addLog(log: HitchLog) = repositoryFlow(isWrite = true) {
-        val userId = requireAuth()
+    override fun addLog(log: HitchLog) = flows.repositoryFlow(isWrite = true) {
+        val userId = flows.requireAuth()
         val id = Uuid.random().toString()
         firestoreWrite("addLog") {
             logsRef.document(id).set(log.copy(id = id, userId = userId))
@@ -238,23 +118,23 @@ internal class FirestoreRepository(
         id
     }
 
-    override fun updateLog(log: HitchLog) = repositoryFlow(isWrite = true) {
-        requireAuth()
+    override fun updateLog(log: HitchLog) = flows.repositoryFlow(isWrite = true) {
+        flows.requireAuth()
         firestoreWrite("updateLog") {
             logsRef.document(log.id).set(log)
         }
         log.id
     }
 
-    override fun deleteLog(id: String) = repositoryFlow(isWrite = true) {
-        requireAuth()
+    override fun deleteLog(id: String) = flows.repositoryFlow(isWrite = true) {
+        flows.requireAuth()
         firestoreWrite("deleteLog") {
             logsRef.document(id).delete()
         }
     }
 
     override fun getLogRecords(logId: String) = 
-        authenticatedSnapshot(
+        flows.authenticatedSnapshot(
             emptyValue = emptyList(),
             errorMessage = "getLogRecords error"
         ) { userId ->
@@ -267,7 +147,7 @@ internal class FirestoreRepository(
             }
         }
 
-    override fun getRecord(logId: String, recordId: String) = repositoryFlow {
+    override fun getRecord(logId: String, recordId: String) = flows.repositoryFlow {
         val stored = with(logRecordsRef(logId).document(recordId).get(Source.CACHE)) {
             when {
                 !exists -> throw NotFoundException(recordId)
@@ -277,8 +157,8 @@ internal class FirestoreRepository(
         stored.toHitchLogRecord(logTimeZone(logId))
     }
 
-    override fun addRecord(logId: String, record: HitchLogRecord) = repositoryFlow(isWrite = true) {
-        requireAuth()
+    override fun addRecord(logId: String, record: HitchLogRecord) = flows.repositoryFlow(isWrite = true) {
+        flows.requireAuth()
         val id = Uuid.random().toString()
         val timeZone = logTimeZone(logId)
 
@@ -296,8 +176,8 @@ internal class FirestoreRepository(
         updateDateCache(logId)
     }
 
-    override fun updateRecord(logId: String, record: HitchLogRecord) = repositoryFlow(isWrite = true) {
-        requireAuth()
+    override fun updateRecord(logId: String, record: HitchLogRecord) = flows.repositoryFlow(isWrite = true) {
+        flows.requireAuth()
         val existing = logRecordsRef(logId).document(record.id).get(Source.CACHE).data<FirestoreHitchLogRecord>()
         val timeZone = logTimeZone(logId)
 
@@ -324,8 +204,8 @@ internal class FirestoreRepository(
         updateDateCache(logId)
     }
 
-    override fun deleteRecord(logId: String, record: HitchLogRecord) = repositoryFlow(isWrite = true) {
-        requireAuth()
+    override fun deleteRecord(logId: String, record: HitchLogRecord) = flows.repositoryFlow(isWrite = true) {
+        flows.requireAuth()
         
         // Write history entry before soft delete
         writeHistory(logId, record.id, ChangeType.DELETE, FirestoreHitchLogRecord(record, logTimeZone(logId)))
@@ -346,7 +226,7 @@ internal class FirestoreRepository(
         }
 
     override fun getRecordHistory(logId: String, recordId: String) =
-        authenticatedSnapshot(
+        flows.authenticatedSnapshot(
             emptyValue = emptyList(),
             errorMessage = "getRecordHistory error"
         ) { userId ->
@@ -362,7 +242,7 @@ internal class FirestoreRepository(
         }
 
     override fun getLogHistory(logId: String) =
-        authenticatedSnapshot(
+        flows.authenticatedSnapshot(
             emptyValue = emptyList(),
             errorMessage = "getLogHistory error"
         ) { userId ->

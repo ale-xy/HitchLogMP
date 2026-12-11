@@ -327,10 +327,12 @@ describe("roles", () => {
 describe("other collections", () => {
   test("are closed for signed-in users", async () => {
     const db = signedIn(OWNER);
-    for (const path of [`users/${OWNER}`, "races/race-1", "anything/else"]) {
+    for (const path of [`users/${STRANGER}`, "anything/else", "races/race-1/results/p1"]) {
       await assertFails(getDoc(doc(db, path)));
       await assertFails(setDoc(doc(db, path), { a: 1 }));
     }
+    // Races: no plain list, no create without the organizer role (details: races.test.js)
     await assertFails(getDocs(collection(db, "races")));
+    await assertFails(setDoc(doc(db, "races/race-1"), { a: 1 }));
   });
 });
