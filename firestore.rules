@@ -206,13 +206,20 @@ service cloud.firestore {
     // Snapshot of a race for the public page: one document, 1 read per view. Readable by everyone.
     // Written only by the race's managers and only while races/{raceId}.publicPage (getAfter: the
     // console may switch publicPage on in the same batch); deleted by managers at any time.
-    // Only public data: no uids, phones, codes. Top-level and race keys are fixed.
+    // Only public data: no uids, phones, codes. Top-level, race and legend keys are fixed.
+    // Elements of the lists (arbiters, checkpoints, participants) cannot be checked: rules have no
+    // loops. Their shape is fixed by the snapshot DTOs (FirestorePublicRace and the types it holds have
+    // no uid / phone / code fields — FirestoreRaceMappingTest checks it); the 1 MiB document limit is
+    // Firestore's own.
     function validPublicRace(raceId, data) {
       return data.keys().hasOnly(['raceId', 'race', 'checkpoints', 'participants', 'updatedAt'])
         && data.raceId == raceId
         && data.race is map
         && data.race.keys().hasOnly(['number', 'name', 'kind', 'status', 'timeZone', 'startAt',
              'controlEndsAt', 'participantsPublishedAt', 'legend', 'arbiters'])
+        && (!('legend' in data.race) || (data.race.legend is map
+          && data.race.legend.keys().hasOnly(['freeText', 'startPlace', 'restMinutes', 'restParts',
+               'controlTimeMinutes', 'safetyDeadline', 'closures', 'mapUrl', 'mapFile'])))
         && (!('arbiters' in data.race) || (data.race.arbiters is list && data.race.arbiters.size() <= 20))
         && data.checkpoints is list && data.checkpoints.size() <= 100
         && data.participants is list && data.participants.size() <= 300;
@@ -279,21 +286,36 @@ service cloud.firestore {
       return isRaceLog(data) && isArbiterOf(raceData(data.raceId));
     }
 
-    // userId (the creator) always reads: the app lists logs where userId == uid.
+    function participantPath(raceId, participantId) {
+      return /databases/$(database)/documents/races/$(raceId)/participants/$(participantId);
+    }
+
+    // A member of the crew now: in the chronicle's memberUids (a copy, for queries) and in the
+    // participant's memberUids (the source of truth). After an unlink the copy lags until
+    // syncRaceLogMembers; this check closes records and edits right away. Not used where a query
+    // must be provable (reading the log document: the list «logs where memberUids contains me»).
+    function isCrewMember(data) {
+      return isLogMember(data)
+        && request.auth.uid in get(participantPath(data.raceId, data.participantId)).data.memberUids;
+    }
+
+    // The log document. userId (the creator) always reads: the app lists logs where userId == uid.
     // memberUids can be non-empty only in race chronicles (validated on write).
     function canReadLog(data) {
       return signedIn()
         && (data.userId == request.auth.uid || isLogMember(data) || isLogArbiter(data));
     }
 
-    function canWriteLog(data) {
+    // Records and history: as canReadLog, but a race chronicle's member must still be in the crew.
+    function canReadLogContent(data) {
       return signedIn()
-        && ((isRaceLog(data) && isLogMember(data))
-          || (!isRaceLog(data) && data.userId == request.auth.uid));
+        && (data.userId == request.auth.uid || isCrewMember(data) || isLogArbiter(data));
     }
 
-    function participantPath(raceId, participantId) {
-      return /databases/$(database)/documents/races/$(raceId)/participants/$(participantId);
+    function canWriteLog(data) {
+      return signedIn()
+        && ((isRaceLog(data) && isCrewMember(data))
+          || (!isRaceLog(data) && data.userId == request.auth.uid));
     }
 
     // memberUids of a race chronicle are those of its participant (crew) at the moment of writing.
@@ -337,7 +359,7 @@ service cloud.firestore {
             && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data)))
           // race chronicle edited by a member
           || (isRaceLog(resource.data)
-            && isLogMember(resource.data)
+            && isCrewMember(resource.data)
             && request.resource.data.get('raceId', '') == resource.data.raceId
             && request.resource.data.get('participantId', '') == resource.data.participantId
             && (request.resource.data.get('memberUids', []) == resource.data.memberUids
@@ -352,21 +374,21 @@ service cloud.firestore {
       allow delete: if signedIn()
         && ((!isRaceLog(resource.data) && resource.data.userId == request.auth.uid)
           || (isRaceLog(resource.data)
-            && isLogMember(resource.data)
+            && isCrewMember(resource.data)
             && (raceData(resource.data.raceId).get('startAt', null) == null
               || request.time < raceData(resource.data.raceId).startAt)));
 
       match /records/{recordId} {
         // The log must exist on the server: the app's listener on a new log's records can arrive
         // before the log write; it re-subscribes with a backoff (RetryWithBackoff.kt, task 1.11).
-        allow read: if canReadLog(logOf(logId));
+        allow read: if canReadLogContent(logOf(logId));
         allow create, update: if canWriteLog(logOf(logId));
         // Records are soft-deleted (deleted = true).
         allow delete: if false;
 
         match /history/{historyId} {
           // Append-only: each history entry is a new document.
-          allow read: if canReadLog(logOf(logId));
+          allow read: if canReadLogContent(logOf(logId));
           allow create: if canWriteLog(logOf(logId));
           allow update, delete: if false;
         }

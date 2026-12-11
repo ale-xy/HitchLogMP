@@ -700,6 +700,32 @@ describe("race chronicles (logs)", () => {
     await assertFails(updateDoc(doc(db, logPath), { name: "x" }));
   });
 
+  test("an unlinked member loses records and edits at once, before memberUids are synced", async () => {
+    // PARTNER was unlinked: the participant has only MEMBER, the log still lists both.
+    await seedBase({ withLog: true, participantUids: [MEMBER] });
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await updateDoc(doc(db, logPath), { memberUids: [MEMBER, PARTNER] });
+      await setDoc(doc(db, `${logPath}/records/r1/history/h1`), { text: "" });
+    });
+    const partner = as(PARTNER);
+    // the log document itself stays visible until the sync (the list query relies on the copy)
+    await assertSucceeds(getDoc(doc(partner, logPath)));
+    await assertFails(getDocs(collection(partner, `${logPath}/records`)));
+    await assertFails(getDoc(doc(partner, `${logPath}/records/r1`)));
+    await assertFails(getDocs(collection(partner, `${logPath}/records/r1/history`)));
+    await assertFails(setDoc(doc(partner, `${logPath}/records/r2`), recordData()));
+    await assertFails(setDoc(doc(partner, `${logPath}/records/r1/history/h2`), { text: "" }));
+    await assertFails(updateDoc(doc(partner, logPath), { name: "x" }));
+    await assertFails(deleteDoc(doc(partner, logPath)));
+    // the remaining member keeps working and syncs the copy
+    const member = as(MEMBER);
+    await assertSucceeds(getDocs(collection(member, `${logPath}/records`)));
+    await assertSucceeds(setDoc(doc(member, `${logPath}/records/r2`), recordData()));
+    await assertSucceeds(updateDoc(doc(member, logPath), { memberUids: [MEMBER] }));
+    await assertFails(getDoc(doc(partner, logPath)));
+  });
+
   test("a personal chronicle is attached to the race by a linked member only", async () => {
     await seedBase();
     const personal = { id: "p", userId: MEMBER, raceId: "", teamId: "", name: "x", creationTime: Timestamp.now() };
@@ -801,6 +827,12 @@ describe("publicRaces (public page snapshot)", () => {
     for (const extra of [{ memberUids: [MEMBER] }, { arbiterUids: [ARB] }, { createdBy: ORG }, { linkProof: proof(MEMBER) }]) {
       await assertFails(setDoc(doc(db, publicPath), snapshot({ race: { ...race, ...extra } })));
     }
+    for (const extra of [{ memberUids: [MEMBER] }, { phone: "+7 900" }, { code: CODES[MEMBER] }]) {
+      await assertFails(
+        setDoc(doc(db, publicPath), snapshot({ race: { ...race, legend: { ...race.legend, ...extra } } })),
+      );
+    }
+    await assertFails(setDoc(doc(db, publicPath), snapshot({ race: { ...race, legend: "text" } })));
     await assertFails(setDoc(doc(db, publicPath), snapshot({ raceId: "race-2" })));
     const many = (n) => Array.from({ length: n }, (_, i) => ({ id: `x${i}`, code: `${i}` }));
     await assertFails(setDoc(doc(db, publicPath), snapshot({ checkpoints: many(101) })));

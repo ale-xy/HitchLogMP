@@ -22,6 +22,7 @@ import org.gmautostop.hitchlogmp.data.NotFoundException
 import org.gmautostop.hitchlogmp.data.toAppError
 import org.gmautostop.hitchlogmp.domain.logic.InviteCode
 import org.gmautostop.hitchlogmp.domain.logic.buildPublicRaceSnapshot
+import org.gmautostop.hitchlogmp.domain.logic.canDeleteRace
 import org.gmautostop.hitchlogmp.domain.logic.sortCheckpoints
 import org.gmautostop.hitchlogmp.domain.logic.sortParticipants
 import org.gmautostop.hitchlogmp.domain.logic.sortPublicParticipants
@@ -99,7 +100,14 @@ internal class FirestoreRaceRepository(
                         flowOf(emptyList())
                     } else {
                         combine(raceIds.map { raceId ->
-                            raceRef(raceId).snapshots.map { s -> if (s.exists) s.data<FirestoreRace>().toRace(s.id) else null }
+                            raceRef(raceId).snapshots
+                                .map<_, Race?> { s -> if (s.exists) s.data<FirestoreRace>().toRace(s.id) else null }
+                                // One race failing (e.g. PERMISSION_DENIED right after an unlink, before
+                                // the members query updates) must not fail the whole list.
+                                .catch { error ->
+                                    log.w { "observeMyRaces: race $raceId skipped: ${error.message}" }
+                                    emit(null)
+                                }
                         }) { races -> sortRaces(races.filterNotNull()) }
                     }
                 }
@@ -151,18 +159,32 @@ internal class FirestoreRaceRepository(
     }
 
     override fun deleteRace(raceId: String) = flows.repositoryFlow(isWrite = true) {
-        flows.requireAuth()
+        val uid = flows.requireAuth()
+        // Preconditions of the race's delete rule before any write: otherwise the subcollections
+        // would be gone while the race itself stays.
+        val raceSnapshot = raceRef(raceId).get()
+        if (!raceSnapshot.exists) throw NotFoundException(raceId)
+        val race = raceSnapshot.data<FirestoreRace>().toRace(raceId)
+        check(canDeleteRace(race, uid)) { "Race $raceId can be deleted only by its creator and only as a draft" }
+
         val participantIds = participantsRef(raceId).get().documents.map { it.id }
-        var batch = firestore.batch()
-        membersRef(raceId).get().documents.forEach { batch = batch.delete(it.reference) }
-        checkpointsRef(raceId).get().documents.forEach { batch = batch.delete(it.reference) }
-        publicParticipantsRef(raceId).get().documents.forEach { batch = batch.delete(it.reference) }
-        participantIds.forEach { id ->
-            batch = batch.delete(contactRef(raceId, id)).delete(participantsRef(raceId).document(id))
+        val refs = buildList {
+            membersRef(raceId).get().documents.forEach { add(it.reference) }
+            checkpointsRef(raceId).get().documents.forEach { add(it.reference) }
+            publicParticipantsRef(raceId).get().documents.forEach { add(it.reference) }
+            participantIds.forEach { id ->
+                add(contactRef(raceId, id))
+                add(participantsRef(raceId).document(id))
+            }
+            add(linkProofRef(raceId))
+            add(publicRaceRef(raceId))
         }
-        batch = batch.delete(linkProofRef(raceId)).delete(publicRaceRef(raceId))
+        // A batch holds at most MAX_BATCH_WRITES writes (300 crews × 2 + 100 checkpoints exceed it).
+        // Chunks are not atomic together; a failed delete is repeated: the race stays until the end.
+        refs.chunked(MAX_BATCH_WRITES).forEach { chunk ->
+            chunk.fold(firestore.batch()) { batch, ref -> batch.delete(ref) }.commit()
+        }
         // The race last: subcollection rules check the race document.
-        batch.commit()
         raceRef(raceId).delete()
     }
 
@@ -310,14 +332,16 @@ internal class FirestoreRaceRepository(
     ) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
         val (normalized, owner) = resolveCode(code)
-        var participant = readParticipant(raceId, participantId) ?: throw NotFoundException(participantId)
+        val participant = readParticipant(raceId, participantId) ?: throw NotFoundException(participantId)
         val member = participant.members.getOrNull(memberIndex)
             ?: throw IllegalArgumentException("No member $memberIndex in participant $participantId")
         if (member.uid == owner.uid) return@repositoryFlow
-        if (member.uid != null) {
-            // Another account was linked: unlink it first (a write may add only one account).
-            participant = writeMemberUid(raceId, participant, memberIndex, uid = null)
+        // One account — one crew member per race: members/{uid} holds one participantId, and an
+        // unlink deletes it.
+        check(owner.uid !in participant.memberUids && !membersRef(raceId).document(owner.uid).get().exists) {
+            "Account is already linked to a crew of race $raceId"
         }
+        // Replaces a previously linked account in the same batch (one added uid, with the proof).
         writeMemberUid(raceId, participant, memberIndex, owner.uid, FirestoreLinkProof(owner.uid, normalized))
     }
 
@@ -331,9 +355,9 @@ internal class FirestoreRaceRepository(
         }
 
     /**
-     * Sets members[memberIndex].uid and keeps races/{id}/members/{uid} in sync, in one batch. Adding an
-     * account needs [proof], written to private/linkProof in the same batch (rules check it with
-     * getAfter). Returns the written participant.
+     * Sets members[memberIndex].uid and keeps races/{id}/members/{uid} in sync, in one batch: the new
+     * account's membership is created, the replaced account's is deleted. Adding an account needs
+     * [proof], written to private/linkProof in the same batch (rules check it with getAfter).
      */
     private suspend fun writeMemberUid(
         raceId: String,
@@ -341,7 +365,7 @@ internal class FirestoreRaceRepository(
         memberIndex: Int,
         uid: String?,
         proof: FirestoreLinkProof? = null,
-    ): Participant {
+    ) {
         val previousUid = participant.members[memberIndex].uid
         val updated = participant.copy(
             members = participant.members.mapIndexed { i, m -> if (i == memberIndex) m.copy(uid = uid) else m }
@@ -356,12 +380,12 @@ internal class FirestoreRaceRepository(
                 membersRef(raceId).document(uid),
                 FirestoreRaceMember(uid = uid, raceId = raceId, participantId = participant.id),
             )
-        } else if (previousUid != null && previousUid !in updated.memberUids) {
-            // Assumes an account is linked to one crew per race (the console checks it).
+        }
+        if (previousUid != null && previousUid !in updated.memberUids) {
+            // An account is linked to one crew per race (linkMemberByCode checks it).
             batch = batch.delete(membersRef(raceId).document(previousUid))
         }
         batch.commit()
-        return updated
     }
 
     override fun observeParticipantContact(raceId: String, participantId: String): Flow<Response<ParticipantContact?>> =
@@ -494,5 +518,7 @@ internal class FirestoreRaceRepository(
     private companion object {
         val log = logging("FirestoreRaceRepository")
         const val QUEUED_WRITE_TIMEOUT_MS = 100L
+        /** Firestore's limit of writes in one batch. */
+        const val MAX_BATCH_WRITES = 500
     }
 }

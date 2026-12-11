@@ -20,9 +20,11 @@ import org.gmautostop.hitchlogmp.domain.model.race.toPublic
 import org.gmautostop.hitchlogmp.domain.logic.sortCheckpoints
 import org.gmautostop.hitchlogmp.domain.logic.sortParticipants
 import org.gmautostop.hitchlogmp.domain.logic.sortRaces
+import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class FirestoreRaceMappingTest {
@@ -148,5 +150,26 @@ class FirestoreRaceMappingTest {
             org.gmautostop.hitchlogmp.domain.model.race.RaceMembership("u1", "r1", "p1"),
             FirestoreRaceMember(uid = "u1", raceId = "r1", participantId = "p1").toMembership(),
         )
+    }
+
+    // publicRaces/{raceId} is read by everyone; the rules cannot check list elements (no loops), so the
+    // snapshot's own types must not have private fields at any depth.
+    @Test
+    fun `public snapshot document has no private fields`() {
+        val names = mutableSetOf<String>()
+        // By descriptor, not serialName: all list descriptors are named ArrayList.
+        val visited = mutableSetOf<SerialDescriptor>()
+        fun collect(descriptor: SerialDescriptor) {
+            if (!visited.add(descriptor)) return
+            for (i in 0 until descriptor.elementsCount) {
+                names += descriptor.getElementName(i)
+                collect(descriptor.getElementDescriptor(i))
+            }
+        }
+        collect(FirestorePublicRace.serializer().descriptor)
+
+        assertTrue("leaderName" in names && "freeText" in names, "descriptor walk reached nested types: $names")
+        val forbidden = setOf("uid", "memberUids", "members", "phone", "inviteCode", "linkProof", "createdBy")
+        assertEquals(emptySet(), names intersect forbidden)
     }
 }
