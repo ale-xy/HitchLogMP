@@ -1,0 +1,60 @@
+name: Claude Code Review
+
+# Ревью PR с помощью Claude — только вручную: напишите в PR комментарий «/review».
+# Критерии ревью берутся из .claude/agents/reviewer.md и CLAUDE.md.
+
+on:
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: claude-review-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # Комментарий в PR (не в issue), начинается с /review, автор — владелец или коллаборатор
+    if: >-
+      github.event.issue.pull_request &&
+      startsWith(github.event.comment.body, '/review') &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      id-token: write
+
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.issue.number }}/head
+          fetch-depth: 0
+
+      - name: Claude review
+        uses: anthropics/claude-code-action@v1
+        with:
+          # Без Claude GitHub App: встроенный токен, комментарии от github-actions[bot]
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Вместо подписки можно платить по API: закомментируйте строку выше и раскомментируйте ниже
+          # anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          use_sticky_comment: true
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.issue.number }}
+
+            Сделай ревью этого PR для проекта HitchlogMP (Kotlin Multiplatform: :shared, :composeApp, :webConsole, Cloud Functions в functions/, правила Firestore).
+
+            1. Прочитай CLAUDE.md и .claude/agents/reviewer.md — применяй категории, уровни серьёзности (blocker / major / minor) и правила из reviewer.md.
+            2. Получи изменения через `gh pr diff ${{ github.event.issue.number }}` и прочитай каждый изменённый файл целиком.
+            3. Особое внимание: направление зависимостей модулей (:shared не зависит от UI), платформенный код в commonMain, корутины/Flow, firestore.rules (безопасность доступа), утечки секретов, захардкоженные строки в UI, отсутствие тестов для логики гонки.
+            4. Если PR меняет задачу из docs/ROADMAP.md, проверь, что статус в ROADMAP обновлён.
+            5. Конкретные проблемы оставляй инлайн-комментариями к строкам (mcp__github_inline_comment__create_inline_comment).
+            6. Итог (Blockers / Major / Minor / Verdict) опубликуй одним комментарием через `gh pr comment`.
+
+            Пиши по-русски. Не комментируй стиль и неизменённый код; не хвали без конкретики. Если проблем нет — коротко напиши, что всё хорошо.
+          claude_args: |
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Read,Glob,Grep"
