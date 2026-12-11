@@ -72,6 +72,19 @@ private fun downloadBlob(blob: Blob, fileName: String) {
 
 actual fun isGoogleAuthUiSupported(): Boolean = false
 
+actual fun shareText(text: String): Boolean {
+    if (js("typeof navigator.share") != "function") {
+        window.navigator.asDynamic().clipboard?.writeText(text)
+        return false
+    }
+    val data = js("({})")
+    data.text = text
+    window.navigator.asDynamic().share(data).catch { error: dynamic ->
+        console.log("Share failed", error)
+    }
+    return true
+}
+
 actual fun getAppVersion(): String? = null
 
 @Composable

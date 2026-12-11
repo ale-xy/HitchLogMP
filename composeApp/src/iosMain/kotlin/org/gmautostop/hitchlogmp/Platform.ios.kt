@@ -80,6 +80,12 @@ private fun ByteArray.toNSData(): NSData {
 
 actual fun isGoogleAuthUiSupported(): Boolean = true
 
+actual fun shareText(text: String): Boolean {
+    val rootVC = UIApplication.sharedApplication.keyWindow?.rootViewController() ?: return false
+    rootVC.presentViewController(UIActivityViewController(listOf(text), null), animated = true, completion = null)
+    return true
+}
+
 actual fun getAppVersion(): String? = null
 
 @Composable

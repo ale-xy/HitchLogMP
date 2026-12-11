@@ -266,4 +266,32 @@
     <string name="time_zone_region_indian">Индийский океан</string>
     <string name="time_zone_region_antarctica">Антарктида</string>
     <string name="time_zone_region_arctic">Арктика</string>
+
+    <!-- Bottom navigation (design RcProfile: «Хроники» · «Гонки» · «Профиль»; «Гонки» — task 2.7) -->
+    <string name="nav_sections">Разделы</string>
+    <string name="nav_chronicles">Хроники</string>
+    <string name="nav_profile">Профиль</string>
+
+    <!-- Profile (design RcProfile, RcProfileAnon, RcProfileReissue) -->
+    <string name="profile_title">Профиль</string>
+    <string name="profile_anonymous_name">Анонимный аккаунт</string>
+    <string name="profile_anonymous_subtitle">Вход без Google и email</string>
+    <string name="profile_provider_google">Google</string>
+    <string name="profile_race_code_title">Мой код для гонок</string>
+    <string name="profile_race_code_hint">Отправьте код арбитру, когда подаёте заявку на гонку.</string>
+    <string name="profile_race_code_error">Не удалось получить код</string>
+    <string name="profile_race_code_retry">Повторить</string>
+    <string name="profile_share">Поделиться</string>
+    <string name="profile_reissue">Перевыпустить</string>
+    <string name="profile_reissue_title">Перевыпустить код?</string>
+    <string name="profile_reissue_message">Старый код перестанет работать. Гонки, в которые вас уже добавили, останутся.</string>
+    <string name="profile_reissue_done">Новый код: %1$s</string>
+    <string name="profile_reissue_failed">Не удалось перевыпустить код</string>
+    <string name="profile_code_copied">Код скопирован</string>
+    <string name="profile_anonymous_code_hint">Код есть только у аккаунта с Google или email. Привяжите аккаунт — хроники сохранятся.</string>
+    <string name="profile_link_google">Привязать Google</string>
+    <string name="profile_link_email">Привязать email</string>
+    <string name="profile_linked">Аккаунт привязан, хроники сохранены</string>
+    <string name="profile_link_google_in_use">Этот Google-аккаунт уже привязан к другому аккаунту</string>
+    <string name="profile_logout">Выйти из аккаунта</string>
 </resources>

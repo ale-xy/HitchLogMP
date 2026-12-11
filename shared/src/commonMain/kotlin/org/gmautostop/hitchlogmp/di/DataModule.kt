@@ -9,6 +9,7 @@ import org.gmautostop.hitchlogmp.data.race.FirestoreProfileRepository
 import org.gmautostop.hitchlogmp.data.race.FirestoreRaceRepository
 import org.gmautostop.hitchlogmp.data.FirestoreSyncTracker
 import org.gmautostop.hitchlogmp.data.LastOpenedLogPreferences
+import org.gmautostop.hitchlogmp.domain.AccountSession
 import org.gmautostop.hitchlogmp.domain.repository.ProfileRepository
 import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import org.gmautostop.hitchlogmp.domain.repository.Repository
@@ -20,7 +21,7 @@ import org.koin.dsl.module
 val dataModule = module {
     single {
         AuthService(Firebase.auth)
-    }
+    }.bind<AccountSession>()
 
     singleOf(::FirestoreSyncTracker)
     singleOf(::FirestoreFlows)

@@ -1,22 +1,31 @@
 package org.gmautostop.hitchlogmp.data
 
+import dev.gitlive.firebase.auth.AuthCredential
+import dev.gitlive.firebase.auth.EmailAuthProvider
 import dev.gitlive.firebase.auth.FirebaseAuth
+import dev.gitlive.firebase.auth.FirebaseAuthUserCollisionException
 import dev.gitlive.firebase.auth.FirebaseUser
+import dev.gitlive.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
+import org.gmautostop.hitchlogmp.domain.AccountCredential
+import org.gmautostop.hitchlogmp.domain.AccountSession
+import org.gmautostop.hitchlogmp.domain.LinkResult
 import org.gmautostop.hitchlogmp.domain.User
 import org.lighthousegames.logging.logging
 
 class AuthService(
     val auth: FirebaseAuth,
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-) {
+) : AccountSession {
 
     private val log = logging("AuthService")
 
@@ -26,11 +35,20 @@ class AuthService(
     val isAuthenticated: Boolean
         get() = auth.currentUser != null
 
-    val currentUser: StateFlow<User?> =
-        auth.authStateChanged.map {
-            log.d { "Auth state changed: uid=${it?.uid}, isAnonymous=${it?.isAnonymous}" }
-            it?.toUser()
-        }.stateIn(
+    /**
+     * Linking a sign-in method keeps the uid, so `authStateChanged` does not fire on every platform:
+     * the linked user is pushed here.
+     */
+    private val linkedUsers = MutableSharedFlow<User?>(extraBufferCapacity = 1)
+
+    override val currentUser: StateFlow<User?> =
+        merge(
+            auth.authStateChanged.map {
+                log.d { "Auth state changed: uid=${it?.uid}, isAnonymous=${it?.isAnonymous}" }
+                it?.toUser()
+            },
+            linkedUsers,
+        ).stateIn(
             scope = scope,
             started = SharingStarted.Eagerly,
             initialValue = auth.currentUser?.toUser()
@@ -86,6 +104,48 @@ class AuthService(
             auth.currentUser?.sendEmailVerification()
         }
     }
+
+    override suspend fun linkAnonymousAccount(credential: AccountCredential): LinkResult =
+        scope.async {
+            val user = auth.currentUser ?: throw IllegalStateException("Not signed in")
+            check(user.isAnonymous) { "Only an anonymous account is converted" }
+            val linked = try {
+                user.linkWithCredential(credential.toAuthCredential()).user ?: auth.currentUser
+            } catch (e: FirebaseAuthUserCollisionException) {
+                log.i { "Link: credential already in use (${credential})" }
+                return@async LinkResult.ALREADY_IN_USE
+            }
+            // Rules check the token's sign_in_provider: refresh it so writes see the regular account.
+            linked?.getIdToken(true)
+            linkedUsers.emit(linked?.toUser())
+            if (credential is AccountCredential.EmailPassword) {
+                try {
+                    linked?.sendEmailVerification()
+                } catch (e: Exception) {
+                    log.w(err = e) { "Email verification after link failed" }
+                }
+            }
+            log.d { "Anonymous account linked: uid=${linked?.uid}, providers=${linked?.toUser()?.providerIds}" }
+            LinkResult.LINKED
+        }.await()
+
+    override suspend fun signInWith(credential: AccountCredential) {
+        launchWithAwait {
+            auth.signInWithCredential(credential.toAuthCredential())
+        }
+    }
 }
 
-fun FirebaseUser.toUser() = User(uid, isAnonymous, email)
+private fun AccountCredential.toAuthCredential(): AuthCredential = when (this) {
+    is AccountCredential.EmailPassword -> EmailAuthProvider.credential(email, password)
+    is AccountCredential.Google -> GoogleAuthProvider.credential(idToken, accessToken)
+}
+
+fun FirebaseUser.toUser() = User(
+    id = uid,
+    isAnonymous = isAnonymous,
+    email = email ?: providerData.firstNotNullOfOrNull { it.email },
+    displayName = displayName?.takeIf { it.isNotBlank() }
+        ?: providerData.firstNotNullOfOrNull { info -> info.displayName?.takeIf { it.isNotBlank() } },
+    providerIds = providerData.map { it.providerId },
+)

@@ -138,6 +138,18 @@ private object AndroidShareHelper : KoinComponent {
 
 actual fun isGoogleAuthUiSupported(): Boolean = true
 
+actual fun shareText(text: String): Boolean {
+    val context = AndroidShareHelper.getContext()
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    context.startActivity(Intent.createChooser(intent, null).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    })
+    return true
+}
+
 actual fun getAppVersion(): String? {
     return try {
         val context = AndroidShareHelper.getContext()

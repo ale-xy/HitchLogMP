@@ -31,6 +31,7 @@ import org.gmautostop.hitchlogmp.ui.auth.ForgotPasswordScreen
 import org.gmautostop.hitchlogmp.ui.auth.ForgotPasswordSentScreen
 import org.gmautostop.hitchlogmp.ui.auth.ForgotPasswordViewModel
 import org.gmautostop.hitchlogmp.ui.designsystem.components.HLLoadingState
+import org.gmautostop.hitchlogmp.ui.designsystem.components.HLSection
 import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.gmautostop.hitchlogmp.ui.editlog.EditLogScreen
 import org.gmautostop.hitchlogmp.ui.editlog.EditLogViewModel
@@ -42,6 +43,8 @@ import org.gmautostop.hitchlogmp.ui.hitchlog.HitchLogScreen
 import org.gmautostop.hitchlogmp.ui.hitchlog.HitchLogViewModel
 import org.gmautostop.hitchlogmp.ui.loglist.LogListScreen
 import org.gmautostop.hitchlogmp.ui.loglist.LogListViewModel
+import org.gmautostop.hitchlogmp.ui.profile.ProfileScreen
+import org.gmautostop.hitchlogmp.ui.profile.ProfileViewModel
 import org.gmautostop.hitchlogmp.ui.recordedit.EditRecordScreen
 import org.gmautostop.hitchlogmp.ui.recordedit.EditRecordViewModel
 import org.koin.compose.koinInject
@@ -127,10 +130,7 @@ fun HitchLogApp(navController: NavHostController) {
                 }
                 
                 composable<Screen.LogList> {
-                    val authService = koinInject<AuthService>()
-                    val syncTracker = koinInject<FirestoreSyncTracker>()
                     val lastOpenedLogPreferences = koinInject<LastOpenedLogPreferences>()
-                    val scope = rememberCoroutineScope()
 
                     val logListViewModel = koinViewModel<LogListViewModel>()
                     val logListState by logListViewModel.state.collectAsState()
@@ -162,17 +162,27 @@ fun HitchLogApp(navController: NavHostController) {
                             openLog = { id -> navController.navigate(Screen.Log(id)) },
                             createLog = { navController.navigate(Screen.EditLog()) },
                             editLog = { id -> navController.navigate(Screen.EditLog(id)) },
-                            signOut = {
-                                scope.launch {
-                                    authService.signOut()
-                                    syncTracker.reset()
-                                    navController.navigate(Screen.Auth) {
-                                        popUpTo(Screen.LogList) { inclusive = true }
-                                    }
-                                }
-                            }
+                            onSelectSection = { section -> navController.navigateToSection(section) },
                         )
                     }
+                }
+                composable<Screen.Profile> {
+                    val authService = koinInject<AuthService>()
+                    val syncTracker = koinInject<FirestoreSyncTracker>()
+                    val scope = rememberCoroutineScope()
+                    ProfileScreen(
+                        viewModel = koinViewModel<ProfileViewModel>(),
+                        onSelectSection = { section -> navController.navigateToSection(section) },
+                        signOut = {
+                            scope.launch {
+                                authService.signOut()
+                                syncTracker.reset()
+                                navController.navigate(Screen.Auth) {
+                                    popUpTo(navController.graph.id) { inclusive = true }
+                                }
+                            }
+                        }
+                    )
                 }
                 composable<Screen.EditLog> { backStackEntry ->
                     val editLog: Screen.EditLog = backStackEntry.toRoute()
@@ -243,6 +253,19 @@ fun HitchLogApp(navController: NavHostController) {
                     )
                 }
             }
+        }
+    }
+}
+
+/** Bottom navigation: sections share one back stack entry each, «Хроники» is the root. */
+private fun NavHostController.navigateToSection(section: HLSection) {
+    when (section) {
+        HLSection.Chronicles -> if (!popBackStack(Screen.LogList, inclusive = false)) {
+            navigate(Screen.LogList) { launchSingleTop = true }
+        }
+        HLSection.Profile -> navigate(Screen.Profile) {
+            popUpTo(Screen.LogList) { inclusive = false }
+            launchSingleTop = true
         }
     }
 }
