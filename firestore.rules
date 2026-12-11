@@ -227,7 +227,10 @@ service cloud.firestore {
 
     match /publicRaces/{raceId} {
       allow read: if true;
-      allow create, update: if isManagerOf(getAfter(/databases/$(database)/documents/races/$(raceId)).data)
+      // Manager before or after the batch: an arbiter removing themselves rewrites the snapshot
+      // (without their card) in the same batch.
+      allow create, update: if (isManagerOf(getAfter(/databases/$(database)/documents/races/$(raceId)).data)
+          || isManagerOf(raceData(raceId)))
         && getAfter(/databases/$(database)/documents/races/$(raceId)).data.get('publicPage', false) == true
         && validPublicRace(raceId, request.resource.data);
       allow delete: if isManagerOf(raceData(raceId));

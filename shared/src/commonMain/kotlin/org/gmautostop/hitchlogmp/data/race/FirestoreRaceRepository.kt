@@ -3,9 +3,12 @@ package org.gmautostop.hitchlogmp.data.race
 import dev.gitlive.firebase.Firebase
 import dev.gitlive.firebase.firestore.CollectionReference
 import dev.gitlive.firebase.firestore.DocumentReference
+import dev.gitlive.firebase.firestore.DocumentSnapshot
 import dev.gitlive.firebase.firestore.FieldValue
 import dev.gitlive.firebase.firestore.QuerySnapshot
 import dev.gitlive.firebase.firestore.Timestamp
+import dev.gitlive.firebase.firestore.Transaction
+import dev.gitlive.firebase.firestore.WriteBatch
 import dev.gitlive.firebase.firestore.firestore
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -23,6 +26,7 @@ import org.gmautostop.hitchlogmp.data.toAppError
 import org.gmautostop.hitchlogmp.domain.logic.InviteCode
 import org.gmautostop.hitchlogmp.domain.logic.buildPublicRaceSnapshot
 import org.gmautostop.hitchlogmp.domain.logic.canDeleteRace
+import org.gmautostop.hitchlogmp.domain.logic.keepLinkedAccounts
 import org.gmautostop.hitchlogmp.domain.logic.sortCheckpoints
 import org.gmautostop.hitchlogmp.domain.logic.sortParticipants
 import org.gmautostop.hitchlogmp.domain.logic.sortPublicParticipants
@@ -53,10 +57,14 @@ import kotlin.uuid.Uuid
  * proof is written to the managers-only `races/{raceId}/private/linkProof` in the same batch —
  * never into the race or participant documents, which participants read.
  *
- * The public page reads only the snapshot `publicRaces/{raceId}` ([PublicRaceSnapshot]): it is
- * refreshed after every write that changes what it shows (race settings and legend, status,
- * arbiters, checkpoints, published list) and deleted when publicPage is off. A failed refresh is
- * logged and does not fail the main write; [publishPublicSnapshot] repeats it.
+ * The public page reads only the snapshot `publicRaces/{raceId}` ([PublicRaceSnapshot]): every write
+ * that changes what it shows (race settings and legend, status, arbiters, checkpoints, published
+ * list) rewrites it in the same batch, or deletes it when publicPage is off — the change and the
+ * snapshot succeed or fail together. Concurrent edits by two managers can leave it a step behind;
+ * [publishPublicSnapshot] rebuilds it.
+ *
+ * Linking and unlinking accounts, saving and deleting participants run in transactions: their
+ * checks read the current participant and membership documents.
  */
 @OptIn(ExperimentalUuidApi::class, ExperimentalCoroutinesApi::class)
 internal class FirestoreRaceRepository(
@@ -139,32 +147,45 @@ internal class FirestoreRaceRepository(
     override fun updateRace(race: Race) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
         val updated = race.withControlEndsAt()
-        raceRef(race.id).updateFields {
-            "number" to updated.number
-            "name" to updated.name
-            "kind" to updated.kind.name
-            "timeZone" to updated.timeZone
-            "publicPage" to updated.publicPage
-            "startAt" to updated.startAt?.toFirestoreTimestamp()
-            "controlEndsAt" to updated.controlEndsAt?.toFirestoreTimestamp()
-            "legend" to FirestoreLegend(updated.legend)
-        }
-        refreshPublicSnapshot(race.id)
+        val after = readRace(race.id).copy(
+            number = updated.number,
+            name = updated.name,
+            kind = updated.kind,
+            timeZone = updated.timeZone,
+            publicPage = updated.publicPage,
+            startAt = updated.startAt,
+            controlEndsAt = updated.controlEndsAt,
+            legend = updated.legend,
+        )
+        firestore.batch()
+            .updateFields(raceRef(race.id)) {
+                "number" to updated.number
+                "name" to updated.name
+                "kind" to updated.kind.name
+                "timeZone" to updated.timeZone
+                "publicPage" to updated.publicPage
+                "startAt" to updated.startAt?.toFirestoreTimestamp()
+                "controlEndsAt" to updated.controlEndsAt?.toFirestoreTimestamp()
+                "legend" to FirestoreLegend(updated.legend)
+            }
+            .withPublicSnapshot(after)
+            .commit()
     }
 
     override fun setRaceStatus(raceId: String, status: RaceStatus) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
-        raceRef(raceId).updateFields { "status" to status.name }
-        refreshPublicSnapshot(raceId)
+        val after = readRace(raceId).copy(status = status)
+        firestore.batch()
+            .updateFields(raceRef(raceId)) { "status" to status.name }
+            .withPublicSnapshot(after)
+            .commit()
     }
 
     override fun deleteRace(raceId: String) = flows.repositoryFlow(isWrite = true) {
         val uid = flows.requireAuth()
         // Preconditions of the race's delete rule before any write: otherwise the subcollections
         // would be gone while the race itself stays.
-        val raceSnapshot = raceRef(raceId).get()
-        if (!raceSnapshot.exists) throw NotFoundException(raceId)
-        val race = raceSnapshot.data<FirestoreRace>().toRace(raceId)
+        val race = readRace(raceId)
         check(canDeleteRace(race, uid)) { "Race $raceId can be deleted only by its creator and only as a draft" }
 
         val participantIds = participantsRef(raceId).get().documents.map { it.id }
@@ -191,29 +212,42 @@ internal class FirestoreRaceRepository(
     override fun addArbiterByCode(raceId: String, code: String) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
         val (normalized, owner) = resolveCode(code)
+        val current = readRace(raceId)
+        val after = current.copy(
+            arbiters = (current.arbiters + owner.uid).distinct(),
+            arbiterInfo = current.arbiterInfo + (owner.uid to ArbiterInfo(name = owner.displayName)),
+        )
         firestore.batch()
             .set(linkProofRef(raceId), FirestoreLinkProof(uid = owner.uid, code = normalized))
             .updateFields(raceRef(raceId)) {
                 "arbiters" to FieldValue.arrayUnion(owner.uid)
                 "arbiterInfo.${owner.uid}" to FirestoreArbiterInfo(name = owner.displayName)
             }
+            .withPublicSnapshot(after)
             .commit()
-        refreshPublicSnapshot(raceId)
     }
 
     override fun removeArbiter(raceId: String, uid: String) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
-        raceRef(raceId).updateFields {
-            "arbiters" to FieldValue.arrayRemove(uid)
-            "arbiterInfo.$uid" to FieldValue.delete
-        }
-        refreshPublicSnapshot(raceId)
+        val current = readRace(raceId)
+        val after = current.copy(arbiters = current.arbiters - uid, arbiterInfo = current.arbiterInfo - uid)
+        firestore.batch()
+            .updateFields(raceRef(raceId)) {
+                "arbiters" to FieldValue.arrayRemove(uid)
+                "arbiterInfo.$uid" to FieldValue.delete
+            }
+            .withPublicSnapshot(after)
+            .commit()
     }
 
     override fun updateArbiterInfo(raceId: String, uid: String, info: ArbiterInfo) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
-        raceRef(raceId).updateFields { "arbiterInfo.$uid" to FirestoreArbiterInfo(info) }
-        refreshPublicSnapshot(raceId)
+        val current = readRace(raceId)
+        val after = current.copy(arbiterInfo = current.arbiterInfo + (uid to info))
+        firestore.batch()
+            .updateFields(raceRef(raceId)) { "arbiterInfo.$uid" to FirestoreArbiterInfo(info) }
+            .withPublicSnapshot(after)
+            .commit()
     }
 
     // ----- checkpoints -----
@@ -228,15 +262,22 @@ internal class FirestoreRaceRepository(
     override fun saveCheckpoint(raceId: String, checkpoint: Checkpoint) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
         val id = checkpoint.id.ifBlank { newId() }
-        checkpointsRef(raceId).document(id).set(FirestoreCheckpoint(checkpoint.copy(id = id)))
-        refreshPublicSnapshot(raceId)
+        val saved = checkpoint.copy(id = id)
+        val race = readRace(raceId)
+        firestore.batch()
+            .set(checkpointsRef(raceId).document(id), FirestoreCheckpoint(saved))
+            .withPublicSnapshot(race, checkpoints = { current -> current.filter { it.id != id } + saved })
+            .commit()
         id
     }
 
     override fun deleteCheckpoint(raceId: String, checkpointId: String) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
-        checkpointsRef(raceId).document(checkpointId).delete()
-        refreshPublicSnapshot(raceId)
+        val race = readRace(raceId)
+        firestore.batch()
+            .delete(checkpointsRef(raceId).document(checkpointId))
+            .withPublicSnapshot(race, checkpoints = { current -> current.filter { it.id != checkpointId } })
+            .commit()
     }
 
     // ----- public page -----
@@ -253,33 +294,32 @@ internal class FirestoreRaceRepository(
 
     override fun publishPublicSnapshot(raceId: String) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
-        writePublicSnapshot(raceId)
+        firestore.batch().withPublicSnapshot(readRace(raceId)).commit()
     }
 
-    /** Rebuilds publicRaces/{raceId} from the current race (or deletes it when not public). */
-    private suspend fun writePublicSnapshot(raceId: String) {
-        val raceSnapshot = raceRef(raceId).get()
-        if (!raceSnapshot.exists) throw NotFoundException(raceId)
-        val race = raceSnapshot.data<FirestoreRace>().toRace(raceId)
-        if (!race.publicPage) {
-            publicRaceRef(raceId).delete()
-            return
-        }
-        val checkpoints = checkpointsRef(raceId).get().documents.map { it.data<FirestoreCheckpoint>().toCheckpoint(it.id) }
-        val published = publicParticipantsRef(raceId).get().documents
-            .map { it.data<FirestorePublicParticipant>().toPublicParticipant(it.id) }
-        val snapshot = buildPublicRaceSnapshot(race, checkpoints, published, Clock.System.now()) ?: return
-        publicRaceRef(raceId).set(FirestorePublicRace(snapshot))
-    }
-
-    private suspend fun refreshPublicSnapshot(raceId: String) {
-        try {
-            writePublicSnapshot(raceId)
-        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log.e(err = e) { "refreshPublicSnapshot($raceId) failed; publishPublicSnapshot repeats it" }
-        }
+    /**
+     * Adds the write of publicRaces/{raceId} for [race] as it is after this batch: the rebuilt
+     * snapshot while publicPage is on, a delete otherwise. The snapshot goes in the same batch as the
+     * change, so a failed write fails both: data removed from the race (publicPage off, an arbiter or
+     * their contact) never stays public while the caller gets Success. [checkpoints] and [published]
+     * map the stored lists to their state after the batch; they are read only for a public race.
+     */
+    private suspend fun WriteBatch.withPublicSnapshot(
+        race: Race,
+        checkpoints: (List<Checkpoint>) -> List<Checkpoint> = { it },
+        published: (List<PublicParticipant>) -> List<PublicParticipant> = { it },
+    ): WriteBatch {
+        val ref = publicRaceRef(race.id)
+        if (!race.publicPage) return delete(ref)
+        val snapshot = buildPublicRaceSnapshot(
+            race = race,
+            checkpoints = checkpoints(checkpointsRef(race.id).get().documents.map { it.data<FirestoreCheckpoint>().toCheckpoint(it.id) }),
+            publishedParticipants = published(
+                publicParticipantsRef(race.id).get().documents.map { it.data<FirestorePublicParticipant>().toPublicParticipant(it.id) }
+            ),
+            now = Clock.System.now(),
+        ) ?: return delete(ref)
+        return set(ref, FirestorePublicRace(snapshot))
     }
 
     // ----- participants -----
@@ -301,27 +341,30 @@ internal class FirestoreRaceRepository(
     override fun saveParticipant(raceId: String, participant: Participant) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
         val id = participant.id.ifBlank { newId() }
-        val existing = if (participant.id.isBlank()) null else readParticipant(raceId, id)
-        val oldUids = existing?.memberUids.orEmpty()
-        val added = participant.memberUids - oldUids.toSet()
-        require(added.isEmpty()) { "Accounts are linked only by invite code (linkMemberByCode)" }
-        val removed = oldUids - participant.memberUids.toSet()
-
-        var batch = firestore.batch().set(participantsRef(raceId).document(id), FirestoreParticipant(participant.copy(id = id)))
-        removed.forEach { batch = batch.delete(membersRef(raceId).document(it)) }
-        batch.commit()
+        val ref = participantsRef(raceId).document(id)
+        // A transaction: accounts come from the stored document as it is at commit time, so a
+        // link made meanwhile by another arbiter is kept (keepLinkedAccounts).
+        firestore.runTransaction {
+            val stored = if (participant.id.isBlank()) null else get(ref).toParticipantOrNull()
+            val toStore = keepLinkedAccounts(participant.copy(id = id), stored)
+            set(ref, FirestoreParticipant(toStore))
+            (stored?.memberUids.orEmpty() - toStore.memberUids.toSet()).forEach { uid ->
+                delete(membersRef(raceId).document(uid))
+            }
+        }
         id
     }
 
     override fun deleteParticipant(raceId: String, participantId: String) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
-        val existing = readParticipant(raceId, participantId)
-        var batch = firestore.batch()
-            .delete(contactRef(raceId, participantId))
-            .delete(publicParticipantsRef(raceId).document(participantId))
-            .delete(participantsRef(raceId).document(participantId))
-        existing?.memberUids.orEmpty().forEach { batch = batch.delete(membersRef(raceId).document(it)) }
-        batch.commit()
+        val ref = participantsRef(raceId).document(participantId)
+        firestore.runTransaction {
+            val stored = get(ref).toParticipantOrNull()
+            delete(contactRef(raceId, participantId))
+            delete(publicParticipantsRef(raceId).document(participantId))
+            delete(ref)
+            stored?.memberUids.orEmpty().forEach { uid -> delete(membersRef(raceId).document(uid)) }
+        }
     }
 
     override fun linkMemberByCode(
@@ -332,34 +375,41 @@ internal class FirestoreRaceRepository(
     ) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
         val (normalized, owner) = resolveCode(code)
-        val participant = readParticipant(raceId, participantId) ?: throw NotFoundException(participantId)
-        val member = participant.members.getOrNull(memberIndex)
-            ?: throw IllegalArgumentException("No member $memberIndex in participant $participantId")
-        if (member.uid == owner.uid) return@repositoryFlow
-        // One account — one crew member per race: members/{uid} holds one participantId, and an
-        // unlink deletes it.
-        check(owner.uid !in participant.memberUids && !membersRef(raceId).document(owner.uid).get().exists) {
-            "Account is already linked to a crew of race $raceId"
+        // A transaction: the check «one account — one crew member per race» (members/{uid} holds one
+        // participantId, and an unlink deletes it) and the write commit together; two arbiters linking
+        // the same account at once cannot both pass it.
+        firestore.runTransaction {
+            val participant = get(participantsRef(raceId).document(participantId)).toParticipantOrNull()
+                ?: throw NotFoundException(participantId)
+            val member = participant.members.getOrNull(memberIndex)
+                ?: throw IllegalArgumentException("No member $memberIndex in participant $participantId")
+            if (member.uid == owner.uid) return@runTransaction
+            check(owner.uid !in participant.memberUids && !get(membersRef(raceId).document(owner.uid)).exists) {
+                "Account is already linked to a crew of race $raceId"
+            }
+            // Replaces a previously linked account in the same commit (one added uid, with the proof).
+            writeMemberUid(raceId, participant, memberIndex, owner.uid, FirestoreLinkProof(owner.uid, normalized))
         }
-        // Replaces a previously linked account in the same batch (one added uid, with the proof).
-        writeMemberUid(raceId, participant, memberIndex, owner.uid, FirestoreLinkProof(owner.uid, normalized))
     }
 
     override fun unlinkMember(raceId: String, participantId: String, memberIndex: Int) =
         flows.repositoryFlow(isWrite = true) {
             flows.requireAuth()
-            val participant = readParticipant(raceId, participantId) ?: throw NotFoundException(participantId)
-            if (participant.members.getOrNull(memberIndex)?.uid != null) {
-                writeMemberUid(raceId, participant, memberIndex, uid = null)
+            firestore.runTransaction {
+                val participant = get(participantsRef(raceId).document(participantId)).toParticipantOrNull()
+                    ?: throw NotFoundException(participantId)
+                if (participant.members.getOrNull(memberIndex)?.uid != null) {
+                    writeMemberUid(raceId, participant, memberIndex, uid = null)
+                }
             }
         }
 
     /**
-     * Sets members[memberIndex].uid and keeps races/{id}/members/{uid} in sync, in one batch: the new
-     * account's membership is created, the replaced account's is deleted. Adding an account needs
-     * [proof], written to private/linkProof in the same batch (rules check it with getAfter).
+     * Sets members[memberIndex].uid and keeps races/{id}/members/{uid} in sync, in the transaction: the
+     * new account's membership is created, the replaced account's is deleted. Adding an account needs
+     * [proof], written to private/linkProof in the same commit (rules check it with getAfter).
      */
-    private suspend fun writeMemberUid(
+    private fun Transaction.writeMemberUid(
         raceId: String,
         participant: Participant,
         memberIndex: Int,
@@ -370,22 +420,17 @@ internal class FirestoreRaceRepository(
         val updated = participant.copy(
             members = participant.members.mapIndexed { i, m -> if (i == memberIndex) m.copy(uid = uid) else m }
         )
-        var batch = firestore.batch()
         if (proof != null) {
-            batch = batch.set(linkProofRef(raceId), proof)
+            set(linkProofRef(raceId), proof)
         }
-        batch = batch.set(participantsRef(raceId).document(participant.id), FirestoreParticipant(updated))
+        set(participantsRef(raceId).document(participant.id), FirestoreParticipant(updated))
         if (uid != null && proof != null) {
-            batch = batch.set(
-                membersRef(raceId).document(uid),
-                FirestoreRaceMember(uid = uid, raceId = raceId, participantId = participant.id),
-            )
+            set(membersRef(raceId).document(uid), FirestoreRaceMember(uid = uid, raceId = raceId, participantId = participant.id))
         }
         if (previousUid != null && previousUid !in updated.memberUids) {
             // An account is linked to one crew per race (linkMemberByCode checks it).
-            batch = batch.delete(membersRef(raceId).document(previousUid))
+            delete(membersRef(raceId).document(previousUid))
         }
-        batch.commit()
     }
 
     override fun observeParticipantContact(raceId: String, participantId: String): Flow<Response<ParticipantContact?>> =
@@ -415,18 +460,20 @@ internal class FirestoreRaceRepository(
         val participants = participantsRef(raceId).get().documents
             .map { it.data<FirestoreParticipant>().toParticipant(it.id) }
         val currentIds = participants.map { it.id }.toSet()
+        val publishedAt = Clock.System.now()
+        val publishedList = participants.map { it.toPublic() }
+        val after = readRace(raceId).copy(participantsPublishedAt = publishedAt)
         var batch = firestore.batch()
         publicParticipantsRef(raceId).get().documents
             .filter { it.id !in currentIds }
             .forEach { batch = batch.delete(it.reference) }
-        participants.forEach { participant ->
-            batch = batch.set(publicParticipantsRef(raceId).document(participant.id), FirestorePublicParticipant(participant.toPublic()))
+        publishedList.forEach { published ->
+            batch = batch.set(publicParticipantsRef(raceId).document(published.id), FirestorePublicParticipant(published))
         }
-        batch = batch.updateFields(raceRef(raceId)) {
-            "participantsPublishedAt" to Clock.System.now().toFirestoreTimestamp()
-        }
-        batch.commit()
-        refreshPublicSnapshot(raceId)
+        batch
+            .updateFields(raceRef(raceId)) { "participantsPublishedAt" to publishedAt.toFirestoreTimestamp() }
+            .withPublicSnapshot(after, published = { publishedList })
+            .commit()
     }
 
     // ----- race chronicles -----
@@ -483,10 +530,17 @@ internal class FirestoreRaceRepository(
 
     // ----- helpers -----
 
-    private suspend fun readParticipant(raceId: String, participantId: String): Participant? {
-        val snapshot = participantsRef(raceId).document(participantId).get()
-        return if (snapshot.exists) snapshot.data<FirestoreParticipant>().toParticipant(snapshot.id) else null
+    private suspend fun readRace(raceId: String): Race {
+        val snapshot = raceRef(raceId).get()
+        if (!snapshot.exists) throw NotFoundException(raceId)
+        return snapshot.data<FirestoreRace>().toRace(raceId)
     }
+
+    private suspend fun readParticipant(raceId: String, participantId: String): Participant? =
+        participantsRef(raceId).document(participantId).get().toParticipantOrNull()
+
+    private fun DocumentSnapshot.toParticipantOrNull(): Participant? =
+        if (exists) data<FirestoreParticipant>().toParticipant(id) else null
 
     /** Normalized code and its owner, or [NotFoundException] for an invalid/unknown code. */
     private suspend fun resolveCode(code: String): Pair<String, InviteCodeOwner> {

@@ -805,6 +805,26 @@ describe("publicRaces (public page snapshot)", () => {
     await assertSucceeds(deleteDoc(doc(as(ARB), publicPath)));
   });
 
+  test("a change and the snapshot are written in one batch (arbiter removes themselves, page off)", async () => {
+    await seedBase({ race: { publicPage: true } });
+    await seed({ [publicPath]: snapshot() });
+    // the arbiter removes themselves: the snapshot without their card goes in the same batch
+    const arb = as(ARB);
+    let batch = writeBatch(arb);
+    batch.update(doc(arb, racePath), { arbiters: [], arbiterInfo: {} });
+    batch.set(doc(arb, publicPath), snapshot({ race: { ...snapshot().race, arbiters: [] } }));
+    await assertSucceeds(batch.commit());
+    // no longer a manager: cannot write it alone
+    await assertFails(setDoc(doc(arb, publicPath), snapshot()));
+    // publicPage off and the snapshot deleted together
+    const org = as(ORG);
+    batch = writeBatch(org);
+    batch.update(doc(org, racePath), { publicPage: false });
+    batch.delete(doc(org, publicPath));
+    await assertSucceeds(batch.commit());
+    expect((await getDoc(doc(unauth(), publicPath))).exists()).toBe(false);
+  });
+
   test("a snapshot for a race that does not exist cannot be written", async () => {
     await seedBase({ race: { publicPage: true } });
     await assertFails(setDoc(doc(as(ORG), "publicRaces/missing"), snapshot({ raceId: "missing" })));

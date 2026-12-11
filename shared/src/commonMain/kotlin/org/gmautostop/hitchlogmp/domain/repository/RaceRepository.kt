@@ -69,8 +69,9 @@ interface RaceRepository {
 
     /**
      * Managers: rebuilds the public snapshot from the race, checkpoints and the published list,
-     * or deletes it when publicPage is off. Writes below call it automatically (a failure there
-     * is only logged); this is for «Обновить публичную страницу».
+     * or deletes it when publicPage is off. Writes below update the snapshot in the same batch (a
+     * failure fails the write); this is for «Обновить публичную страницу» — e.g. after concurrent
+     * edits left it a step behind.
      */
     fun publishPublicSnapshot(raceId: String): Flow<Response<Unit>>
 
@@ -92,9 +93,10 @@ interface RaceRepository {
     fun observeMyParticipant(raceId: String): Flow<Response<Participant?>>
 
     /**
-     * Managers: creates (empty id) or replaces a participant. Accounts cannot be added here — only
-     * by [linkMemberByCode]; removing a member's uid (or the member) unlinks the account.
-     * Returns the id.
+     * Managers: creates (empty id) or replaces a participant. `members[].uid` of [participant] are
+     * ignored: linked accounts are kept from the stored document (by member position) and change only
+     * by [linkMemberByCode] / [unlinkMember]; removing a member from the end of the list unlinks its
+     * account. Returns the id.
      */
     fun saveParticipant(raceId: String, participant: Participant): Flow<Response<String>>
 
