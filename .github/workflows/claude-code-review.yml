@@ -36,6 +36,8 @@ jobs:
       - name: Claude review
         uses: anthropics/claude-code-action@v1
         with:
+          # Без Claude GitHub App: встроенный токен, комментарии от github-actions[bot]
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # Вместо подписки можно платить по API: закомментируйте строку выше и раскомментируйте ниже
           # anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
