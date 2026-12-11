@@ -36,7 +36,9 @@ import kotlin.uuid.Uuid
 /**
  * Firestore implementation of [RaceRepository]. Layout and rules: firestore.rules,
  * docs/RACE_SERVICE_ARCHITECTURE.md §4. Accounts get into arbiters / memberUids only together
- * with a [FirestoreLinkProof] (the invite code they were found by), one account per write.
+ * with a [FirestoreLinkProof] (the invite code they were found by), one account per write. The
+ * proof is written to the managers-only `races/{raceId}/private/linkProof` in the same batch —
+ * never into the race or participant documents, which participants and the public read.
  */
 @OptIn(ExperimentalUuidApi::class)
 internal class FirestoreRaceRepository(
@@ -53,6 +55,7 @@ internal class FirestoreRaceRepository(
     private fun contactRef(raceId: String, participantId: String) =
         firestore.document("races/$raceId/participants/$participantId/private/contact")
     private fun codeRef(code: String) = firestore.collection("userCodes").document(code)
+    private fun linkProofRef(raceId: String) = firestore.document("races/$raceId/private/linkProof")
 
     private fun newId() = Uuid.random().toString()
 
@@ -124,6 +127,7 @@ internal class FirestoreRaceRepository(
         participantIds.forEach { id ->
             batch = batch.delete(contactRef(raceId, id)).delete(participantsRef(raceId).document(id))
         }
+        batch = batch.delete(linkProofRef(raceId))
         // The race last: subcollection rules check the race document.
         batch.commit()
         raceRef(raceId).delete()
@@ -132,11 +136,13 @@ internal class FirestoreRaceRepository(
     override fun addArbiterByCode(raceId: String, code: String) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
         val (normalized, owner) = resolveCode(code)
-        raceRef(raceId).updateFields {
-            "arbiters" to FieldValue.arrayUnion(owner.uid)
-            "arbiterInfo.${owner.uid}" to FirestoreArbiterInfo(name = owner.displayName)
-            "linkProof" to FirestoreLinkProof(uid = owner.uid, code = normalized)
-        }
+        firestore.batch()
+            .set(linkProofRef(raceId), FirestoreLinkProof(uid = owner.uid, code = normalized))
+            .updateFields(raceRef(raceId)) {
+                "arbiters" to FieldValue.arrayUnion(owner.uid)
+                "arbiterInfo.${owner.uid}" to FirestoreArbiterInfo(name = owner.displayName)
+            }
+            .commit()
     }
 
     override fun removeArbiter(raceId: String, uid: String) = flows.repositoryFlow(isWrite = true) {
@@ -250,7 +256,8 @@ internal class FirestoreRaceRepository(
 
     /**
      * Sets members[memberIndex].uid and keeps race.memberUids in sync, in one batch. Adding an
-     * account needs [proof] in both documents (rules). Returns the written participant.
+     * account needs [proof], written to private/linkProof in the same batch (rules check it with
+     * getAfter). Returns the written participant.
      */
     private suspend fun writeMemberUid(
         raceId: String,
@@ -264,12 +271,12 @@ internal class FirestoreRaceRepository(
             members = participant.members.mapIndexed { i, m -> if (i == memberIndex) m.copy(uid = uid) else m }
         )
         var batch = firestore.batch()
-            .set(participantsRef(raceId).document(participant.id), FirestoreParticipant(updated, proof))
+        if (proof != null) {
+            batch = batch.set(linkProofRef(raceId), proof)
+        }
+        batch = batch.set(participantsRef(raceId).document(participant.id), FirestoreParticipant(updated))
         if (uid != null && proof != null) {
-            batch = batch.updateFields(raceRef(raceId)) {
-                "memberUids" to FieldValue.arrayUnion(uid)
-                "linkProof" to proof
-            }
+            batch = batch.updateFields(raceRef(raceId)) { "memberUids" to FieldValue.arrayUnion(uid) }
         } else if (previousUid != null && previousUid !in updated.memberUids) {
             // Assumes an account is linked to one crew per race (the console checks it).
             batch = batch.updateFields(raceRef(raceId)) { "memberUids" to FieldValue.arrayRemove(previousUid) }

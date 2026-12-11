@@ -33,8 +33,9 @@ private inline fun <reified E : Enum<E>> parseEnum(value: String?, default: E): 
     enumValues<E>().firstOrNull { it.name == value } ?: default
 
 /**
- * Proof that an account was added by its invite code: the rules let a write add at most one uid
- * to arbiters / memberUids, and only together with an existing `userCodes/{code}` of that uid.
+ * Proof that an account was added by its invite code (`races/{raceId}/private/linkProof`, managers
+ * only): the rules let a write add at most one uid to arbiters / memberUids, and only when this
+ * document, written in the same batch, points to an existing `userCodes/{code}` of that uid.
  */
 @Serializable
 internal data class FirestoreLinkProof(
@@ -200,16 +201,14 @@ internal data class FirestoreParticipant(
     /** Derived from members[].sex. */
     val category: String = CrewCategory.MIXED.name,
     val chronicleMode: String = ChronicleMode.APP.name,
-    val linkProof: FirestoreLinkProof? = null,
 ) {
-    constructor(from: Participant, linkProof: FirestoreLinkProof? = null) : this(
+    constructor(from: Participant) : this(
         id = from.id,
         raceNumber = from.raceNumber,
         members = from.members.map(::FirestoreCrewMember),
         memberUids = from.memberUids,
         category = from.category.name,
         chronicleMode = from.chronicleMode.name,
-        linkProof = linkProof,
     )
 
     fun toParticipant(documentId: String = id) = Participant(

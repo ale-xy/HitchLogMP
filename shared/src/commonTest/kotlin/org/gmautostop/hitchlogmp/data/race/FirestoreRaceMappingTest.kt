@@ -76,7 +76,6 @@ class FirestoreRaceMappingTest {
         val stored = FirestoreParticipant(participant)
         assertEquals(listOf("u1"), stored.memberUids)
         assertEquals(CrewCategory.MIXED.name, stored.category)
-        assertNull(stored.linkProof)
         assertEquals(participant, stored.toParticipant())
         assertEquals(ChronicleMode.APP, stored.toParticipant().chronicleMode)
     }

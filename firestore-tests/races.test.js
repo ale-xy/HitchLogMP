@@ -125,6 +125,16 @@ const recordData = () => ({
 });
 
 const proof = (uid) => ({ uid, code: CODES[uid] });
+const proofPath = `${racePath}/private/linkProof`;
+
+// A link by invite code: the proof goes to the managers-only races/{id}/private/linkProof in the
+// same batch as the writes that add the uid (rules check it with getAfter).
+async function linkBatch(db, proofData, addWrites) {
+  const batch = writeBatch(db);
+  if (proofData) batch.set(doc(db, proofPath), proofData);
+  addWrites(batch, db);
+  return batch.commit();
+}
 
 async function seed(paths) {
   await env.withSecurityRulesDisabled(async (ctx) => {
@@ -269,37 +279,70 @@ describe("races: create, update, delete", () => {
     await assertFails(updateDoc(doc(as(ORG), racePath), { startAt: "завтра" }));
   });
 
-  test("arbiters are added one at a time by invite code (linkProof)", async () => {
+  test("arbiters are added one at a time by invite code (private linkProof)", async () => {
     const db = as(ARB);
+    const addArbiters = (arbiters, extra = {}) => (batch) =>
+      batch.update(doc(db, racePath), { arbiters, ...extra });
     // without proof
     await assertFails(updateDoc(doc(db, racePath), { arbiters: [ARB, STRANGER] }));
+    await assertFails(linkBatch(db, null, addArbiters([ARB, STRANGER])));
+    // proof on someone else's code: uid of STRANGER, code of PARTNER
+    await assertFails(linkBatch(db, { uid: STRANGER, code: CODES[PARTNER] }, addArbiters([ARB, STRANGER])));
     // proof of another account
-    await assertFails(
-      updateDoc(doc(db, racePath), { arbiters: [ARB, STRANGER], linkProof: proof(PARTNER) }),
-    );
+    await assertFails(linkBatch(db, proof(PARTNER), addArbiters([ARB, STRANGER])));
     // code that does not exist
-    await assertFails(
-      updateDoc(doc(db, racePath), { arbiters: [ARB, STRANGER], linkProof: { uid: STRANGER, code: "ZZZZ2222" } }),
-    );
+    await assertFails(linkBatch(db, { uid: STRANGER, code: "ZZZZ2222" }, addArbiters([ARB, STRANGER])));
     // two at once
-    await assertFails(
-      updateDoc(doc(db, racePath), { arbiters: [ARB, STRANGER, PARTNER], linkProof: proof(STRANGER) }),
-    );
+    await assertFails(linkBatch(db, proof(STRANGER), addArbiters([ARB, STRANGER, PARTNER])));
     // anonymous accounts have no code
-    await assertFails(updateDoc(doc(db, racePath), { arbiters: [ARB, ANON], linkProof: { uid: ANON, code: "ANON2345" } }));
+    await assertFails(linkBatch(db, { uid: ANON, code: "ANON2345" }, addArbiters([ARB, ANON])));
+    // the proof must not be stored in the race document (it is readable by participants/public)
+    await assertFails(updateDoc(doc(db, racePath), { arbiters: [ARB, STRANGER], linkProof: proof(STRANGER) }));
+    await assertFails(
+      linkBatch(db, proof(STRANGER), addArbiters([ARB, STRANGER], { linkProof: proof(STRANGER) })),
+    );
     // correct
     await assertSucceeds(
-      updateDoc(doc(db, racePath), {
-        arbiters: [ARB, STRANGER],
-        "arbiterInfo.stranger-uid": { name: "Имя", contact: null },
-        linkProof: proof(STRANGER),
-      }),
+      linkBatch(db, proof(STRANGER), addArbiters([ARB, STRANGER], { "arbiterInfo.stranger-uid": { name: "Имя", contact: null } })),
     );
     // removal needs no proof (the card goes together with the uid)
     await assertFails(updateDoc(doc(as(ORG), racePath), { arbiters: [STRANGER] }));
     await assertSucceeds(
       updateDoc(doc(as(ORG), racePath), { arbiters: [STRANGER], arbiterInfo: { [STRANGER]: { name: "Имя" } } }),
     );
+  });
+
+  test("the invite code of a link is seen only by managers", async () => {
+    await seedBase({ race: { publicPage: true } });
+    await assertSucceeds(
+      linkBatch(as(ARB), proof(PARTNER), (batch, db) => {
+        batch.update(doc(db, participantPath), {
+          memberUids: [MEMBER, PARTNER],
+          members: participantData([MEMBER, PARTNER]).members,
+        });
+        batch.update(doc(db, racePath), { memberUids: [MEMBER, PARTNER] });
+      }),
+    );
+    const code = CODES[PARTNER];
+    // public reader and participants: the race, their crew and the published list have no code
+    for (const db of [unauth(), as(MEMBER), as(PARTNER)]) {
+      const race = await assertSucceeds(getDoc(doc(db, racePath)));
+      expect(JSON.stringify(race.data())).not.toContain(code);
+      expect(race.data().linkProof).toBeUndefined();
+      await assertFails(getDoc(doc(db, proofPath)));
+      await assertFails(getDocs(collection(db, `${racePath}/private`)));
+    }
+    for (const uid of [MEMBER, PARTNER]) {
+      const crew = await assertSucceeds(getDoc(doc(as(uid), participantPath)));
+      expect(JSON.stringify(crew.data())).not.toContain(code);
+    }
+    await assertFails(getDoc(doc(as(ORG2), proofPath)));
+    await assertFails(getDoc(doc(as(STRANGER), proofPath)));
+    // managers read it (they typed the code themselves)
+    await assertSucceeds(getDoc(doc(as(ORG), proofPath)));
+    await assertSucceeds(getDoc(doc(as(ARB), proofPath)));
+    // nobody else writes it
+    await assertFails(setDoc(doc(as(MEMBER), proofPath), proof(MEMBER)));
   });
 
   test("arbiter cards (name, contact): managers write them, only for the race's arbiters", async () => {
@@ -324,9 +367,11 @@ describe("races: create, update, delete", () => {
 
   test("race memberUids get new accounts only by invite code", async () => {
     const db = as(ARB);
+    const addMembers = (memberUids) => (batch) => batch.update(doc(db, racePath), { memberUids });
     await assertFails(updateDoc(doc(db, racePath), { memberUids: [MEMBER, PARTNER] }));
-    await assertFails(updateDoc(doc(db, racePath), { memberUids: [MEMBER, ANON], linkProof: { uid: ANON, code: "ANON2345" } }));
-    await assertSucceeds(updateDoc(doc(db, racePath), { memberUids: [MEMBER, PARTNER], linkProof: proof(PARTNER) }));
+    await assertFails(linkBatch(db, { uid: PARTNER, code: CODES[STRANGER] }, addMembers([MEMBER, PARTNER])));
+    await assertFails(linkBatch(db, { uid: ANON, code: "ANON2345" }, addMembers([MEMBER, ANON])));
+    await assertSucceeds(linkBatch(db, proof(PARTNER), addMembers([MEMBER, PARTNER])));
     await assertSucceeds(updateDoc(doc(db, racePath), { memberUids: [PARTNER] }));
   });
 
@@ -438,27 +483,25 @@ describe("race subcollections: write", () => {
   test("participants: managers create and edit; accounts are linked by invite code only", async () => {
     const db = as(ARB);
     await assertSucceeds(setDoc(doc(db, `${racePath}/participants/p2`), participantData([], { id: "p2" })));
-    await assertFails(
-      setDoc(doc(db, `${racePath}/participants/p3`), participantData([STRANGER], { id: "p3" })),
-    );
-    await assertSucceeds(
-      setDoc(doc(db, `${racePath}/participants/p3`), {
-        ...participantData([STRANGER], { id: "p3" }),
-        linkProof: proof(STRANGER),
-      }),
-    );
+    const p3 = participantData([STRANGER], { id: "p3" });
+    const createP3 = (extra = {}) => (batch) =>
+      batch.set(doc(db, `${racePath}/participants/p3`), { ...p3, ...extra });
+    await assertFails(setDoc(doc(db, `${racePath}/participants/p3`), p3));
+    await assertFails(linkBatch(db, { uid: STRANGER, code: CODES[MEMBER] }, createP3()));
+    // the proof is not stored in the participant document (crew members read it)
+    await assertFails(linkBatch(db, proof(STRANGER), createP3({ linkProof: proof(STRANGER) })));
+    await assertSucceeds(linkBatch(db, proof(STRANGER), createP3()));
     // second member of an existing crew
-    await assertFails(updateDoc(doc(db, participantPath), { memberUids: [MEMBER, PARTNER] }));
-    await assertFails(
-      updateDoc(doc(db, participantPath), { memberUids: [MEMBER, ANON], linkProof: { uid: ANON, code: "ANON2345" } }),
-    );
-    await assertSucceeds(
-      updateDoc(doc(db, participantPath), {
-        memberUids: [MEMBER, PARTNER],
-        "members": participantData([MEMBER, PARTNER]).members,
-        linkProof: proof(PARTNER),
-      }),
-    );
+    const addPartner = (uid) => (batch) =>
+      batch.update(doc(db, participantPath), {
+        memberUids: [MEMBER, uid],
+        members: participantData([MEMBER, uid]).members,
+      });
+    // the stale proof (STRANGER) does not prove PARTNER
+    await assertFails(addPartner(PARTNER)(writeBatch(db)).commit());
+    await assertFails(linkBatch(db, { uid: PARTNER, code: CODES[STRANGER] }, addPartner(PARTNER)));
+    await assertFails(linkBatch(db, { uid: ANON, code: "ANON2345" }, addPartner(ANON)));
+    await assertSucceeds(linkBatch(db, proof(PARTNER), addPartner(PARTNER)));
     // unlink without proof
     await assertSucceeds(updateDoc(doc(as(ORG), participantPath), { memberUids: [MEMBER] }));
     await assertSucceeds(deleteDoc(doc(db, `${racePath}/participants/p2`)));

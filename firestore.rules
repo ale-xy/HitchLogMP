@@ -14,6 +14,8 @@ rules_version = '2';
 //   races/{raceId}                               createdBy, arbiters[uid], arbiterInfo{uid: {name, contact}},
 //                                                memberUids[uid], status, publicPage, startAt,
 //                                                controlEndsAt, legend{...}, ...
+//   races/{raceId}/private/linkProof             uid, code — proof of the last link by invite code,
+//                                                managers only
 //   races/{raceId}/checkpoints/{cpId}
 //   races/{raceId}/participants/{pid}            members[], memberUids[], raceNumber, ...
 //   races/{raceId}/participants/{pid}/private/contact   phone — race managers only
@@ -83,24 +85,34 @@ service cloud.firestore {
         && isOptionalTimestamp(data, 'controlEndsAt');
     }
 
+    // Accounts get into a race (arbiters, participants' memberUids, race.memberUids) only by
+    // invite code (§5.1): a write may add at most one uid to such a list, and the same batch must
+    // write races/{raceId}/private/linkProof {uid, code} pointing to an existing userCodes/{code}
+    // of that uid (checked with getAfter). The proof lives in a managers-only document: the code
+    // must never get into documents read by participants or the public. Anonymous accounts
+    // cannot create codes, so they can never be linked.
+    function linkProofProves(raceId, added) {
+      let proof = getAfter(/databases/$(database)/documents/races/$(raceId)/private/linkProof);
+      return proof != null
+        && proof.data.uid is string
+        && proof.data.code is string
+        && added.hasOnly([proof.data.uid])
+        && exists(/databases/$(database)/documents/userCodes/$(proof.data.code))
+        && get(/databases/$(database)/documents/userCodes/$(proof.data.code)).data.uid == proof.data.uid;
+    }
+
+    function addedUidsProven(raceId, before, after, field) {
+      let added = after.get(field, []).toSet().difference(before.get(field, []).toSet());
+      return added.size() == 0 || (added.size() == 1 && linkProofProves(raceId, added));
+    }
+
+    function noLinkProofField(data) {
+      return !('linkProof' in data);
+    }
+
     // Stored status: DRAFT → PUBLISHED → CLOSED; a closed race can be reopened. Back to DRAFT is
     // not allowed: a draft can be deleted, a published race may already have chronicles.
     // RUNNING / JUDGING are not stored — derived from startAt / controlEndsAt (effectiveStatus).
-    // Accounts get into a race (arbiters, participants' memberUids, race.memberUids) only by
-    // invite code (§5.1): a write may add at most one uid to such a list, and it must carry
-    // linkProof {uid, code} with an existing userCodes/{code} of that uid. Anonymous accounts
-    // cannot create codes, so they can never be linked.
-    function addedUidsProven(before, after, field) {
-      let added = after.get(field, []).toSet().difference(before.get(field, []).toSet());
-      return added.size() == 0
-        || (added.size() == 1
-          && after.get('linkProof', null) != null
-          && added.hasOnly([after.linkProof.uid])
-          && after.linkProof.code is string
-          && exists(/databases/$(database)/documents/userCodes/$(after.linkProof.code))
-          && get(/databases/$(database)/documents/userCodes/$(after.linkProof.code)).data.uid == after.linkProof.uid);
-    }
-
     function validStatusChange(before, after) {
       return before == after
         || (before == 'DRAFT' && after == 'PUBLISHED')
@@ -116,16 +128,23 @@ service cloud.firestore {
         && request.resource.data.status == 'DRAFT'
         && request.resource.data.arbiters == []
         && request.resource.data.memberUids == []
+        && noLinkProofField(request.resource.data)
         && validRace(request.resource.data);
       allow update: if isManagerOf(resource.data)
         && request.resource.data.createdBy == resource.data.createdBy
         && validRace(request.resource.data)
         && validStatusChange(resource.data.status, request.resource.data.status)
-        && addedUidsProven(resource.data, request.resource.data, 'arbiters')
-        && addedUidsProven(resource.data, request.resource.data, 'memberUids');
+        && noLinkProofField(request.resource.data)
+        && addedUidsProven(raceId, resource.data, request.resource.data, 'arbiters')
+        && addedUidsProven(raceId, resource.data, request.resource.data, 'memberUids');
       allow delete: if signedIn()
         && resource.data.createdBy == request.auth.uid
         && resource.data.status == 'DRAFT';
+
+      // Managers-only documents of the race: private/linkProof {uid, code} (see linkProofProves).
+      match /private/{docId} {
+        allow read, write: if isManagerOf(raceData(raceId));
+      }
 
       match /checkpoints/{checkpointId} {
         allow read: if canReadRace(raceData(raceId));
@@ -144,10 +163,12 @@ service cloud.firestore {
           || isManagerOf(raceData(raceId));
         allow create: if isManagerOf(raceData(raceId))
           && request.resource.data.memberUids is list
-          && addedUidsProven({}, request.resource.data, 'memberUids');
+          && noLinkProofField(request.resource.data)
+          && addedUidsProven(raceId, {}, request.resource.data, 'memberUids');
         allow update: if isManagerOf(raceData(raceId))
           && request.resource.data.memberUids is list
-          && addedUidsProven(resource.data, request.resource.data, 'memberUids');
+          && noLinkProofField(request.resource.data)
+          && addedUidsProven(raceId, resource.data, request.resource.data, 'memberUids');
         allow delete: if isManagerOf(raceData(raceId));
 
         // Contacts (phone): only the race's managers.
