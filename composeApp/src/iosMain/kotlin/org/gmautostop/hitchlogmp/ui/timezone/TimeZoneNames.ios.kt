@@ -10,6 +10,7 @@ import platform.Foundation.NSTimeZoneNameStyle
 import platform.Foundation.compare
 import platform.Foundation.create
 import platform.Foundation.localeWithLocaleIdentifier
+import platform.Foundation.localizedName
 import platform.Foundation.timeZoneWithName
 import kotlin.concurrent.AtomicReference
 

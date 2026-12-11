@@ -1,11 +1,15 @@
 package org.gmautostop.hitchlogmp
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.number
 import platform.Foundation.NSCalendar
 import platform.Foundation.NSData
 import platform.Foundation.NSDateComponents
@@ -27,11 +31,11 @@ actual fun getPlatform(): Platform = IOSPlatform()
 actual fun formatDateLocale(date: LocalDate): String {
     val components = NSDateComponents().apply {
         year = date.year.toLong()
-        month = date.month.value.toLong()
-        day = date.dayOfMonth.toLong()
+        month = date.month.number.toLong()
+        day = date.day.toLong()
     }
     val nsDate = NSCalendar.currentCalendar.dateFromComponents(components)
-        ?: return "${date.dayOfMonth}.${date.month.value}.${date.year}"
+        ?: return "${date.day}.${date.month.number}.${date.year}"
     return NSDateFormatter().apply { dateFormat = "d MMMM yyyy, EEEE" }.stringFromDate(nsDate)
 }
 
@@ -80,5 +84,5 @@ actual fun getAppVersion(): String? = null
 
 @Composable
 actual fun androidx.compose.ui.Modifier.platformWindowInsetsPadding(): androidx.compose.ui.Modifier {
-    return this.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)
+    return this.windowInsetsPadding(WindowInsets.safeDrawing)
 }
