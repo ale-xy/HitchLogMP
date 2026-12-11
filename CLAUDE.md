@@ -70,6 +70,10 @@ webConsole/
 - Tests: `./gradlew :shared:testDebugUnitTest :composeApp:testDebugUnitTest :webConsole:jsTest`
   (`:webConsole:jsTest` runs in headless Chrome)
 - Firestore rules tests: `cd firestore-tests && npm install && npm test` (needs Java 21+, starts the Firestore emulator)
+- `FirestoreRaceRepository` on the emulators: `shared/emulator-tests/run.sh` (Firebase CLI, Java 21+, Chrome) — starts
+  Firestore + Auth emulators (`firebase.emulator-tests.json`, ports 8180/9199, demo project, real `firestore.rules`) and
+  runs `:shared:jsBrowserEmulatorTest`: jsTest classes `*EmulatorTest`, excluded from `:shared:jsTest`. Each test user is
+  its own Firebase app signed in to the Auth emulator; seeding/checks go through an admin app with the emulator's `owner` token
 - Cloud Functions (`functions/`, TypeScript — not a Gradle module): `cd functions && npm test`, `npm run test:emulator`
 
 ### Web console (`:webConsole`)
