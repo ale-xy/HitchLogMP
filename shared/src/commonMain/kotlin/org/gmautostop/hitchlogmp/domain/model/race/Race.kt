@@ -43,6 +43,8 @@ data class Race(
     /** When the participant list was last published to publicParticipants; null — never. */
     val participantsPublishedAt: Instant? = null,
     val legend: Legend = Legend(),
+    /** True while the race is being deleted; hides it from lists until cleanup finishes. */
+    val deleting: Boolean = false,
 ) {
     fun isManager(uid: String): Boolean = uid == createdBy || uid in arbiters
     fun isArbiter(uid: String): Boolean = uid in arbiters

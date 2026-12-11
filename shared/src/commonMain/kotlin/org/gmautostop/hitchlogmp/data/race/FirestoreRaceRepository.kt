@@ -93,8 +93,8 @@ internal class FirestoreRaceRepository(
     override fun observeManagedRaces(): Flow<Response<List<Race>>> =
         flows.authenticatedSnapshot(emptyValue = emptyList(), errorMessage = "observeManagedRaces error") { uid ->
             combine(
-                racesRef.where { "arbiters" contains uid }.snapshots.map { it.toRaces() },
-                racesRef.where { "createdBy" equalTo uid }.snapshots.map { it.toRaces() },
+                racesRef.where { "arbiters" contains uid }.where { "deleting" equalTo false }.snapshots.map { it.toRaces() },
+                racesRef.where { "createdBy" equalTo uid }.where { "deleting" equalTo false }.snapshots.map { it.toRaces() },
             ) { asArbiter, asCreator -> sortRaces((asArbiter + asCreator).distinctBy { it.id }) }
         }
 
@@ -117,7 +117,7 @@ internal class FirestoreRaceRepository(
                                     log.w { "observeMyRaces: race $raceId skipped: ${error.message}" }
                                     emit(null)
                                 }
-                        }) { races -> sortRaces(races.filterNotNull()) }
+                        }) { races -> sortRaces(races.filterNotNull().filter { !it.deleting }) }
                     }
                 }
         }
@@ -188,6 +188,11 @@ internal class FirestoreRaceRepository(
         // would be gone while the race itself stays.
         val race = readRace(raceId)
         check(canDeleteRace(race, uid)) { "Race $raceId can be deleted only by its creator and only as a draft" }
+
+        // Step 1: Mark the race as "deleting" so it disappears from lists immediately.
+        // If the process crashes here, the race has deleting=true and won't appear in queries.
+        // A retry or cleanup job can finish the remaining work.
+        firestore.batch().updateFields(raceRef(raceId)) { "deleting" to true }.commit()
 
         val participantIds = participantsRef(raceId).get().documents.map { it.id }
         val refs = buildList {

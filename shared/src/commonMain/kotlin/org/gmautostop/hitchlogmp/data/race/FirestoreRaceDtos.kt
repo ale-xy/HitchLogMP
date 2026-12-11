@@ -112,6 +112,8 @@ internal data class FirestoreRace(
     val controlEndsAt: Timestamp? = null,
     val participantsPublishedAt: Timestamp? = null,
     val legend: FirestoreLegend = FirestoreLegend(),
+    /** True while the race is being deleted; hides it from lists until cleanup finishes. */
+    val deleting: Boolean = false,
 ) {
     constructor(from: Race) : this(
         id = from.id,
@@ -128,6 +130,7 @@ internal data class FirestoreRace(
         controlEndsAt = from.controlEndsAt?.toFirestoreTimestamp(),
         participantsPublishedAt = from.participantsPublishedAt?.toFirestoreTimestamp(),
         legend = FirestoreLegend(from.legend),
+        deleting = from.deleting,
     )
 
     /** [documentId] wins over the stored id field. */
@@ -146,6 +149,7 @@ internal data class FirestoreRace(
         controlEndsAt = controlEndsAt?.toKotlinInstant(),
         participantsPublishedAt = participantsPublishedAt?.toKotlinInstant(),
         legend = legend.toLegend(),
+        deleting = deleting,
     )
 }
 
