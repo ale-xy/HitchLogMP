@@ -15,6 +15,6 @@ class MainApplication : Application(), KoinComponent {
             androidLogger()
             androidContext(this@MainApplication)
         }
-        Initializer.onApplicationStart()
+        Initializer.onApplicationStart(BuildConfig.GOOGLE_SERVER_CLIENT_ID)
     }
 }

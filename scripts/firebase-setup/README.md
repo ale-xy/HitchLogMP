@@ -102,13 +102,22 @@ ORGANIZER_UID=<uid из Firebase Auth> scripts/firebase-setup/setup.sh --env dev
    он нужен веб-консоли (кнопка «Войти через Google», `signInWithPopup`). В веб-версии приложения
    кнопки Google нет (`isGoogleAuthUiSupported() = false` в `Platform.js.kt`).
    Включить: Firebase Console → Authentication → Sign-in method → Add new provider → Google
-   (Firebase сам создаст OAuth-клиент и consent screen; указать support email). Для приложения,
-   которое ходит в dev, нужен dev-клиент Google вместо прописанного prod-клиента.
+   (Firebase сам создаст OAuth-клиент и consent screen; указать support email). Debug-сборка
+   Android, которая ходит в dev, берёт dev-клиент `383298487304-9gmi…` (`composeApp/build.gradle.kts`,
+   `GOOGLE_SERVER_CLIENT_ID`).
 2. **Инициализация Authentication**, если раздел `auth` сообщает «Firebase Auth is not initialized»:
    Firebase Console → Authentication → Get started. Затем `--apply --only auth`.
 3. **Регистрация приложений Android и iOS** и SHA-отпечатков Android (debug и release keystore —
    release SHA-1 указан в `CLAUDE.md`): Firebase Console → Project settings → Your apps. Скачать
    `google-services.json` / `GoogleService-Info.plist` (в git не кладутся).
+   Dev (2026-12-11): Android-приложение `org.gmautostop.hitchlogmp.debug`
+   (`1:383298487304:android:ed6b4920a171a153633dbd`) с SHA-1/SHA-256 debug keystore
+   (`~/.android/debug.keystore`; у каждого разработчика свой — добавить:
+   `firebase apps:android:sha:create <appId> <sha> --project hitchlogmp-dev`). Его конфиг кладётся в
+   `composeApp/src/debug/google-services.json`:
+   `mkdir -p composeApp/src/debug && firebase apps:sdkconfig ANDROID 1:383298487304:android:ed6b4920a171a153633dbd --project hitchlogmp-dev -o composeApp/src/debug/google-services.json`
+   (папку CLI сам не создаёт: без `mkdir` — «An unexpected error has occurred»).
+   С ним debug-сборки ходят в dev (название «GMA Hitchlog (dev)»), без него — в prod, как раньше.
 4. **API-ключи.** Firebase создаёт ключи автоматически при регистрации приложений. Вручную в
    Console → APIs & Services → Credentials:
    - веб-ключ (`Browser key (auto created by Firebase)`): Application restrictions → HTTP referrers,

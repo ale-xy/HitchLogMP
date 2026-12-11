@@ -15,7 +15,8 @@ class FirebaseProjectConfig(
  *
  * Two projects: `prod` (`hitchlogmp`, branch `master`) and `dev` (`hitchlogmp-dev`, branch `develop`).
  * The web build picks one by `FIREBASE_ENV` (see `composeApp/webpack.config.d/firebase-env.js`);
- * Android and iOS use prod for now.
+ * Android reads its project from google-services.json (debug builds: dev, if
+ * composeApp/src/debug/google-services.json exists); iOS uses prod.
  *
  * Secret values (apiKey, gcmSenderId, applicationId) are stored separately:
  * - Local dev: local.properties
