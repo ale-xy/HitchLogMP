@@ -6,22 +6,34 @@ import kotlin.test.assertEquals
 class ConsoleRouteTest {
     @Test
     fun parsesKnownRoutes() {
+        assertEquals(ConsoleRoute.Races, ConsoleRoute.parse("#/races"))
+        assertEquals(ConsoleRoute.Races, ConsoleRoute.parse("races/"))
         assertEquals(ConsoleRoute.Logs, ConsoleRoute.parse("#/logs"))
         assertEquals(ConsoleRoute.Logs, ConsoleRoute.parse("#/logs/"))
         assertEquals(ConsoleRoute.Logs, ConsoleRoute.parse("logs"))
+        assertEquals(ConsoleRoute.RaceSettings("abc_1-X"), ConsoleRoute.parse("#/races/abc_1-X/settings"))
+    }
+
+    @Test
+    fun raceWithoutSectionOpensSettings() {
+        assertEquals(ConsoleRoute.RaceSettings("r1"), ConsoleRoute.parse("#/races/r1"))
     }
 
     @Test
     fun emptyOrUnknownGivesDefault() {
+        assertEquals(ConsoleRoute.Races, ConsoleRoute.Default)
         assertEquals(ConsoleRoute.Default, ConsoleRoute.parse(""))
         assertEquals(ConsoleRoute.Default, ConsoleRoute.parse("#"))
         assertEquals(ConsoleRoute.Default, ConsoleRoute.parse("#/nope"))
+        assertEquals(ConsoleRoute.Default, ConsoleRoute.parse("#/races/r1/legend"))
+        assertEquals(ConsoleRoute.Default, ConsoleRoute.parse("#/races/bad id/settings"))
     }
 
     @Test
     fun hashRoundTrip() {
-        val hash = ConsoleRoute.toHash(ConsoleRoute.Logs)
-        assertEquals("#/logs", hash)
-        assertEquals(ConsoleRoute.Logs, ConsoleRoute.parse(hash))
+        listOf(ConsoleRoute.Races, ConsoleRoute.Logs, ConsoleRoute.RaceSettings("r1")).forEach { route ->
+            assertEquals(route, ConsoleRoute.parse(ConsoleRoute.toHash(route)))
+        }
+        assertEquals("#/races/r1/settings", ConsoleRoute.toHash(ConsoleRoute.RaceSettings("r1")))
     }
 }

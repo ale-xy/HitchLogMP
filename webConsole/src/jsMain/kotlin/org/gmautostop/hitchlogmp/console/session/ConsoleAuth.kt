@@ -18,6 +18,12 @@ interface ConsoleAuth {
      */
     val users: Flow<User?>
 
+    /**
+     * Id of the user the repositories currently see (`AuthService.currentUser`). It can lag behind
+     * [users] for a moment after sign-in; per-user queries wait for it.
+     */
+    val repositoryUserIds: Flow<String?>
+
     suspend fun signIn(email: String, password: String)
 
     /** Google account in a popup window. The project needs the Google provider enabled. */
@@ -29,6 +35,8 @@ interface ConsoleAuth {
 class FirebaseConsoleAuth(private val authService: AuthService) : ConsoleAuth {
     // Not AuthService.currentUser: that StateFlow starts with null before the session is restored.
     override val users: Flow<User?> = authService.auth.authStateChanged.map { it?.toUser() }
+
+    override val repositoryUserIds: Flow<String?> = authService.currentUser.map { it?.id }
 
     override suspend fun signIn(email: String, password: String) =
         authService.signInWithEmailAndPassword(email, password)
