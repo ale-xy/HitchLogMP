@@ -16,6 +16,8 @@ import kotlin.test.assertTrue
 class FakeConsoleAuth : ConsoleAuth {
     val usersFlow = MutableStateFlow<User?>(null)
     override val users: Flow<User?> = usersFlow
+    val repositoryUserIdsFlow = MutableStateFlow<String?>(null)
+    override val repositoryUserIds: Flow<String?> = repositoryUserIdsFlow
 
     val signInCalls = mutableListOf<Pair<String, String>>()
     var signInResult: CompletableDeferred<Unit> = CompletableDeferred(Unit)

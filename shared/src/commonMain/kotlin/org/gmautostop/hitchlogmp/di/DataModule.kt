@@ -7,11 +7,13 @@ import org.gmautostop.hitchlogmp.data.FirestoreFlows
 import org.gmautostop.hitchlogmp.data.FirestoreRepository
 import org.gmautostop.hitchlogmp.data.race.FirestoreProfileRepository
 import org.gmautostop.hitchlogmp.data.race.FirestoreRaceRepository
+import org.gmautostop.hitchlogmp.data.race.FirestoreRoleRepository
 import org.gmautostop.hitchlogmp.data.FirestoreSyncTracker
 import org.gmautostop.hitchlogmp.data.LastOpenedLogPreferences
 import org.gmautostop.hitchlogmp.domain.repository.ProfileRepository
 import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import org.gmautostop.hitchlogmp.domain.repository.Repository
+import org.gmautostop.hitchlogmp.domain.repository.RoleRepository
 import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.bind
 import org.koin.dsl.module
@@ -27,5 +29,6 @@ val dataModule = module {
     singleOf(::FirestoreRepository).bind<Repository>()
     single { FirestoreRaceRepository(get()) }.bind<RaceRepository>()
     singleOf(::FirestoreProfileRepository).bind<ProfileRepository>()
+    singleOf(::FirestoreRoleRepository).bind<RoleRepository>()
     single { LastOpenedLogPreferences() }
 }

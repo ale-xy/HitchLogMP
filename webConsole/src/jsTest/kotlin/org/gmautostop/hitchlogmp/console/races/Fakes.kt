@@ -1,0 +1,114 @@
+package org.gmautostop.hitchlogmp.console.races
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import org.gmautostop.hitchlogmp.domain.model.HitchLog
+import org.gmautostop.hitchlogmp.domain.model.race.ArbiterInfo
+import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
+import org.gmautostop.hitchlogmp.domain.model.race.InviteCodeOwner
+import org.gmautostop.hitchlogmp.domain.model.race.Participant
+import org.gmautostop.hitchlogmp.domain.model.race.ParticipantContact
+import org.gmautostop.hitchlogmp.domain.model.race.PublicParticipant
+import org.gmautostop.hitchlogmp.domain.model.race.PublicRaceSnapshot
+import org.gmautostop.hitchlogmp.domain.model.race.Race
+import org.gmautostop.hitchlogmp.domain.model.race.RaceStatus
+import org.gmautostop.hitchlogmp.domain.model.race.UserProfile
+import org.gmautostop.hitchlogmp.domain.repository.ProfileRepository
+import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
+import org.gmautostop.hitchlogmp.domain.repository.Response
+import org.gmautostop.hitchlogmp.domain.repository.RoleRepository
+
+/** Writes answer [result] (success by default); calls are recorded. */
+class FakeRaceRepository : RaceRepository {
+    val managedRaces = MutableStateFlow<Response<List<Race>>>(Response.Success(emptyList()))
+    val race = MutableStateFlow<Response<Race>>(Response.Loading())
+    val checkpoints = MutableStateFlow<Response<List<Checkpoint>>>(Response.Success(emptyList()))
+
+    val calls = mutableListOf<String>()
+    var createResult: Response<String> = Response.Success("new-id")
+    var writeResult: Response<Unit> = Response.Success(Unit)
+    var addArbiterResult: Response<Unit> = Response.Success(Unit)
+    /** Holds writes until completed, to observe the in-progress state. */
+    var gate: CompletableDeferred<Unit>? = null
+
+    val createdRaces = mutableListOf<Race>()
+    val updatedRaces = mutableListOf<Race>()
+    val arbiterInfos = mutableListOf<Pair<String, ArbiterInfo>>()
+
+    private fun <T> answer(call: String, result: () -> Response<T>): Flow<Response<T>> = flow {
+        calls += call
+        emit(Response.Loading())
+        gate?.await()
+        emit(result())
+    }
+
+    override fun observeManagedRaces(): Flow<Response<List<Race>>> = managedRaces
+    override fun observeRace(raceId: String): Flow<Response<Race>> = race
+    override fun observeCheckpoints(raceId: String): Flow<Response<List<Checkpoint>>> = checkpoints
+
+    override fun createRace(race: Race): Flow<Response<String>> {
+        createdRaces += race
+        return answer("createRace") { createResult }
+    }
+
+    override fun updateRace(race: Race): Flow<Response<Unit>> {
+        updatedRaces += race
+        return answer("updateRace") { writeResult }
+    }
+
+    override fun setRaceStatus(raceId: String, status: RaceStatus) = answer("setRaceStatus:$raceId:$status") { writeResult }
+    override fun deleteRace(raceId: String) = answer("deleteRace:$raceId") { writeResult }
+    override fun addArbiterByCode(raceId: String, code: String) = answer("addArbiterByCode:$raceId:$code") { addArbiterResult }
+    override fun removeArbiter(raceId: String, uid: String) = answer("removeArbiter:$raceId:$uid") { writeResult }
+    override fun updateArbiterInfo(raceId: String, uid: String, info: ArbiterInfo): Flow<Response<Unit>> {
+        arbiterInfos += uid to info
+        return answer("updateArbiterInfo:$raceId:$uid") { writeResult }
+    }
+    override fun publishPublicSnapshot(raceId: String) = answer("publishPublicSnapshot:$raceId") { writeResult }
+
+    // Not used by the console screens of task 2.2.
+    override fun observeMyRaces(): Flow<Response<List<Race>>> = TODO()
+    override fun observePublicRace(raceId: String): Flow<Response<PublicRaceSnapshot?>> = TODO()
+    override fun saveCheckpoint(raceId: String, checkpoint: Checkpoint): Flow<Response<String>> = TODO()
+    override fun deleteCheckpoint(raceId: String, checkpointId: String): Flow<Response<Unit>> = TODO()
+    override fun observeParticipants(raceId: String): Flow<Response<List<Participant>>> = TODO()
+    override fun observeMyParticipant(raceId: String): Flow<Response<Participant?>> = TODO()
+    override fun saveParticipant(raceId: String, participant: Participant): Flow<Response<String>> = TODO()
+    override fun deleteParticipant(raceId: String, participantId: String): Flow<Response<Unit>> = TODO()
+    override fun linkMemberByCode(raceId: String, participantId: String, memberId: String, code: String): Flow<Response<Unit>> = TODO()
+    override fun unlinkMember(raceId: String, participantId: String, memberId: String): Flow<Response<Unit>> = TODO()
+    override fun observeParticipantContact(raceId: String, participantId: String): Flow<Response<ParticipantContact?>> = TODO()
+    override fun saveParticipantContact(raceId: String, participantId: String, contact: ParticipantContact): Flow<Response<Unit>> = TODO()
+    override fun observePublicParticipants(raceId: String): Flow<Response<List<PublicParticipant>>> = TODO()
+    override fun publishParticipants(raceId: String): Flow<Response<Unit>> = TODO()
+    override fun observeRaceLogs(raceId: String): Flow<Response<List<HitchLog>>> = TODO()
+    override fun observeMyRaceLogs(): Flow<Response<List<HitchLog>>> = TODO()
+    override fun createRaceLog(race: Race, participant: Participant, name: String): Flow<Response<String>> = TODO()
+    override fun attachLogToRace(logId: String, race: Race, participant: Participant): Flow<Response<Unit>> = TODO()
+    override fun syncRaceLogMembers(logId: String, raceId: String, participantId: String): Flow<Response<Unit>> = TODO()
+}
+
+class FakeProfileRepository : ProfileRepository {
+    /** Code as typed → result of the lookup. */
+    var codes: Map<String, InviteCodeOwner> = emptyMap()
+    var lookupFailure: Response.Failure<InviteCodeOwner?>? = null
+    val lookups = mutableListOf<String>()
+
+    override fun findUserByCode(code: String): Flow<Response<InviteCodeOwner?>> = flow {
+        lookups += code
+        emit(Response.Loading())
+        emit(lookupFailure ?: Response.Success(codes[code]))
+    }
+
+    override fun observeProfile(): Flow<Response<UserProfile?>> = TODO()
+    override fun saveDisplayName(displayName: String): Flow<Response<Unit>> = TODO()
+    override fun ensureInviteCode(): Flow<Response<String>> = TODO()
+    override fun reissueInviteCode(): Flow<Response<String>> = TODO()
+}
+
+class FakeRoleRepository : RoleRepository {
+    val organizer = MutableStateFlow<Response<Boolean>>(Response.Success(false))
+    override fun observeIsOrganizer(): Flow<Response<Boolean>> = organizer
+}
