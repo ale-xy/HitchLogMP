@@ -67,8 +67,9 @@ webConsole/
 - Package names are unchanged by the split (`org.gmautostop.hitchlogmp.domain/data` live in `:shared`).
 - Data-source internals (`FirestoreRepository`, Firestore DTOs) are `internal`; consumers use `Repository` via Koin.
 - New domain/data code goes to `:shared`; UI-only types (e.g. `SortConfig`/`SortPreferences`) stay in `:composeApp`.
-- Tests: `./gradlew :shared:testDebugUnitTest :composeApp:testDebugUnitTest :webConsole:jsTest`
-  (`:webConsole:jsTest` runs in headless Chrome)
+- Tests: `./gradlew :shared:testDebugUnitTest :shared:jsTest :composeApp:testDebugUnitTest :composeApp:jsTest :webConsole:jsTest`
+  (`jsTest` runs in headless Chrome). On JS named zones (`TimeZone.of`) need the js-joda database: tests
+  call `loadTimeZoneDatabase()` (a test helper in `:shared` and `:composeApp`) first, as `main()` does in the apps.
 - Firestore rules tests: `cd firestore-tests && npm install && npm test` (needs Java 21+, starts the Firestore emulator)
 - `FirestoreRaceRepository` on the emulators: `shared/emulator-tests/run.sh` (Firebase CLI, Java 21+, Chrome) — starts
   Firestore + Auth emulators (`firebase.emulator-tests.json`, ports 8180/9199, demo project, real `firestore.rules`) and

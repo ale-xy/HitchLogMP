@@ -2,6 +2,7 @@ package org.gmautostop.hitchlogmp.ui.timezone
 
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.UtcOffset
+import org.gmautostop.hitchlogmp.loadTimeZoneDatabase
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -10,6 +11,10 @@ import kotlin.time.Instant
 
 /** Names and collation come from a fake, offsets from a fixed winter moment: results don't depend on the machine. */
 class TimeZoneOptionsTest {
+    init {
+        loadTimeZoneDatabase() // before any TimeZone.of below (on JS the zones come from js-joda)
+    }
+
     private val names = FakeTimeZoneNames(
         mapOf(
             "Europe/Moscow" to "Москва",

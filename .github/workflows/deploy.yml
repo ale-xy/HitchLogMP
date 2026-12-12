@@ -49,7 +49,7 @@ jobs:
             composeApp/google-services.json.example > composeApp/google-services.json
 
       - name: Run unit tests
-        run: ./gradlew :shared:testDebugUnitTest :shared:jsTest :composeApp:testDebugUnitTest :webConsole:jsTest
+        run: ./gradlew :shared:testDebugUnitTest :shared:jsTest :composeApp:testDebugUnitTest :composeApp:jsTest :webConsole:jsTest
 
   web:
     name: Web app and console
