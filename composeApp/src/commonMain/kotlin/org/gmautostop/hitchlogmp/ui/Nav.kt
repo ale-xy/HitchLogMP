@@ -24,6 +24,12 @@ sealed interface Screen {
     data object LogList : Screen
 
     @Serializable
+    data object Profile : Screen
+
+    @Serializable
+    data object LinkEmail : Screen
+
+    @Serializable
     data class EditLog(val logId: String = "") : Screen
 
     @Serializable

@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
@@ -52,14 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import hitchlogmp.composeapp.generated.resources.Res
-import hitchlogmp.composeapp.generated.resources.cancel
 import hitchlogmp.composeapp.generated.resources.create_chronicle
-import hitchlogmp.composeapp.generated.resources.logout
-import hitchlogmp.composeapp.generated.resources.logout_confirm
-import hitchlogmp.composeapp.generated.resources.logout_message_anonymous
-import hitchlogmp.composeapp.generated.resources.logout_message_regular
-import hitchlogmp.composeapp.generated.resources.logout_message_unsaved
-import hitchlogmp.composeapp.generated.resources.logout_title
 import hitchlogmp.composeapp.generated.resources.my_logs
 import hitchlogmp.composeapp.generated.resources.no_logs
 import hitchlogmp.composeapp.generated.resources.sort_ascending
@@ -72,9 +64,10 @@ import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.getAppVersion
 import org.gmautostop.hitchlogmp.ui.Error
 import org.gmautostop.hitchlogmp.ui.ViewState
-import org.gmautostop.hitchlogmp.ui.designsystem.components.HLConfirmationDialog
 import org.gmautostop.hitchlogmp.ui.designsystem.components.HLEmptyState
 import org.gmautostop.hitchlogmp.ui.designsystem.components.HLLoadingState
+import org.gmautostop.hitchlogmp.ui.designsystem.components.HLNavigationBar
+import org.gmautostop.hitchlogmp.ui.designsystem.components.HLSection
 import org.gmautostop.hitchlogmp.ui.designsystem.components.HLTopBar
 import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLTypography
@@ -87,7 +80,7 @@ fun LogListScreen(
     openLog: (id: String) -> Unit,
     createLog: () -> Unit,
     editLog: (id: String) -> Unit,
-    signOut: () -> Unit,
+    onSelectSection: (HLSection) -> Unit,
 ) {
     val uiState by viewModel.state.collectAsStateWithLifecycle()
 
@@ -98,14 +91,12 @@ fun LogListScreen(
         }
         is ViewState.Show<List<HitchLogUi>> -> LogListScreen(
             logs = logsState.value,
-            isAnonymousUser = uiState.isAnonymousUser,
-            hasPendingWrites = uiState.hasPendingWrites,
             sortConfig = uiState.sortConfig,
             onSortChanged = { viewModel.updateSort(it) },
             openLog = openLog,
             createLog = createLog,
             editLog = editLog,
-            signOut = signOut,
+            onSelectSection = onSelectSection,
         )
     }
 }
@@ -113,23 +104,26 @@ fun LogListScreen(
 @Composable
 private fun LogListScreen(
     logs: List<HitchLogUi>,
-    isAnonymousUser: Boolean,
-    hasPendingWrites: Boolean,
     sortConfig: SortConfig,
     onSortChanged: (SortConfig) -> Unit,
     openLog: (id: String) -> Unit,
     createLog: () -> Unit,
     editLog: (id: String) -> Unit,
-    signOut: () -> Unit,
+    onSelectSection: (HLSection) -> Unit,
 ) {
-    var showLogoutDialog by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     val lazyListState = rememberLazyListState()
 
-    Box(
+    // Bottom navigation (design RcNotes): the profile section replaces the logout icon.
+    Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+    ) {
+    Box(
+        Modifier
+            .weight(1f)
+            .fillMaxWidth()
     ) {
         Column(Modifier.fillMaxSize()) {
             // Top Bar
@@ -164,14 +158,6 @@ private fun LogListScreen(
                                 showSortMenu = false
                             },
                             onDismiss = { showSortMenu = false }
-                        )
-                    }
-
-                    IconButton(onClick = { showLogoutDialog = true }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = stringResource(Res.string.logout),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -243,25 +229,8 @@ private fun LogListScreen(
                 )
             )
         }
-
-        // Logout Dialog
-        HLConfirmationDialog(
-            visible = showLogoutDialog,
-            onDismiss = { showLogoutDialog = false },
-            title = stringResource(Res.string.logout_title),
-            message = stringResource(
-                when {
-                    !isAnonymousUser && hasPendingWrites -> Res.string.logout_message_unsaved
-                    isAnonymousUser -> Res.string.logout_message_anonymous
-                    else -> Res.string.logout_message_regular
-                }
-            ),
-            confirmLabel = stringResource(Res.string.logout_confirm),
-            cancelLabel = stringResource(Res.string.cancel),
-            onConfirm = signOut,
-            icon = Icons.AutoMirrored.Filled.Logout,
-            isDestructive = true
-        )
+    }
+    HLNavigationBar(current = HLSection.Chronicles, onSelect = onSelectSection)
     }
 }
 
@@ -452,14 +421,12 @@ private fun LogListScreenPreview(
             }
             is ViewState.Show<List<HitchLogUi>> -> LogListScreen(
                 logs = logsState.value,
-                isAnonymousUser = uiState.isAnonymousUser,
-                hasPendingWrites = uiState.hasPendingWrites,
                 sortConfig = uiState.sortConfig,
                 onSortChanged = {},
                 openLog = {},
                 createLog = {},
                 editLog = {},
-                signOut = {}
+                onSelectSection = {}
             )
         }
     }
