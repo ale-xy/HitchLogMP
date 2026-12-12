@@ -29,6 +29,8 @@ data class LinkEmailState(
     val confirmError: UiText? = null,
     val isSending: Boolean = false,
     val dialog: LinkDialog = LinkDialog.None,
+    /** When true, the password field is in "sign-in" mode: show hint that it's for existing account. */
+    val isSignInMode: Boolean = false,
 ) {
     /** Design: «Привязать» is active when all three fields are filled. */
     val isSubmitEnabled: Boolean
@@ -46,6 +48,8 @@ sealed interface LinkEmailAction {
     data object OnSignInExisting : LinkEmailAction
     data object OnDialogCancel : LinkEmailAction
     data object OnRetry : LinkEmailAction
+    /** Retry sending email verification after it failed. */
+    data object OnRetryEmailVerification : LinkEmailAction
 }
 
 sealed interface LinkEmailEvent {
@@ -60,6 +64,9 @@ class LinkEmailViewModel(private val accountSession: AccountSession) : ViewModel
     val state: StateFlow<LinkEmailState>
         field = MutableStateFlow(LinkEmailState())
 
+    /** Which email operation failed last: "link" or "signIn". Used by OnRetry to repeat the right one. */
+    private var failedEmailOp: String? = null
+
     private val _events = Channel<LinkEmailEvent>()
     val events: Flow<LinkEmailEvent> = _events.receiveAsFlow()
 
@@ -69,13 +76,17 @@ class LinkEmailViewModel(private val accountSession: AccountSession) : ViewModel
             is LinkEmailAction.OnPasswordChange -> state.update { it.copy(password = action.value, passwordError = null) }
             is LinkEmailAction.OnConfirmChange -> state.update { it.copy(confirm = action.value, confirmError = null) }
             LinkEmailAction.OnSubmit -> submit()
-            LinkEmailAction.OnOtherEmail -> state.update { it.copy(email = "", dialog = LinkDialog.None) }
+            LinkEmailAction.OnOtherEmail -> state.update { it.copy(email = "", dialog = LinkDialog.None, isSignInMode = false) }
             LinkEmailAction.OnSignInExisting -> signInExisting()
-            LinkEmailAction.OnDialogCancel -> state.update { it.copy(dialog = LinkDialog.None) }
+            LinkEmailAction.OnDialogCancel -> state.update { it.copy(dialog = LinkDialog.None, isSignInMode = false) }
             LinkEmailAction.OnRetry -> {
                 state.update { it.copy(dialog = LinkDialog.None) }
-                link()
+                when (failedEmailOp) {
+                    "signIn" -> signInExisting()
+                    else -> link() // default to link
+                }
             }
+            LinkEmailAction.OnRetryEmailVerification -> retryEmailVerification()
         }
     }
 
@@ -95,20 +106,37 @@ class LinkEmailViewModel(private val accountSession: AccountSession) : ViewModel
     private fun link() {
         if (state.value.isSending) return
         val credential = credential()
-        state.update { it.copy(isSending = true) }
+        failedEmailOp = "link"
+        state.update { it.copy(isSending = true, isSignInMode = false) }
         viewModelScope.launch {
-            val dialog = try {
-                when (accountSession.linkAnonymousAccount(credential)) {
-                    LinkResult.LINKED -> {
-                        _events.send(LinkEmailEvent.Linked(credential.email))
-                        LinkDialog.None
-                    }
-                    LinkResult.ALREADY_IN_USE -> LinkDialog.Conflict(isGoogle = false)
-                }
+            val linkResult = try {
+                accountSession.linkAnonymousAccount(credential)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                LinkDialog.Error(isNetwork = e.isNetworkFailure())
+                state.update { it.copy(isSending = false, dialog = LinkDialog.Error(isNetwork = e.isNetworkFailure())) }
+                return@launch
+            }
+            val dialog = when (linkResult) {
+                LinkResult.LINKED -> {
+                    // Send email verification and report its result separately
+                    val verificationResult = try {
+                        accountSession.sendEmailVerification()
+                    } catch (e: Exception) {
+                        LinkResult.ERROR
+                    }
+                    if (verificationResult == LinkResult.LINKED) {
+                        _events.send(LinkEmailEvent.Linked(credential.email))
+                        LinkDialog.None
+                    } else {
+                        // Link succeeded but email verification send failed
+                        _events.send(LinkEmailEvent.Linked(credential.email))
+                        // Show error dialog that allows retrying email verification send
+                        LinkDialog.EmailVerificationFailed
+                    }
+                }
+                LinkResult.ALREADY_IN_USE -> LinkDialog.Conflict(isGoogle = false)
+                LinkResult.ERROR -> LinkDialog.Error(isNetwork = false)
             }
             state.update { it.copy(isSending = false, dialog = dialog) }
         }
@@ -116,7 +144,8 @@ class LinkEmailViewModel(private val accountSession: AccountSession) : ViewModel
 
     private fun signInExisting() {
         val credential = credential()
-        state.update { it.copy(isSending = true, dialog = LinkDialog.None) }
+        failedEmailOp = "signIn"
+        state.update { it.copy(isSending = true, dialog = LinkDialog.None, isSignInMode = true) }
         viewModelScope.launch {
             val dialog = try {
                 accountSession.signInWith(credential)
@@ -128,6 +157,23 @@ class LinkEmailViewModel(private val accountSession: AccountSession) : ViewModel
                 LinkDialog.Error(isNetwork = e.isNetworkFailure())
             }
             state.update { it.copy(isSending = false, dialog = dialog) }
+        }
+    }
+
+    private fun retryEmailVerification() {
+        state.update { it.copy(dialog = LinkDialog.Progress) }
+        viewModelScope.launch {
+            val result = try {
+                accountSession.sendEmailVerification()
+            } catch (e: Exception) {
+                LinkResult.ERROR
+            }
+            val dialog = if (result == LinkResult.LINKED) {
+                LinkDialog.None
+            } else {
+                LinkDialog.EmailVerificationFailed
+            }
+            state.update { it.copy(dialog = dialog) }
         }
     }
 

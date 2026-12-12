@@ -145,6 +145,7 @@ fun LinkEmailScreen(
         onRetry = { onAction(LinkEmailAction.OnRetry) },
         onSignInExisting = { onAction(LinkEmailAction.OnSignInExisting) },
         onOtherEmail = { onAction(LinkEmailAction.OnOtherEmail) },
+        onRetryEmailVerification = { onAction(LinkEmailAction.OnRetryEmailVerification) },
     )
 }
 

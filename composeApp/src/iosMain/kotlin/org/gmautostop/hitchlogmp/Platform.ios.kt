@@ -21,6 +21,8 @@ import platform.Foundation.writeToFile
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIDevice
+import platform.UIKit.UIUserInterfaceIdiom
+import platform.UIKit.UIViewController
 
 class IOSPlatform: Platform {
     override val name: String = UIDevice.currentDevice.systemName() + " " + UIDevice.currentDevice.systemVersion
@@ -44,15 +46,10 @@ actual fun shareFile(content: String, mimeType: String, fileName: String) {
     val filePath = NSTemporaryDirectory() + fileName
     val data = content.encodeToByteArray().toNSData()
     data.writeToFile(filePath, atomically = true)
-    
+
     val url = NSURL.fileURLWithPath(filePath)
     val activityVC = UIActivityViewController(listOf(url), null)
-    
-    // Get the key window and present from its root view controller
-    val keyWindow = UIApplication.sharedApplication.keyWindow
-    val rootVC = keyWindow?.rootViewController()
-    
-    rootVC?.presentViewController(activityVC, animated = true, completion = null)
+    presentActivityVC(activityVC)
 }
 
 @OptIn(ExperimentalForeignApi::class)
@@ -60,15 +57,23 @@ actual fun shareFileBytes(content: ByteArray, mimeType: String, fileName: String
     val filePath = NSTemporaryDirectory() + fileName
     val data = content.toNSData()
     data.writeToFile(filePath, atomically = true)
-    
+
     val url = NSURL.fileURLWithPath(filePath)
     val activityVC = UIActivityViewController(listOf(url), null)
-    
-    // Get the key window and present from its root view controller
-    val keyWindow = UIApplication.sharedApplication.keyWindow
-    val rootVC = keyWindow?.rootViewController()
-    
-    rootVC?.presentViewController(activityVC, animated = true, completion = null)
+    presentActivityVC(activityVC)
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun presentActivityVC(activityVC: UIActivityViewController) {
+    val rootVC = UIApplication.sharedApplication.keyWindow?.rootViewController() ?: return
+    // iPad requires popoverPresentationController.sourceView / sourceRect
+    if (UIDevice.currentDevice.userInterfaceIdiom() == UIUserInterfaceIdiom.Pad) {
+        val popover = activityVC.popoverPresentationController
+        popover?.sourceView = rootVC.view
+        popover?.sourceRect = rootVC.view.bounds
+        popover?.permittedArrowDirections = 0 // no arrow
+    }
+    rootVC.presentViewController(activityVC, animated = true, completion = null)
 }
 
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
@@ -82,7 +87,8 @@ actual fun isGoogleAuthUiSupported(): Boolean = true
 
 actual fun shareText(text: String): Boolean {
     val rootVC = UIApplication.sharedApplication.keyWindow?.rootViewController() ?: return false
-    rootVC.presentViewController(UIActivityViewController(listOf(text), null), animated = true, completion = null)
+    val activityVC = UIActivityViewController(listOf(text), null)
+    presentActivityVC(activityVC)
     return true
 }
 

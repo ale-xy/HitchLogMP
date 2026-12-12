@@ -33,6 +33,10 @@ import hitchlogmp.composeapp.generated.resources.link_conflict_google_title
 import hitchlogmp.composeapp.generated.resources.link_conflict_other_email
 import hitchlogmp.composeapp.generated.resources.link_conflict_sign_in
 import hitchlogmp.composeapp.generated.resources.link_conflict_warning
+import hitchlogmp.composeapp.generated.resources.link_email_verification_failed_text
+import hitchlogmp.composeapp.generated.resources.link_email_verification_failed_title
+import hitchlogmp.composeapp.generated.resources.link_email_verification_later
+import hitchlogmp.composeapp.generated.resources.link_email_verification_retry
 import hitchlogmp.composeapp.generated.resources.link_error_network
 import hitchlogmp.composeapp.generated.resources.link_error_title
 import hitchlogmp.composeapp.generated.resources.link_error_unknown
@@ -55,6 +59,7 @@ fun LinkDialogHost(
     onRetry: () -> Unit,
     onSignInExisting: () -> Unit,
     onOtherEmail: (() -> Unit)? = null,
+    onRetryEmailVerification: (() -> Unit)? = null,
 ) {
     when (dialog) {
         LinkDialog.None -> Unit
@@ -136,6 +141,22 @@ fun LinkDialogHost(
             },
             dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(Res.string.cancel)) } },
             confirmButton = { Button(onClick = onRetry) { Text(stringResource(Res.string.link_retry)) } },
+        )
+        LinkDialog.EmailVerificationFailed -> AlertDialog(
+            onDismissRequest = onCancel,
+            icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+            title = {
+                Text(
+                    stringResource(Res.string.link_email_verification_failed_title),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            },
+            text = {
+                Text(stringResource(Res.string.link_email_verification_failed_text))
+            },
+            dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(Res.string.link_email_verification_later)) } },
+            confirmButton = { Button(onClick = { onRetryEmailVerification?.invoke() }) { Text(stringResource(Res.string.link_email_verification_retry)) } },
         )
     }
 }

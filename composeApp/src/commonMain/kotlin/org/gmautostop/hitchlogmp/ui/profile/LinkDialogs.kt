@@ -8,6 +8,8 @@ sealed interface LinkDialog {
     /** The email / Google account belongs to another account. */
     data class Conflict(val isGoogle: Boolean) : LinkDialog
     data class Error(val isNetwork: Boolean) : LinkDialog
+    /** Link succeeded but email verification send failed — offer to retry sending. */
+    data object EmailVerificationFailed : LinkDialog
 }
 
 /** Design: «Нет подключения…» for network failures, «Что-то пошло не так…» for all others. */

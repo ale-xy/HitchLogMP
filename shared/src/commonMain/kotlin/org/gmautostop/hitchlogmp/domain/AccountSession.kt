@@ -20,6 +20,9 @@ enum class LinkResult {
 
     /** The Google account or email already belongs to another account: nothing changed. */
     ALREADY_IN_USE,
+
+    /** An operation completed but with a recoverable error (e.g., email verification send failed). */
+    ERROR,
 }
 
 /**
@@ -41,4 +44,11 @@ interface AccountSession {
      * stay with the anonymous account and are not available any more (moving them is not in MVP).
      */
     suspend fun signInWith(credential: AccountCredential)
+
+    /**
+     * Sends an email verification to the current user's email.
+     * Returns [LinkResult.LINKED] on success, [LinkResult.ERROR] if sending failed.
+     * Other failures are thrown.
+     */
+    suspend fun sendEmailVerification(): LinkResult
 }

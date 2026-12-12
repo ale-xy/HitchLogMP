@@ -412,7 +412,7 @@ private fun CardText(text: String) {
     )
 }
 
-/** RcProfile: the code in monospace 32 sp, «Поделиться» and «Перевыпустить»; code-loading, code-error. */
+/** RcProfile: the code in monospace 32 sp, «Поделиться» and «Обновить»; code-loading, code-error. */
 @Composable
 private fun RaceCodeCard(code: ViewState<String>, isReissuing: Boolean, onAction: (ProfileAction) -> Unit) {
     ProfileCard {
@@ -631,7 +631,14 @@ private fun ProfileOutlinedButton(
 @Composable
 private fun ButtonLabel(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
     Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-    Text(text = text, modifier = Modifier.padding(start = 8.dp), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    Text(
+        text = text,
+        modifier = Modifier.padding(start = 8.dp),
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        softWrap = false,
+    )
 }
 
 // ── Previews ─────────────────────────────────────────────────────────────────

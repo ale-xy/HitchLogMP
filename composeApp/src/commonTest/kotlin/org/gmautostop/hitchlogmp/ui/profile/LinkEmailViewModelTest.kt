@@ -132,6 +132,7 @@ class LinkEmailViewModelTest {
         override val currentUser: StateFlow<User?> = MutableStateFlow(User(id = "anon", isAnonymous = true))
         var linkResult = LinkResult.LINKED
         var error: Exception? = null
+        var verificationResult = LinkResult.LINKED
         val linked = mutableListOf<AccountCredential>()
         val signedIn = mutableListOf<AccountCredential>()
 
@@ -144,5 +145,7 @@ class LinkEmailViewModelTest {
         override suspend fun signInWith(credential: AccountCredential) {
             signedIn += credential
         }
+
+        override suspend fun sendEmailVerification(): LinkResult = verificationResult
     }
 }

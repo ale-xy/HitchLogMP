@@ -285,7 +285,7 @@
     <string name="profile_race_code_loading">Создаём код…</string>
     <string name="profile_race_code_retry">Повторить</string>
     <string name="profile_share">Поделиться</string>
-    <string name="profile_reissue">Перевыпустить</string>
+    <string name="profile_reissue">Новый код</string>
     <string name="profile_reissue_title">Перевыпустить код?</string>
     <string name="profile_reissue_message">Старый код перестанет работать. Гонки, в которые тебя уже добавили, останутся.</string>
     <string name="profile_reissue_done">Новый код: %1$s. Старый больше не работает.</string>
@@ -319,6 +319,10 @@
     <string name="link_error_network">Нет подключения к интернету. Проверь связь и попробуй ещё раз.</string>
     <string name="link_error_unknown">Что-то пошло не так. Попробуй ещё раз.</string>
     <string name="link_retry">Повторить</string>
+    <string name="link_email_verification_failed_title">Письмо не отправлено</string>
+    <string name="link_email_verification_failed_text">Привязка прошла успешно, но не удалось отправить письмо подтверждения. Можно повторить отправку или сделать это позже в настройках.</string>
+    <string name="link_email_verification_retry">Повторить отправку</string>
+    <string name="link_email_verification_later">Позже</string>
     <string name="link_email_title">Привязать email</string>
     <string name="link_email_intro">Все хроники останутся в этом аккаунте. Дальше входи по email и паролю.</string>
     <string name="link_email_confirm_label">Повтори пароль</string>

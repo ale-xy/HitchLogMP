@@ -344,6 +344,7 @@ class ProfileViewModelTest {
         override val currentUser: StateFlow<User?> get() = user
         var linkResult = LinkResult.LINKED
         var linkError: Exception? = null
+        var verificationResult = LinkResult.LINKED
         val linked = mutableListOf<AccountCredential>()
         val signedIn = mutableListOf<AccountCredential>()
 
@@ -359,6 +360,8 @@ class ProfileViewModelTest {
         override suspend fun signInWith(credential: AccountCredential) {
             signedIn += credential
         }
+
+        override suspend fun sendEmailVerification(): LinkResult = verificationResult
     }
 
     private class FakeProfileRepository : ProfileRepository {

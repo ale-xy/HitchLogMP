@@ -110,6 +110,9 @@ class ProfileViewModel(
     /** Google credential of the running / failed / conflicting link attempt (for retry and sign-in). */
     private var pendingGoogle: AccountCredential.Google? = null
 
+    /** Which Google operation failed last: "link" or "signIn". Used by OnLinkRetry to repeat the right one. */
+    private var failedGoogleOp: String? = null
+
     private val _events = Channel<ProfileEvent>()
     val events: Flow<ProfileEvent> = _events.receiveAsFlow()
 
@@ -153,7 +156,12 @@ class ProfileViewModel(
                 if (idToken != null) linkGoogle(AccountCredential.Google(idToken, action.accessToken))
             }
             ProfileAction.OnLinkDialogCancel -> state.update { it.copy(linkDialog = LinkDialog.None) }
-            ProfileAction.OnLinkRetry -> pendingGoogle?.let { linkGoogle(it) }
+            ProfileAction.OnLinkRetry -> pendingGoogle?.let {
+                when (failedGoogleOp) {
+                    "signIn" -> signInExistingGoogle()
+                    else -> linkGoogle(it) // default to link
+                }
+            }
             ProfileAction.OnLinkSignInExisting -> signInExistingGoogle()
             is ProfileAction.OnEmailLinked -> state.update { it.copy(linkedEmailBanner = action.email) }
             ProfileAction.OnBannerDismiss -> state.update { it.copy(linkedEmailBanner = null) }
@@ -173,9 +181,20 @@ class ProfileViewModel(
 
     private suspend fun observeProfileName(user: User) {
         profileRepository.observeProfile().collect { response ->
-            val name = (response as? Response.Success)?.data?.displayName?.takeIf { it.isNotBlank() }
+            val data = (response as? Response.Success)?.data
+            val name = data?.displayName?.takeIf { it.isNotBlank() }
             if (name != null) {
                 state.update { it.copy(account = user.toProfileAccount(name)) }
+            }
+            // Sync invite code from profile — another device may have reissued it.
+            val inviteCode = data?.inviteCode?.takeIf { it.isNotBlank() }
+            if (inviteCode != null) {
+                val formatted = InviteCode.format(inviteCode)
+                state.update { current ->
+                    (current.raceCode as? ViewState.Show)?.let { existing ->
+                        if (existing.value != formatted) current.copy(raceCode = ViewState.Show(formatted)) else current
+                    } ?: current
+                }
             }
         }
     }
@@ -221,16 +240,19 @@ class ProfileViewModel(
 
     private fun linkGoogle(credential: AccountCredential.Google) {
         pendingGoogle = credential
+        failedGoogleOp = "link"
         state.update { it.copy(linkDialog = LinkDialog.Progress) }
         viewModelScope.launch {
             val dialog = try {
                 when (accountSession.linkAnonymousAccount(credential)) {
                     LinkResult.LINKED -> {
                         pendingGoogle = null
+                        failedGoogleOp = null
                         send(ProfileEvent.ShowMessage(UiText.StringResourceRef(Res.string.profile_linked)))
                         LinkDialog.None
                     }
                     LinkResult.ALREADY_IN_USE -> LinkDialog.Conflict(isGoogle = true)
+                    LinkResult.ERROR -> LinkDialog.Error(isNetwork = false)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -243,11 +265,13 @@ class ProfileViewModel(
 
     private fun signInExistingGoogle() {
         val credential = pendingGoogle ?: return
+        failedGoogleOp = "signIn"
         state.update { it.copy(linkDialog = LinkDialog.Progress) }
         viewModelScope.launch {
             val dialog = try {
                 accountSession.signInWith(credential)
                 pendingGoogle = null
+                failedGoogleOp = null
                 LinkDialog.None
             } catch (e: CancellationException) {
                 throw e

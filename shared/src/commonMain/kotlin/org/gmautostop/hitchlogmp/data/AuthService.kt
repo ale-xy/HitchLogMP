@@ -99,11 +99,18 @@ class AuthService(
         }
     }
 
-    suspend fun sendEmailVerification() {
-        launchWithAwait {
-            auth.currentUser?.sendEmailVerification()
-        }
-    }
+    override suspend fun sendEmailVerification(): LinkResult =
+        scope.async {
+            val user = auth.currentUser ?: throw IllegalStateException("Not signed in")
+            try {
+                user.sendEmailVerification()
+                log.d { "Email verification sent" }
+                LinkResult.LINKED
+            } catch (e: Exception) {
+                log.w(err = e) { "Email verification failed" }
+                LinkResult.ERROR
+            }
+        }.await()
 
     override suspend fun linkAnonymousAccount(credential: AccountCredential): LinkResult =
         scope.async {
@@ -116,16 +123,24 @@ class AuthService(
                 return@async LinkResult.ALREADY_IN_USE
             }
             // Rules check the token's sign_in_provider: refresh it so writes see the regular account.
-            linked?.getIdToken(true)
+            // Token refresh failure doesn't mean the link failed — the account is already linked.
+            val tokenRefreshed = try {
+                linked?.getIdToken(true)
+                true
+            } catch (e: Exception) {
+                log.w(err = e) { "Token refresh after link failed; account is linked but token stale" }
+                false
+            }
             linkedUsers.emit(linked?.toUser())
             if (credential is AccountCredential.EmailPassword) {
+                // Email verification is best-effort; failure doesn't affect link success.
                 try {
                     linked?.sendEmailVerification()
                 } catch (e: Exception) {
                     log.w(err = e) { "Email verification after link failed" }
                 }
             }
-            log.d { "Anonymous account linked: uid=${linked?.uid}, providers=${linked?.toUser()?.providerIds}" }
+            log.d { "Anonymous account linked: uid=${linked?.uid}, providers=${linked?.toUser()?.providerIds}, tokenRefreshed=$tokenRefreshed" }
             LinkResult.LINKED
         }.await()
 
