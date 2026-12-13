@@ -25,17 +25,25 @@ class FakeRaceRepository : RaceRepository {
     val managedRaces = MutableStateFlow<Response<List<Race>>>(Response.Success(emptyList()))
     val race = MutableStateFlow<Response<Race>>(Response.Loading())
     val checkpoints = MutableStateFlow<Response<List<Checkpoint>>>(Response.Success(emptyList()))
+    val participants = MutableStateFlow<Response<List<Participant>>>(Response.Success(emptyList()))
+    val publicParticipants = MutableStateFlow<Response<List<PublicParticipant>>>(Response.Success(emptyList()))
+    val participantContact = MutableStateFlow<Response<ParticipantContact?>>(Response.Success(null))
 
     val calls = mutableListOf<String>()
     var createResult: Response<String> = Response.Success("new-id")
     var writeResult: Response<Unit> = Response.Success(Unit)
+    var linkResult: Response<Unit> = Response.Success(Unit)
     var addArbiterResult: Response<Unit> = Response.Success(Unit)
+    var participantResult: Response<String> = Response.Success("p1")
+    var contactResult: Response<Unit> = Response.Success(Unit)
     /** Holds writes until completed, to observe the in-progress state. */
     var gate: CompletableDeferred<Unit>? = null
 
     val createdRaces = mutableListOf<Race>()
     val updatedRaces = mutableListOf<Race>()
     val arbiterInfos = mutableListOf<Pair<String, ArbiterInfo>>()
+    val savedParticipants = mutableListOf<Participant>()
+    val savedContacts = mutableListOf<ParticipantContact>()
 
     private fun <T> answer(call: String, result: () -> Response<T>): Flow<Response<T>> = flow {
         calls += call
@@ -73,16 +81,23 @@ class FakeRaceRepository : RaceRepository {
     override fun observePublicRace(raceId: String): Flow<Response<PublicRaceSnapshot?>> = TODO()
     override fun saveCheckpoint(raceId: String, checkpoint: Checkpoint): Flow<Response<String>> = TODO()
     override fun deleteCheckpoint(raceId: String, checkpointId: String): Flow<Response<Unit>> = TODO()
-    override fun observeParticipants(raceId: String): Flow<Response<List<Participant>>> = TODO()
+    override fun observeParticipants(raceId: String): Flow<Response<List<Participant>>> = participants
     override fun observeMyParticipant(raceId: String): Flow<Response<Participant?>> = TODO()
-    override fun saveParticipant(raceId: String, participant: Participant): Flow<Response<String>> = TODO()
-    override fun deleteParticipant(raceId: String, participantId: String): Flow<Response<Unit>> = TODO()
-    override fun linkMemberByCode(raceId: String, participantId: String, memberId: String, code: String): Flow<Response<Unit>> = TODO()
-    override fun unlinkMember(raceId: String, participantId: String, memberId: String): Flow<Response<Unit>> = TODO()
-    override fun observeParticipantContact(raceId: String, participantId: String): Flow<Response<ParticipantContact?>> = TODO()
-    override fun saveParticipantContact(raceId: String, participantId: String, contact: ParticipantContact): Flow<Response<Unit>> = TODO()
-    override fun observePublicParticipants(raceId: String): Flow<Response<List<PublicParticipant>>> = TODO()
-    override fun publishParticipants(raceId: String): Flow<Response<Unit>> = TODO()
+    override fun saveParticipant(raceId: String, participant: Participant): Flow<Response<String>> {
+        savedParticipants += participant
+        return answer("saveParticipant") { participantResult }
+    }
+    override fun deleteParticipant(raceId: String, participantId: String): Flow<Response<Unit>> = answer("deleteParticipant:$participantId") { writeResult }
+    override fun linkMemberByCode(raceId: String, participantId: String, memberId: String, code: String): Flow<Response<Unit>> =
+        answer("linkMemberByCode:$participantId:$memberId:$code") { linkResult }
+    override fun unlinkMember(raceId: String, participantId: String, memberId: String): Flow<Response<Unit>> = answer("unlinkMember:$participantId:$memberId") { writeResult }
+    override fun observeParticipantContact(raceId: String, participantId: String): Flow<Response<ParticipantContact?>> = participantContact
+    override fun saveParticipantContact(raceId: String, participantId: String, contact: ParticipantContact): Flow<Response<Unit>> {
+        savedContacts += contact
+        return answer("saveParticipantContact:$participantId") { contactResult }
+    }
+    override fun observePublicParticipants(raceId: String): Flow<Response<List<PublicParticipant>>> = publicParticipants
+    override fun publishParticipants(raceId: String): Flow<Response<Unit>> = answer("publishParticipants:$raceId") { writeResult }
     override fun observeRaceLogs(raceId: String): Flow<Response<List<HitchLog>>> = TODO()
     override fun observeMyRaceLogs(): Flow<Response<List<HitchLog>>> = TODO()
     override fun createRaceLog(race: Race, participant: Participant, name: String): Flow<Response<String>> = TODO()
@@ -94,11 +109,13 @@ class FakeProfileRepository : ProfileRepository {
     /** Code as typed → result of the lookup. */
     var codes: Map<String, InviteCodeOwner> = emptyMap()
     var lookupFailure: Response.Failure<InviteCodeOwner?>? = null
+    var lookupGate: CompletableDeferred<Unit>? = null
     val lookups = mutableListOf<String>()
 
     override fun findUserByCode(code: String): Flow<Response<InviteCodeOwner?>> = flow {
         lookups += code
         emit(Response.Loading())
+        lookupGate?.await()
         emit(lookupFailure ?: Response.Success(codes[code]))
     }
 

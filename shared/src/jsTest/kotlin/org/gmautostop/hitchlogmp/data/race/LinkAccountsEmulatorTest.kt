@@ -5,6 +5,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.logic.InviteCode
+import org.gmautostop.hitchlogmp.domain.model.race.ParticipantContact
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,6 +41,36 @@ class LinkAccountsEmulatorTest {
             .let { (it as Response.Success).data!!.id })
         val myRaces = racer.races.observeMyRaces().first { it is Response.Success && it.data.isNotEmpty() }
         assertEquals(listOf(raceId), (myRaces as Response.Success).data.map { it.id })
+    }
+
+    @Test
+    fun privateAccountNamesSurviveConcurrentPhoneEditsAndFollowLinkChanges() = raceEmulatorTest {
+        val organizer = user("org", organizer = true)
+        val arbiter = user("arb")
+        val racer = user("account")
+        val other = user("other")
+        val raceId = organizer.createRace()
+        organizer.addArbiter(raceId, arbiter)
+        val pair = pair(1)
+        val pid = organizer.createParticipant(raceId, pair)
+        val leaderId = storedParticipant(raceId, pid)!!.memberId(0)
+        suspend fun readPrivate() = admin.document("races/$raceId/participants/$pid/private/contact")
+            .get().data<FirestoreParticipantContact>().toContact()
+
+        coroutineScope {
+            val link = async { organizer.races.linkMemberByCode(raceId, pid, leaderId, racer.code!!).success() }
+            val phone = async { arbiter.races.saveParticipantContact(raceId, pid, ParticipantContact("+123456789")).success() }
+            link.await()
+            phone.await()
+        }
+        assertEquals(pair.members.first().name, storedParticipant(raceId, pid)!!.members.first().name)
+        assertEquals(ParticipantContact("+123456789", mapOf(racer.uid to racer.name)), readPrivate())
+        organizer.races.saveParticipantContact(raceId, pid, ParticipantContact()).success()
+        assertEquals(ParticipantContact(null, mapOf(racer.uid to racer.name)), readPrivate())
+        organizer.races.linkMemberByCode(raceId, pid, leaderId, other.code!!).success()
+        assertEquals(mapOf(other.uid to other.name), readPrivate().accountNames)
+        organizer.races.unlinkMember(raceId, pid, leaderId).success()
+        assertTrue(readPrivate().accountNames.isEmpty())
     }
 
     @Test

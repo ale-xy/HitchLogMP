@@ -76,6 +76,8 @@ fun crewCategory(sexes: List<Sex>): CrewCategory = when {
 /** Contacts of a crew (`participants/{id}/private/contact`): only the race's managers. */
 data class ParticipantContact(
     val phone: String? = null,
+    /** Manager-only snapshots at link time, keyed by account UID. Never published. */
+    val accountNames: Map<String, String> = emptyMap(),
 )
 
 /** Published participant (`races/{raceId}/publicParticipants/{participantId}`): no uids, no contacts. */

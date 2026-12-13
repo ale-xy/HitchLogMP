@@ -19,6 +19,11 @@ sealed interface ConsoleRoute {
         override val path = "/races/$raceId/settings"
     }
 
+    /** Participants of one race: crews, accounts, publication. */
+    data class Participants(val raceId: String) : ConsoleRoute {
+        override val path = "/races/$raceId/participants"
+    }
+
     /** The signed-in user's own chronicles (the first console screen; no link in the menu yet). */
     data object Logs : ConsoleRoute {
         override val path = "/logs"
@@ -40,14 +45,17 @@ sealed interface ConsoleRoute {
         private val raceIdPattern = Regex("[A-Za-z0-9_-]+")
 
         /**
-         * `#/races`, `/races/{id}/settings`, `/races/{id}/chronicles`, `/races/{id}/chronicles/{participantId}`
+         * `#/races`, `/races/{id}/settings`, `/races/{id}/participants`, `/races/{id}/chronicles`, `/races/{id}/chronicles/{participantId}`
          * or `races` → route; empty or unknown → [Default].
+         * `/races/{id}` opens the race's settings (for backward compatibility).
          */
         fun parse(hash: String): ConsoleRoute {
             val segments = hash.removePrefix("#").trim('/').split('/').filter { it.isNotEmpty() }
             return when {
                 segments == listOf("races") -> Races
                 segments == listOf("logs") -> Logs
+                segments.size == 3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
+                    segments[2] == "participants" -> Participants(segments[1])
                 segments.size in 2..3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
                     (segments.size == 2 || segments[2] == "settings") -> RaceSettings(segments[1])
                 segments.size == 3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&

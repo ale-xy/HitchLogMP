@@ -25,7 +25,7 @@ import org.gmautostop.hitchlogmp.console.ui.ConsoleScreenProps
 import org.gmautostop.hitchlogmp.console.ui.ContentLoader
 import org.gmautostop.hitchlogmp.console.ui.useIsDesktop
 import org.gmautostop.hitchlogmp.console.ui.useStateFlow
-import org.gmautostop.hitchlogmp.console.ui.RaceChroniclesNavigation
+import org.gmautostop.hitchlogmp.console.ui.RaceNavigation
 import org.gmautostop.hitchlogmp.console.ui.access.NoAccessScreen
 import react.FC
 import react.Props
@@ -56,8 +56,8 @@ val ChronicleListScreen = FC<ChronicleListScreenProps> { props ->
         mobileTitle = Strings.chroniclesTitle
         mobileSubtitle = when (state) { is ChronicleListState.Loaded -> state.raceCaption; is ChronicleListState.Empty -> state.raceCaption; else -> null }
         navigation = when (state) {
-            is ChronicleListState.Loaded -> RaceChroniclesNavigation.create { raceId = props.raceId; number = state.raceNumber; name = state.raceName; caption = state.raceCaption }
-            is ChronicleListState.Empty -> RaceChroniclesNavigation.create { raceId = props.raceId; number = state.raceNumber; name = state.raceName; caption = state.raceCaption }
+            is ChronicleListState.Loaded -> RaceNavigation.create { participantsSelected = false; chroniclesSelected = true; raceId = props.raceId; number = state.raceNumber; name = state.raceName; caption = state.raceCaption }
+            is ChronicleListState.Empty -> RaceNavigation.create { participantsSelected = false; chroniclesSelected = true; raceId = props.raceId; number = state.raceNumber; name = state.raceName; caption = state.raceCaption }
             else -> null
         }
         navigationLabel = Strings.raceSectionsLabel

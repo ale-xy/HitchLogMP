@@ -24,7 +24,7 @@ import org.gmautostop.hitchlogmp.console.ui.ConsoleScreenProps
 import org.gmautostop.hitchlogmp.console.ui.ContentLoader
 import org.gmautostop.hitchlogmp.console.ui.useIsDesktop
 import org.gmautostop.hitchlogmp.console.ui.useStateFlow
-import org.gmautostop.hitchlogmp.console.ui.RaceChroniclesNavigation
+import org.gmautostop.hitchlogmp.console.ui.RaceNavigation
 import org.gmautostop.hitchlogmp.console.ui.access.NoAccessScreen
 import react.FC
 import react.Props
@@ -71,7 +71,7 @@ val ChronicleScreen = FC<ChronicleScreenProps> { props ->
         onSignOut = props.onSignOut
         mobileTitle = topBarTitle
         mobileSubtitle = raceHeader?.third
-        navigation = raceHeader?.let { header -> RaceChroniclesNavigation.create { raceId = props.raceId; number = header.first; name = header.second; caption = header.third } }
+        navigation = raceHeader?.let { header -> RaceNavigation.create { participantsSelected = false; chroniclesSelected = true; raceId = props.raceId; number = header.first; name = header.second; caption = header.third } }
         navigationLabel = Strings.raceSectionsLabel
         mobileMenu = true
         when (val content = state.content) {

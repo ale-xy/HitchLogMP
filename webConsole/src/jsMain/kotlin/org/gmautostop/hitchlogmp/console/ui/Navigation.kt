@@ -74,12 +74,13 @@ external interface RaceNavigationProps : Props {
     var name: String
     /** «16.05.2026 · Черновик» */
     var caption: String
+    var participantsSelected: Boolean
+    var chroniclesSelected: Boolean?
 }
 
 /**
  * Race menu (design: RaceSettings `.nav`, phone: m-Menu): «Все гонки», the race header, the
- * race's sections. Only «Настройки» exists so far; legend (2.3), participants (2.4) and the rest
- * are added with their screens.
+ * race's settings and participants sections.
  */
 val RaceNavigation = FC<RaceNavigationProps> { props ->
     NavItem {
@@ -121,27 +122,19 @@ val RaceNavigation = FC<RaceNavigationProps> { props ->
     NavItem {
         icon = SettingsIcon
         label = Strings.settings
-        selected = true
+        selected = !props.participantsSelected && props.chroniclesSelected != true
         route = ConsoleRoute.RaceSettings(props.raceId)
+    }
+    NavItem {
+        icon = PeopleIcon
+        label = Strings.participants
+        selected = props.participantsSelected
+        route = ConsoleRoute.Participants(props.raceId)
     }
     NavItem {
         icon = SettingsIcon
         label = Strings.chroniclesTitle
-        selected = false
+        selected = props.chroniclesSelected == true
         route = ConsoleRoute.ChronicleList(props.raceId)
     }
-}
-
-/** Race menu on the read-only chronicles screens (task 2.5). */
-val RaceChroniclesNavigation = FC<RaceNavigationProps> { props ->
-    NavItem { icon = BackIcon; label = Strings.allRaces; selected = false; route = ConsoleRoute.Races }
-    Box {
-        sx { display = Display.flex; flexDirection = FlexDirection.column; gap = 2.px; padding = "16px 16px 12px".unsafeCast<web.cssom.Padding>() }
-        props.number?.let { number -> Typography { sx { fontSize = 32.px; fontWeight = integer(500); color = Color(PRIMARY_COLOR); lineHeight = number(1.0) }; +number.toString() } }
-        if (props.name.isNotBlank() || props.number == null) Typography { sx { fontSize = 14.px; fontWeight = integer(500) }; +props.name.ifBlank { Strings.untitledRace } }
-        Typography { sx { fontSize = 12.px; color = rgb(0, 0, 0, 0.6) }; +props.caption }
-    }
-    Divider { sx { marginBottom = 8.px } }
-    NavItem { icon = SettingsIcon; label = Strings.settings; selected = false; route = ConsoleRoute.RaceSettings(props.raceId) }
-    NavItem { icon = SettingsIcon; label = Strings.chroniclesTitle; selected = true; route = ConsoleRoute.ChronicleList(props.raceId) }
 }

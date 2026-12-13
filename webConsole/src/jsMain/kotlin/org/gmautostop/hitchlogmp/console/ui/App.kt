@@ -12,6 +12,7 @@ import org.gmautostop.hitchlogmp.console.session.SessionState
 import org.gmautostop.hitchlogmp.console.session.SessionStore
 import org.gmautostop.hitchlogmp.console.ui.access.NoAccessScreen
 import org.gmautostop.hitchlogmp.console.ui.logs.LogsScreen
+import org.gmautostop.hitchlogmp.console.ui.participants.ParticipantsScreen
 import org.gmautostop.hitchlogmp.console.ui.races.RaceSettingsScreen
 import org.gmautostop.hitchlogmp.console.ui.races.RacesScreen
 import org.gmautostop.hitchlogmp.console.ui.chronicles.ChronicleListScreen
@@ -104,6 +105,10 @@ private val ConsoleScreen = FC<ConsoleScreenProps> { props ->
             raceId = route.raceId
             participantId = route.participantId
         }
+        is ConsoleRoute.Participants -> ParticipantsScreen {
+            copyFrom(props)
+            raceId = route.raceId
+        }
         ConsoleRoute.Logs -> ConsoleLayout {
             userLabel = props.userLabel
             onSignOut = props.onSignOut
@@ -113,6 +118,16 @@ private val ConsoleScreen = FC<ConsoleScreenProps> { props ->
             navigationLabel = Strings.sectionsLabel
             mobileMenu = false
             LogsScreen()
+        }
+        else -> ConsoleLayout {
+            userLabel = props.userLabel
+            onSignOut = props.onSignOut
+            mobileTitle = Strings.racesTitle
+            mobileSubtitle = null
+            navigation = null
+            navigationLabel = Strings.sectionsLabel
+            mobileMenu = false
+            RacesScreen { copyFrom(props) }
         }
     }
 }

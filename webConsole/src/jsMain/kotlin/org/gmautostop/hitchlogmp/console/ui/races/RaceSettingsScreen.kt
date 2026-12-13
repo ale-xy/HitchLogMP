@@ -96,6 +96,7 @@ val RaceSettingsScreen = FC<RaceSettingsScreenProps> { props ->
                 number = v.number
                 name = v.name
                 caption = listOfNotNull(v.startDate, Strings.phase(v.phase)).joinToString(" · ")
+                participantsSelected = false
             }
         }
 
