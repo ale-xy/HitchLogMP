@@ -29,6 +29,7 @@ external interface NoAccessScreenProps : Props {
     var onSignOut: () -> Unit
     /** Roles could not be read: shown instead of a wrong «no access». */
     var error: String?
+    var message: String?
 }
 
 /** Signed in, but neither an organizer nor a race manager (design: NoAccess, phone: m-NoAccess). */
@@ -62,7 +63,7 @@ val NoAccessScreen = FC<NoAccessScreenProps> { props ->
             } else {
                 Typography {
                     sx { fontSize = 16.px; lineHeight = number(1.5); color = rgb(0, 0, 0, 0.6) }
-                    +Strings.noAccessText
+                    +(props.message ?: Strings.noAccessText)
                 }
             }
             Typography {

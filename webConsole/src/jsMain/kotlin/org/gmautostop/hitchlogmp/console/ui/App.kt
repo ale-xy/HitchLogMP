@@ -14,6 +14,8 @@ import org.gmautostop.hitchlogmp.console.ui.access.NoAccessScreen
 import org.gmautostop.hitchlogmp.console.ui.logs.LogsScreen
 import org.gmautostop.hitchlogmp.console.ui.races.RaceSettingsScreen
 import org.gmautostop.hitchlogmp.console.ui.races.RacesScreen
+import org.gmautostop.hitchlogmp.console.ui.chronicles.ChronicleListScreen
+import org.gmautostop.hitchlogmp.console.ui.chronicles.ChronicleScreen
 import org.gmautostop.hitchlogmp.console.ui.signin.SignInScreen
 import org.gmautostop.hitchlogmp.console.ui.theme.consoleTheme
 import react.FC
@@ -92,6 +94,15 @@ private val ConsoleScreen = FC<ConsoleScreenProps> { props ->
         is ConsoleRoute.RaceSettings -> RaceSettingsScreen {
             copyFrom(props)
             raceId = route.raceId
+        }
+        is ConsoleRoute.ChronicleList -> ChronicleListScreen {
+            copyFrom(props)
+            raceId = route.raceId
+        }
+        is ConsoleRoute.Chronicle -> ChronicleScreen {
+            copyFrom(props)
+            raceId = route.raceId
+            participantId = route.participantId
         }
         ConsoleRoute.Logs -> ConsoleLayout {
             userLabel = props.userLabel
