@@ -37,12 +37,12 @@ import org.gmautostop.hitchlogmp.console.ui.useFlow
 import org.gmautostop.hitchlogmp.console.ui.useIsDesktop
 import org.gmautostop.hitchlogmp.console.ui.useStateFlow
 import org.gmautostop.hitchlogmp.domain.logic.effectiveStatus
+import org.gmautostop.hitchlogmp.domain.logic.zone
 import org.gmautostop.hitchlogmp.domain.model.race.ChronicleMode
 import org.gmautostop.hitchlogmp.domain.model.race.CrewCategory
 import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.gmautostop.hitchlogmp.console.races.formatDate
-import org.gmautostop.hitchlogmp.console.races.zone
 import react.FC
 import react.Key
 import react.Props

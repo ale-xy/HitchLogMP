@@ -272,6 +272,46 @@
     <string name="nav_chronicles">Хроники</string>
     <string name="nav_races">Гонки</string>
     <string name="nav_profile">Профиль</string>
+    <string name="races_title">Мои гонки</string>
+    <string name="races_upcoming">Предстоящие</string>
+    <string name="races_past">Прошедшие</string>
+    <string name="races_empty_title">Пока нет гонок</string>
+    <string name="races_empty_message">Когда арбитр добавит тебя в гонку по коду, она появится здесь.</string>
+    <string name="races_empty_profile">Мой код для гонок</string>
+    <string name="race_status_draft">Черновик</string>
+    <string name="race_status_published">Опубликована</string>
+    <string name="race_status_running">Идёт</string>
+    <string name="race_status_judging">Судейство</string>
+    <string name="race_status_closed">Завершена</string>
+    <string name="race_my_crew">Твой экипаж</string>
+    <string name="race_tab_legend">Легенда</string>
+    <string name="race_tab_participants">Участники</string>
+    <string name="race_legend_empty_title">Легенды пока нет</string>
+    <string name="race_legend_empty_message">Арбитр ещё не добавил легенду. Она появится здесь, как только будет готова.</string>
+    <string name="race_participants_empty_title">Список ещё не опубликован</string>
+    <string name="race_participants_empty_message">Арбитр опубликует список участников перед стартом.</string>
+    <string name="race_arbiter_label">Арбитры</string>
+    <string name="race_arbiter_text_label">Арбитр</string>
+    <string name="race_map">Карта</string>
+    <string name="race_start">Старт</string>
+    <string name="race_finish">Финиш</string>
+    <string name="race_rest">Rest</string>
+    <string name="race_rest_parts">%1$d частей</string>
+    <string name="race_control_time">КВП</string>
+    <string name="race_safety_deadline">СБ</string>
+    <string name="race_checkpoint_floating">Плавающий — в любой момент</string>
+    <string name="race_you">Ты</string>
+    <string name="race_category_male">М</string>
+    <string name="race_category_female">Ж</string>
+    <string name="race_category_mixed">МЖ</string>
+    <string name="race_load_error">Не удалось загрузить гонку</string>
+    <string name="race_number">№ %1$s</string>
+    <string name="race_start_date">Старт · %1$s</string>
+    <string name="race_back_to_list">‹  Гонки</string>
+    <string name="race_checkpoint_title">КП %1$s</string>
+    <string name="race_closures">Закрытия</string>
+    <string name="race_participant_number">№ %1$s</string>
+    <string name="race_your_number">Твой номер · %1$s</string>
 
     <!-- Profile (design RcProfile, RcProfileAnon, RcProfileReissue) -->
     <string name="profile_title">Профиль</string>
@@ -333,4 +373,18 @@
     <string name="link_password_show">Показать пароль</string>
     <string name="link_password_hide">Скрыть пароль</string>
     <string name="profile_logout">Выйти из аккаунта</string>
+
+    <string name="race_competition_title">%1$s соревнования Гильдии</string>
+    <string name="race_kind_solo">Одиночные гонки</string>
+    <string name="race_kind_pair">Парные гонки</string>
+    <string name="race_kind_team">Командные гонки</string>
+    <string name="race_role_leader">ведущий</string>
+    <string name="race_role_leader_feminine">ведущая</string>
+    <string name="race_role_follower">ведомый</string>
+    <string name="race_role_follower_feminine">ведомая</string>
+    <string name="race_crew_unavailable">Экипаж не найден</string>
+    <string name="race_participants_count">Опубликовано: %1$d экипажей</string>
+
+    <string name="race_map_unavailable">Не удалось открыть карту. Уточните ссылку у арбитра.</string>
+    <string name="race_contact_unavailable">Не удалось открыть контакт.</string>
 </resources>

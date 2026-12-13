@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -56,7 +58,9 @@ fun HLButton(
     variant: ButtonVariant = ButtonVariant.Filled,
     enabled: Boolean = true,
     leadingIcon: (@Composable () -> Unit)? = null,
-    content: @Composable RowScope.() -> Unit
+    buttonHeight: Dp = 48.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 24.dp),
+    content: @Composable RowScope.() -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -67,7 +71,7 @@ fun HLButton(
     CompositionLocalProvider(LocalContentColor provides colors.foreground) {
         Row(
             modifier = modifier
-                .height(48.dp)
+                .height(buttonHeight)
                 .clip(shape)
                 .then(
                     if (variant == ButtonVariant.Outlined) {
@@ -88,7 +92,7 @@ fun HLButton(
                     interactionSource = interactionSource,
                     indication = null // Use custom pressed state instead of ripple
                 )
-                .padding(horizontal = 24.dp),
+                .padding(contentPadding),
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {

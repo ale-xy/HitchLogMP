@@ -14,7 +14,7 @@ rules_version = '2';
 //   races/{raceId}                               createdBy, arbiters[uid], arbiterInfo{uid: {name, contact}},
 //                                                status, publicPage, startAt, controlEndsAt,
 //                                                legend{...}, ... — managers and members only
-//   races/{raceId}/members/{uid}                 uid, raceId, participantId — membership of a linked
+//   races/{raceId}/members/{uid}                 uid, raceId, participantId, optional raceNumber
 //                                                account; read by that uid and managers
 //   races/{raceId}/private/linkProof             uid, code — proof of the last link by invite code,
 //                                                managers only
@@ -154,18 +154,29 @@ service cloud.firestore {
       // Membership of a linked account (the uid is the document id). Created by managers only with
       // the invite-code proof for this uid; read by the member and managers.
       match /members/{memberUid} {
+        function validRaceNumber(data) {
+          return !('raceNumber' in data) || data.raceNumber == null || (data.raceNumber is int && data.raceNumber > 0);
+        }
+        function raceNumberMatchesParticipant(data) {
+          let participant = getAfter(/databases/$(database)/documents/races/$(raceId)/participants/$(data.participantId));
+          return !('raceNumber' in data) || (participant != null && data.raceNumber == participant.data.get('raceNumber', null));
+        }
         allow read: if (signedIn() && request.auth.uid == memberUid) || isManagerOf(raceData(raceId));
         allow create: if isManagerOf(raceData(raceId))
-          && request.resource.data.keys().hasOnly(['uid', 'raceId', 'participantId'])
+          && request.resource.data.keys().hasOnly(['uid', 'raceId', 'participantId', 'raceNumber'])
           && request.resource.data.uid == memberUid
           && request.resource.data.raceId == raceId
           && request.resource.data.participantId is string
+          && validRaceNumber(request.resource.data)
+          && raceNumberMatchesParticipant(request.resource.data)
           && linkProofProves(raceId, [memberUid].toSet());
         allow update: if isManagerOf(raceData(raceId))
-          && request.resource.data.keys().hasOnly(['uid', 'raceId', 'participantId'])
+          && request.resource.data.keys().hasOnly(['uid', 'raceId', 'participantId', 'raceNumber'])
           && request.resource.data.uid == memberUid
           && request.resource.data.raceId == raceId
-          && request.resource.data.participantId is string;
+          && request.resource.data.participantId is string
+          && validRaceNumber(request.resource.data)
+          && raceNumberMatchesParticipant(request.resource.data);
         allow delete: if isManagerOf(raceData(raceId));
       }
 

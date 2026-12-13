@@ -59,7 +59,12 @@ data class RaceMembership(
     val uid: String,
     val raceId: String,
     val participantId: String,
+    /** Participant's public race number, copied here for the race list without reading crews. */
+    val raceNumber: Int? = null,
 )
+
+/** A race plus the current member's number for the low-read-cost "My races" list. */
+data class MyRace(val race: Race, val participantNumber: Int?)
 
 /**
  * Public card of an arbiter, shown wherever the race is visible (public page, participants in the

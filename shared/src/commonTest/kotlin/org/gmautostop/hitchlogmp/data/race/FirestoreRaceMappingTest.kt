@@ -167,6 +167,10 @@ class FirestoreRaceMappingTest {
             org.gmautostop.hitchlogmp.domain.model.race.RaceMembership("u1", "r1", "p1"),
             FirestoreRaceMember(uid = "u1", raceId = "r1", participantId = "p1").toMembership(),
         )
+        assertEquals(
+            org.gmautostop.hitchlogmp.domain.model.race.RaceMembership("u1", "r1", "p1", raceNumber = 7),
+            FirestoreRaceMember(uid = "u1", raceId = "r1", participantId = "p1", raceNumber = 7).toMembership(),
+        )
     }
 
     @Test

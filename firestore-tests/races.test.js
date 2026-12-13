@@ -397,6 +397,9 @@ describe("races: create, update, delete", () => {
     await assertFails(linkBatch(as(PARTNER), proof(PARTNER), (batch, d) => batch.set(doc(d, memberPath(PARTNER)), membershipData(PARTNER))));
     await assertFails(linkBatch(as(ORG2), proof(PARTNER), (batch, d) => batch.set(doc(d, memberPath(PARTNER)), membershipData(PARTNER))));
     await assertSucceeds(linkBatch(db, proof(PARTNER), addMembership(PARTNER)));
+    await assertSucceeds(updateDoc(doc(db, memberPath(PARTNER)), { raceNumber: 7 }));
+    await assertFails(updateDoc(doc(db, memberPath(PARTNER)), { raceNumber: -1 }));
+    await assertFails(updateDoc(doc(db, memberPath(PARTNER)), { raceNumber: 8 }));
     // moving to another crew needs no new proof; unlinking deletes the membership
     await assertSucceeds(setDoc(doc(db, memberPath(PARTNER)), membershipData(PARTNER, "p2")));
     await assertSucceeds(deleteDoc(doc(as(ORG), memberPath(PARTNER))));

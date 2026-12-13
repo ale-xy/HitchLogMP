@@ -16,7 +16,6 @@ import kotlinx.coroutines.launch
 import org.gmautostop.hitchlogmp.console.races.ConsoleError
 import org.gmautostop.hitchlogmp.console.races.awaitResult
 import org.gmautostop.hitchlogmp.console.races.toConsoleError
-import org.gmautostop.hitchlogmp.console.races.zone
 import org.gmautostop.hitchlogmp.console.races.formatShortTime
 import org.gmautostop.hitchlogmp.console.Strings
 import org.gmautostop.hitchlogmp.domain.AppError

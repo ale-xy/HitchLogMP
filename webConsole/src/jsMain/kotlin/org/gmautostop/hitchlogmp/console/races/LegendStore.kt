@@ -26,6 +26,8 @@ import org.gmautostop.hitchlogmp.domain.logic.effectiveStatus
 import org.gmautostop.hitchlogmp.domain.logic.generateLegendText
 import org.gmautostop.hitchlogmp.domain.logic.parseCoordinates
 import org.gmautostop.hitchlogmp.domain.logic.sortCheckpointsForLegend
+import org.gmautostop.hitchlogmp.domain.logic.isHttpUrl
+import org.gmautostop.hitchlogmp.domain.logic.zone
 import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
 import org.gmautostop.hitchlogmp.domain.model.race.FINISH_CODE
 import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
@@ -787,25 +789,6 @@ class LegendStore(
     } catch (_: Exception) { null }
 
     private fun Int.pad2() = toString().padStart(2, '0')
-
-    private fun isHttpUrl(value: String): Boolean {
-        if (!value.startsWith("http://", true) && !value.startsWith("https://", true)) return false
-        if (value.any(Char::isWhitespace)) return false
-        val authority = value.substringAfter("://").substringBeforeAny('/', '?', '#')
-        if (authority.isBlank() || authority.contains('@')) return false
-        val authorityMatch = Regex("^(\\[[0-9A-Fa-f:]+\\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::(\\d{1,5}))?$").matchEntire(authority) ?: return false
-        val host = authorityMatch.groupValues[1]
-        if (!host.startsWith("[")) {
-            val labels = host.split('.')
-            if (labels.any { it.isEmpty() || it.startsWith('-') || it.endsWith('-') }) return false
-        }
-        return authorityMatch.groupValues[2].toIntOrNull()?.let { it in 1..65535 } ?: authorityMatch.groupValues[2].isEmpty()
-    }
-
-    private fun String.substringBeforeAny(vararg chars: Char): String {
-        val index = indexOfFirst { it in chars }
-        return if (index < 0) this else substring(0, index)
-    }
 
     private fun write(
         section: String? = null,

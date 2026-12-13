@@ -79,7 +79,7 @@ class FakeRaceRepository : RaceRepository {
     override fun publishPublicSnapshot(raceId: String) = answer("publishPublicSnapshot:$raceId") { writeResult }
 
     // Not used by the console screens of task 2.2.
-    override fun observeMyRaces(): Flow<Response<List<Race>>> = TODO()
+    override fun observeMyRaces(): Flow<Response<List<org.gmautostop.hitchlogmp.domain.model.race.MyRace>>> = TODO()
     override fun observePublicRace(raceId: String): Flow<Response<PublicRaceSnapshot?>> = TODO()
     override fun saveCheckpoint(raceId: String, checkpoint: Checkpoint): Flow<Response<String>> {
         savedCheckpoints += checkpoint

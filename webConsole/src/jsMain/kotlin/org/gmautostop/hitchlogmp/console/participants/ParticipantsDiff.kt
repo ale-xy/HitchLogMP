@@ -1,7 +1,7 @@
 package org.gmautostop.hitchlogmp.console.participants
 
 import org.gmautostop.hitchlogmp.console.races.formatDateTime
-import org.gmautostop.hitchlogmp.console.races.zone
+import org.gmautostop.hitchlogmp.domain.logic.zone
 import org.gmautostop.hitchlogmp.domain.model.race.Participant
 import org.gmautostop.hitchlogmp.domain.model.race.PublicParticipant
 import org.gmautostop.hitchlogmp.domain.model.race.Race
