@@ -352,11 +352,18 @@ class LegendStoreTest {
             setter.call(input, text)
             input.dispatchEvent(js("new Event('input', {bubbles:true})"))
         }
+        // MUI chooses its desktop picker by pointer type. Linux headless Chrome
+        // can report no pointer, even when the test renders a desktop layout.
+        val browser = js("window")
+        val matchMedia = browser.matchMedia
+        browser.matchMedia = { query: String ->
+            matchMedia.call(browser, if (query.contains("pointer: fine")) "all" else query)
+        }
         try {
             render(LegendSection.START)
             assertEquals("text", fields()[0].querySelector("input").type as String)
             assertEquals(0, host.querySelectorAll("input[type='time']").length as Int)
-            assertTrue(host.querySelector("svg[data-testid='CalendarIcon']") != null)
+            assertTrue(host.querySelector("svg[data-testid='CalendarIcon']") != null, "Desktop picker should show a calendar button")
             assertEquals(4, fields().length as Int)
             render(LegendSection.REST)
             assertEquals(4, fields().length as Int)
@@ -387,6 +394,7 @@ class LegendStoreTest {
             }
             assertEquals(0, host.querySelectorAll("input[type='date']").length as Int)
         } finally {
+            browser.matchMedia = matchMedia
             root.unmount()
             host.remove()
         }
