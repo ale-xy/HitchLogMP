@@ -572,6 +572,21 @@ describe("race subcollections: write", () => {
     await assertFails(updateDoc(doc(as(ORG2), participantPath), { raceNumber: 1 }));
   });
 
+  test("linked account names stay private to race managers, including after phone changes", async () => {
+    const names = { [MEMBER]: "Account Name" };
+    for (const uid of [ORG, ARB]) {
+      const ref = doc(as(uid), contactPath);
+      await assertSucceeds(setDoc(ref, { phone: "+123456789", accountNames: names }));
+      await assertSucceeds(updateDoc(ref, { phone: null }));
+      expect((await assertSucceeds(getDoc(ref))).data()).toEqual({ phone: null, accountNames: names });
+    }
+    for (const uid of [MEMBER, PARTNER, ORG2, STRANGER, ANON]) {
+      const ref = doc(as(uid), contactPath);
+      await assertFails(getDoc(ref));
+      await assertFails(updateDoc(ref, { accountNames: {} }));
+    }
+  });
+
   test("contact phone: only the race's managers read and write", async () => {
     for (const uid of [ORG, ARB]) {
       const db = as(uid);

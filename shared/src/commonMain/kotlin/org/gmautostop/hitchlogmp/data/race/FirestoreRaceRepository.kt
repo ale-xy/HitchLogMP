@@ -359,8 +359,10 @@ internal class FirestoreRaceRepository(
         firestore.runTransaction {
             val stored = if (participant.id.isBlank()) null else get(ref).toParticipantOrNull()
             val toStore = keepLinkedAccounts(edited, stored)
+            val removed = stored?.memberUids.orEmpty() - toStore.memberUids.toSet()
+            if (removed.isNotEmpty()) syncAccountNames(raceId, toStore)
             set(ref, FirestoreParticipant(toStore))
-            (stored?.memberUids.orEmpty() - toStore.memberUids.toSet()).forEach { uid ->
+            removed.forEach { uid ->
                 delete(membersRef(raceId).document(uid))
             }
         }
@@ -395,12 +397,15 @@ internal class FirestoreRaceRepository(
                 ?: throw NotFoundException(participantId)
             val memberIndex = participant.memberIndexOf(memberId)
             val member = participant.members[memberIndex]
-            if (member.uid == owner.uid) return@runTransaction
+            if (member.uid == owner.uid) {
+                syncAccountNames(raceId, participant, owner)
+                return@runTransaction
+            }
             check(owner.uid !in participant.memberUids && !get(membersRef(raceId).document(owner.uid)).exists) {
                 "Account is already linked to a crew of race $raceId"
             }
             // Replaces a previously linked account in the same commit (one added uid, with the proof).
-            writeMemberUid(raceId, participant, memberIndex, owner.uid, FirestoreLinkProof(owner.uid, normalized))
+            writeMemberUid(raceId, participant, memberIndex, owner, normalized)
         }
     }
 
@@ -412,32 +417,46 @@ internal class FirestoreRaceRepository(
                     ?: throw NotFoundException(participantId)
                 val memberIndex = participant.memberIndexOf(memberId)
                 if (participant.members[memberIndex].uid != null) {
-                    writeMemberUid(raceId, participant, memberIndex, uid = null)
+                    writeMemberUid(raceId, participant, memberIndex, owner = null)
                 }
             }
         }
 
+    // Read the manager-only document before any transaction writes, so concurrent phone edits
+    // and links for other crew members survive retries. Crew-readable data contains only the UID.
+    private suspend fun Transaction.syncAccountNames(raceId: String, participant: Participant, owner: InviteCodeOwner? = null) {
+        val ref = contactRef(raceId, participant.id)
+        val current = get(ref).privateContact()
+        val updated = current.withLinkedAccounts(participant.memberUids, owner)
+        if (current != updated) set(ref, updated)
+    }
+
+    private fun DocumentSnapshot.privateContact(): FirestoreParticipantContact =
+        if (exists) data<FirestoreParticipantContact>() else FirestoreParticipantContact()
+
     /**
      * Sets members[memberIndex].uid and keeps races/{id}/members/{uid} in sync, in the transaction: the
      * new account's membership is created, the replaced account's is deleted. Adding an account needs
-     * [proof], written to private/linkProof in the same commit (rules check it with getAfter).
+     * [code], written to private/linkProof in the same commit (rules check it with getAfter).
      */
-    private fun Transaction.writeMemberUid(
+    private suspend fun Transaction.writeMemberUid(
         raceId: String,
         participant: Participant,
         memberIndex: Int,
-        uid: String?,
-        proof: FirestoreLinkProof? = null,
+        owner: InviteCodeOwner?,
+        code: String? = null,
     ) {
+        val uid = owner?.uid
         val previousUid = participant.members[memberIndex].uid
         val updated = participant.copy(
             members = participant.members.mapIndexed { i, m -> if (i == memberIndex) m.copy(uid = uid) else m }
         )
-        if (proof != null) {
-            set(linkProofRef(raceId), proof)
+        syncAccountNames(raceId, updated, owner)
+        if (uid != null) {
+            set(linkProofRef(raceId), FirestoreLinkProof(uid, requireNotNull(code)))
         }
         set(participantsRef(raceId).document(participant.id), FirestoreParticipant(updated))
-        if (uid != null && proof != null) {
+        if (uid != null) {
             set(membersRef(raceId).document(uid), FirestoreRaceMember(uid = uid, raceId = raceId, participantId = participant.id))
         }
         if (previousUid != null && previousUid !in updated.memberUids) {
@@ -456,7 +475,12 @@ internal class FirestoreRaceRepository(
     override fun saveParticipantContact(raceId: String, participantId: String, contact: ParticipantContact) =
         flows.repositoryFlow(isWrite = true) {
             flows.requireAuth()
-            contactRef(raceId, participantId).set(FirestoreParticipantContact(contact))
+            val ref = contactRef(raceId, participantId)
+            firestore.runTransaction {
+                val current = get(ref).privateContact()
+                set(ref, current.withPhone(contact.phone))
+                Unit
+            }
         }
 
     override fun observePublicParticipants(raceId: String): Flow<Response<List<PublicParticipant>>> =

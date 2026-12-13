@@ -1,12 +1,14 @@
 package org.gmautostop.hitchlogmp.console
 
 import org.gmautostop.hitchlogmp.console.logs.LogListError
+import org.gmautostop.hitchlogmp.console.participants.AccountStatus
 import org.gmautostop.hitchlogmp.console.races.ConsoleError
 import org.gmautostop.hitchlogmp.console.races.LegendItem
 import org.gmautostop.hitchlogmp.console.races.NewRaceError
 import org.gmautostop.hitchlogmp.console.races.StatusAction
 import org.gmautostop.hitchlogmp.console.races.StepNote
 import org.gmautostop.hitchlogmp.console.session.SignInError
+import org.gmautostop.hitchlogmp.domain.model.race.CrewCategory
 import org.gmautostop.hitchlogmp.domain.model.race.RacePhase
 
 /**
@@ -169,5 +171,94 @@ object Strings {
         LogListError.NotAuthenticated -> "Сессия истекла. Войдите снова"
         LogListError.PermissionDenied -> "Нет доступа к хроникам"
         is LogListError.Other -> "Не удалось загрузить хроники: ${error.message}"
+    }
+
+    // Participants (design: Participants, CrewNew, CrewAccounts, PublishDialog, m-Participants)
+    const val participants = "Участники"
+    const val participantsEmpty = "Экипажей пока нет"
+    const val addCrew = "Добавить экипаж"
+    const val editCrew = "Изменить"
+    const val crewNumber = "№ экипажа"
+    const val crewPhone = "Телефон"
+    const val chronicleMode = "Хроника"
+    const val chronicleApp = "HitchLog"
+    const val chroniclePaper = "Бумажная"
+    const val leader = "Ведущий"
+    const val follower = "Ведомый"
+    const val name = "Имя и фамилия"
+    const val sex = "Пол"
+    const val sexMale = "М"
+    const val sexFemale = "Ж"
+    const val link = "Привязать"
+    const val unlink = "Отвязать"
+    const val alreadyLinked = "Уже привязан к другому участнику"
+    const val save = "Сохранить"
+    const val publish = "Опубликовать"
+    const val publishList = "Опубликовать список"
+    const val publishAgain = "Опубликовать снова"
+    const val deleteCrew = "Удалить экипаж"
+    const val categoryMale = "Мужская"
+    const val categoryFemale = "Женская"
+    const val categoryMixed = "Смешанная"
+    const val invalidCrewNumber = "Номер — целое число больше нуля"
+    const val crewNumberTaken = "Экипаж с таким номером уже есть"
+    const val enterName = "Введите имя"
+    const val addFollower = "Ведомый"
+    const val forTriple = "для тройки"
+    const val removeSecondFollower = "Убрать второго ведомого"
+    const val accountAlreadyLinkedToRace = "Аккаунт уже привязан к другому участнику этой гонки"
+    const val accountCannotBeLinked = "К этому аккаунту нельзя привязать код участника"
+    const val inviteCodeUnavailable = "Код участника не найден или экипаж уже удалён"
+    const val newCrewTitle = "Новый экипаж"
+    const val crewFabLabel = "Экипаж"
+    fun crewTitle(number: String) = "Экипаж №$number"
+    const val publishParticipantsConfirm = "Опубликовать список участников?"
+    fun publishParticipantsDescription(count: Int) = "$count экипаж${crewPlural(count)}. Список увидят участники в приложении и на публичной странице гонки."
+    const val deleteCrewConfirmTitle = "Удалить экипаж?"
+    const val deleteCrewConfirmText = "Экипаж будет удалён из гонки. Привязанные аккаунты участников отвяжутся."
+    const val category = "Категория"
+    const val phone = "Телефон"
+    const val invalidPhone = "Введите международный номер с кодом страны"
+    const val discardChangesTitle = "Сохранить изменения?"
+    const val discardChangesText = "В экипаже есть несохранённые изменения. Сохраните их или отмените."
+    const val discardChanges = "Не сохранять"
+    const val keepEditing = "Остаться"
+    const val searching = "Ищем…"
+    const val linking = "Привязываем…"
+    const val invalidInviteCode = "Формат кода XXXX-XXXX"
+    const val pairCrew = "двойка"
+    const val tripleCrew = "тройка"
+    const val chronicleHitchLog = "HitchLog"
+    const val memberName = "Имя и фамилия"
+    const val accountHitchLog = "Аккаунт HitchLog"
+    const val linked = "привязан"
+    const val linkedAccount = "Аккаунт привязан"
+    const val accountTaken = "Аккаунт уже привязан"
+    const val columnNumber = "№"
+    const val listChangedAfterPublish = "Список изменён после публикации"
+    fun listPublishedAt(time: String) = "Список опубликован $time"
+    fun listChangedAt(time: String) = "$listChangedAfterPublish $time"
+    fun participantCount(count: Int): String = if (count == 0) "Экипажей нет" else "$count экипаж${crewPlural(count)}"
+    fun participantsSubtitle(raceNumber: Int?, count: Int): String =
+        listOfNotNull(raceNumber?.toString(), participantCount(count)).joinToString(" · ")
+    private fun crewPlural(count: Int) = when {
+        count % 10 == 1 && count % 100 != 11 -> ""
+        count % 10 in 2..4 && count % 100 !in 12..14 -> "а"
+        else -> "ей"
+    }
+
+    fun categoryLabel(category: CrewCategory): String = when (category) {
+        CrewCategory.MALE -> categoryMale
+        CrewCategory.FEMALE -> categoryFemale
+        CrewCategory.MIXED -> categoryMixed
+    }
+
+    fun crewFormCategoryLabel(category: CrewCategory, memberCount: Int): String =
+        "${categoryLabel(category)} ${if (memberCount > 2) tripleCrew else pairCrew}"
+
+    fun accountStatusLabel(status: AccountStatus): String = when (status) {
+        AccountStatus.LINKED -> "✓ аккаунт привязан"
+        AccountStatus.NO_ACCOUNT -> "нет аккаунта"
+        AccountStatus.NOT_NEEDED -> "аккаунт не нужен"
     }
 }

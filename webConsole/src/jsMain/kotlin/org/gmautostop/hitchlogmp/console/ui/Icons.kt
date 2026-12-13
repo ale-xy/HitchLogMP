@@ -104,4 +104,14 @@ val PlusIcon = strokeIcon(18.0) { path { d = "M12 5v14M5 12h14" } }
 
 val CloseIcon = strokeIcon(22.0) { path { d = "M6 6l12 12M18 6L6 18" } }
 
+val LegendDeleteIcon = strokeIcon(20.0) {
+    path { d = "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7" }
+}
+
 val MenuIcon = strokeIcon(22.0) { path { d = "M3 6h18M3 12h18M3 18h18" } }
+
+/** «Участники» in the race menu. */
+val PeopleIcon = strokeIcon(20.0) {
+    circle { cx = 9.0; cy = 8.0; r = 3.5 }
+    path { d = "M2 20c0-3.5 3-6 7-6s7 2.5 7 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2.5.6 4 2.8 4 6" }
+}
