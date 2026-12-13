@@ -29,13 +29,24 @@ sealed interface ConsoleRoute {
         override val path = "/logs"
     }
 
+    /** Race chronicles list for arbiters (design: ChronicleList / m-ChronicleList). */
+    data class ChronicleList(val raceId: String) : ConsoleRoute {
+        override val path = "/races/$raceId/chronicles"
+    }
+
+    /** Single crew's chronicle view for arbiters (design: Chronicle / ChronicleNoLog / m-Chronicle / m-ChronicleNoLog). */
+    data class Chronicle(val raceId: String, val participantId: String) : ConsoleRoute {
+        override val path = "/races/$raceId/chronicles/$participantId"
+    }
+
     companion object {
         val Default: ConsoleRoute = Races
 
         private val raceIdPattern = Regex("[A-Za-z0-9_-]+")
 
         /**
-         * `#/races`, `/races/{id}/settings`, `/races/{id}/participants` or `races` → route; empty or unknown → [Default].
+         * `#/races`, `/races/{id}/settings`, `/races/{id}/participants`, `/races/{id}/chronicles`, `/races/{id}/chronicles/{participantId}`
+         * or `races` → route; empty or unknown → [Default].
          * `/races/{id}` opens the race's settings (for backward compatibility).
          */
         fun parse(hash: String): ConsoleRoute {
@@ -44,11 +55,14 @@ sealed interface ConsoleRoute {
                 segments == listOf("races") -> Races
                 segments == listOf("logs") -> Logs
                 segments.size == 3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
-                    segments[2] == "settings" -> RaceSettings(segments[1])
-                segments.size == 3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
                     segments[2] == "participants" -> Participants(segments[1])
                 segments.size in 2..3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
                     (segments.size == 2 || segments[2] == "settings") -> RaceSettings(segments[1])
+                segments.size == 3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
+                    segments[2] == "chronicles" -> ChronicleList(segments[1])
+                segments.size == 4 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
+                    segments[2] == "chronicles" && raceIdPattern.matches(segments[3]) ->
+                    Chronicle(segments[1], segments[3])
                 else -> Default
             }
         }

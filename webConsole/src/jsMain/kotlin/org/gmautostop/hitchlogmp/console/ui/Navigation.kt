@@ -75,6 +75,7 @@ external interface RaceNavigationProps : Props {
     /** «16.05.2026 · Черновик» */
     var caption: String
     var participantsSelected: Boolean
+    var chroniclesSelected: Boolean?
 }
 
 /**
@@ -85,7 +86,7 @@ val RaceNavigation = FC<RaceNavigationProps> { props ->
     NavItem {
         icon = BackIcon
         label = Strings.allRaces
-        selected = !props.participantsSelected
+        selected = false
         route = ConsoleRoute.Races
     }
     Box {
@@ -121,7 +122,7 @@ val RaceNavigation = FC<RaceNavigationProps> { props ->
     NavItem {
         icon = SettingsIcon
         label = Strings.settings
-        selected = !props.participantsSelected
+        selected = !props.participantsSelected && props.chroniclesSelected != true
         route = ConsoleRoute.RaceSettings(props.raceId)
     }
     NavItem {
@@ -129,5 +130,11 @@ val RaceNavigation = FC<RaceNavigationProps> { props ->
         label = Strings.participants
         selected = props.participantsSelected
         route = ConsoleRoute.Participants(props.raceId)
+    }
+    NavItem {
+        icon = SettingsIcon
+        label = Strings.chroniclesTitle
+        selected = props.chroniclesSelected == true
+        route = ConsoleRoute.ChronicleList(props.raceId)
     }
 }

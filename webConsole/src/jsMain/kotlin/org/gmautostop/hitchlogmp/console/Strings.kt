@@ -16,6 +16,15 @@ import org.gmautostop.hitchlogmp.domain.model.race.RacePhase
  * from here, so the texts are reviewed in one place and a translation can replace this object later.
  */
 object Strings {
+    fun countWord(value: Int, one: String, few: String, many: String): String {
+        val mod100 = value % 100
+        return when {
+            mod100 in 11..14 -> many
+            value % 10 == 1 -> one
+            value % 10 in 2..4 -> few
+            else -> many
+        }
+    }
     const val appTitle = "Консоль гонок ГМА"
     const val loading = "Загрузка…"
 
@@ -172,6 +181,75 @@ object Strings {
         LogListError.PermissionDenied -> "Нет доступа к хроникам"
         is LogListError.Other -> "Не удалось загрузить хроники: ${error.message}"
     }
+
+    // Race chronicles (design: ChronicleList, Chronicle, ChronicleNoLog, m-ChronicleList, m-Chronicle, m-ChronicleNoLog)
+    const val chroniclesTitle = "Хроники"
+    const val chronicles = "Хроники"
+    const val columnCrew = "Экипаж"
+    const val columnChronicle = "Хроника"
+    const val columnState = "Состояние"
+    const val columnRecords = "Записей"
+    const val columnEdits = "Правок"
+    const val columnSync = "Синхронизация"
+    const val chroniclesOnlyArbiters = "Хроники доступны только арбитрам гонки"
+    const val chronicleLoadError = "Не удалось загрузить хронику"
+    const val notSignedIn = "Войдите в консоль"
+    const val paperChronicle = "Бумажная"
+    const val recordStateUnknown = "—"
+    const val noChroniclesInRace = "Хроник пока нет"
+    const val chronicleHeaderPrefix = "Хроника"
+    const val timeChangedLabel = "время:"
+    const val textChangedLabel = "текст:"
+    const val chronicleTypeApp = "HitchLog"
+    const val chronicleTypePaper = "Бумажная, оцифрована"
+    const val stateFinish = "финиш"
+    const val stateRetire = "сход"
+    const val noChronicleTitle = "Хроники нет"
+    const val noChronicleText = "Экипаж ещё не создал хронику гонки и не привязал существующую"
+    const val backToChronicles = "Все хроники"
+    const val openChronicleFor = "Открыть хронику экипажа"
+    const val viewChronicle = "Хроника"
+    const val viewEditsByTime = "Правки по времени"
+    const val editColumnTime = "Правка в"
+    const val editColumnChange = "Что"
+    const val editColumnAuthor = "Кто"
+    const val editColumnRecord = "Запись"
+    const val unknownEditAuthor = "—"
+    const val showEdits = "Показывать правки"
+    const val editsSummary = "Правок: %d · удалено: %d · создано позже события: %d"
+    const val published = "Опубликованы"
+    const val scheduled = "Запланирована"
+    const val changeTime = "Изменить время"
+    const val republish = "Переопубликовать"
+    const val chronicleInfoRunning = "Ведётся"
+    const val chronicleInfoBothAccounts = "в HitchLog, оба аккаунта"
+    const val chronicleInfoRecords = "Записей"
+    const val chronicleInfoLastSync = "Последняя синхронизация"
+    const val lateRecord = "создана в %s"
+    const val lateRecordMinutes = "на %d мин позже времени записи"
+    const val deletedRecord = "удалена"
+    const val recordDeleted = "Удалена"
+    const val recordUpdated = "Изменена"
+    const val recordCreated = "Создана"
+    const val timeChanged = "время: %s → %s"
+    const val textChanged = "текст: «%s» → «%s»"
+    const val duplicateRecord = "дубль %s"
+
+    // Record type labels (matching the design)
+    const val recordStart = "Старт"
+    const val recordLift = "Посадка"
+    const val recordGetOff = "Выход"
+    const val recordWalk = "Пешком"
+    const val recordWalkEnd = "Конец пешком"
+    const val recordCheckpoint = "КП"
+    const val recordMeet = "Встреча"
+    const val recordRestOn = "Отдых начало"
+    const val recordRestOff = "Отдых конец"
+    const val recordOffsideOn = "Офсайд начало"
+    const val recordOffsideOff = "Офсайд конец"
+    const val recordFinish = "Финиш"
+    const val recordRetire = "Сход"
+    const val recordFreeText = "Свободный текст"
 
     // Participants (design: Participants, CrewNew, CrewAccounts, PublishDialog, m-Participants)
     const val participants = "Участники"
