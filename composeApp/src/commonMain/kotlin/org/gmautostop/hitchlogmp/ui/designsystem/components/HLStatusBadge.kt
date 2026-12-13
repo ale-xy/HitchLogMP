@@ -22,7 +22,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
@@ -48,15 +47,13 @@ fun HLStatusBadge(
     backgroundColor: Color,
     foregroundColor: Color,
     subtitle: String? = null,
-    modifier: Modifier = Modifier,
-    labelTextStyle: TextStyle = HLTypography.labelMedium.copy(fontWeight = FontWeight.Medium),
-    verticalPadding: androidx.compose.ui.unit.Dp = HLSpacing.sm,
+    modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier
             .clip(HLShapes.pill)
             .background(backgroundColor)
-            .padding(vertical = verticalPadding, horizontal = 10.dp),
+            .padding(vertical = HLSpacing.sm, horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(HLSpacing.sm)
     ) {
@@ -68,7 +65,7 @@ fun HLStatusBadge(
         )
         Text(
             text = label,
-            style = labelTextStyle,
+            style = HLTypography.labelMedium.copy(fontWeight = FontWeight.Medium),
             color = foregroundColor
         )
         if (subtitle != null) {

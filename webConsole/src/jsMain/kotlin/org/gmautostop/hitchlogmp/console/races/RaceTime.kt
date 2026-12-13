@@ -9,15 +9,9 @@ import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import org.gmautostop.hitchlogmp.dateFormat
 import org.gmautostop.hitchlogmp.dateTimeFormat
-import org.gmautostop.hitchlogmp.domain.model.race.RACE_TIME_ZONE
-import org.gmautostop.hitchlogmp.domain.model.race.Race
 import kotlin.time.Instant
 
 // Race times are shown and entered in the race's zone (Moscow), never in the browser's zone.
-
-/** The race's zone; an unknown id falls back to Moscow. */
-fun Race.zone(): TimeZone =
-    runCatching { TimeZone.of(timeZone) }.getOrElse { TimeZone.of(RACE_TIME_ZONE) }
 
 /** `dd.MM.yyyy HH:mm` in [zone]. */
 fun Instant.formatDateTime(zone: TimeZone): String = dateTimeFormat.format(toLocalDateTime(zone))

@@ -49,9 +49,10 @@ import org.gmautostop.hitchlogmp.ui.profile.ProfileScreen
 import org.gmautostop.hitchlogmp.ui.profile.ProfileViewModel
 import org.gmautostop.hitchlogmp.ui.recordedit.EditRecordScreen
 import org.gmautostop.hitchlogmp.ui.recordedit.EditRecordViewModel
-import org.gmautostop.hitchlogmp.ui.races.MyRacesScreen
-import org.gmautostop.hitchlogmp.ui.races.RaceScreen
-import org.gmautostop.hitchlogmp.ui.races.RacesViewModel
+import org.gmautostop.hitchlogmp.ui.races.MyRacesRoot
+import org.gmautostop.hitchlogmp.ui.races.RaceRoot
+import org.gmautostop.hitchlogmp.ui.races.MyRacesViewModel
+import org.gmautostop.hitchlogmp.ui.races.RaceDetailViewModel
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -195,14 +196,14 @@ fun HitchLogApp(navController: NavHostController) {
                     )
                 }
                 composable<Screen.MyRaces> {
-                    MyRacesScreen(koinViewModel<RacesViewModel>(),
+                    MyRacesRoot(koinViewModel<MyRacesViewModel>(),
                         onOpenRace = { id -> navController.navigate(Screen.Race(id)) },
                         onProfile = { navController.navigate(Screen.Profile) { launchSingleTop = true } },
                         onSection = { section -> navController.navigateToSection(section) })
                 }
                 composable<Screen.Race> { entry ->
                     val route: Screen.Race = entry.toRoute()
-                    RaceScreen(koinViewModel<RacesViewModel>(), route.raceId,
+                    RaceRoot(koinViewModel<RaceDetailViewModel> { parametersOf(route.raceId) },
                         onBack = { navController.popBackStack() },
                         onSection = { section -> navController.navigateToSection(section) })
                 }

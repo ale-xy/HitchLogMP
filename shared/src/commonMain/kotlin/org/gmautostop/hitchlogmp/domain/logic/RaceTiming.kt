@@ -1,13 +1,19 @@
 package org.gmautostop.hitchlogmp.domain.logic
 
+import kotlinx.datetime.TimeZone
 import org.gmautostop.hitchlogmp.domain.model.race.CrewCategory
 import org.gmautostop.hitchlogmp.domain.model.race.Legend
+import org.gmautostop.hitchlogmp.domain.model.race.RACE_TIME_ZONE
 import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.model.race.RaceKind
 import org.gmautostop.hitchlogmp.domain.model.race.RacePhase
 import org.gmautostop.hitchlogmp.domain.model.race.RaceStatus
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+
+/** The race's zone; an unknown id falls back to Moscow. */
+fun Race.zone(): TimeZone =
+    runCatching { TimeZone.of(timeZone) }.getOrElse { TimeZone.of(RACE_TIME_ZONE) }
 
 /**
  * The latest moment anyone can still legally be on the course — end of the control time for all.

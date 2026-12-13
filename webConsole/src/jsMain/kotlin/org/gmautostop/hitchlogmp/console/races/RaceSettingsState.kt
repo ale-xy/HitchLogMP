@@ -2,6 +2,7 @@ package org.gmautostop.hitchlogmp.console.races
 
 import org.gmautostop.hitchlogmp.domain.logic.canDeleteRace
 import org.gmautostop.hitchlogmp.domain.logic.effectiveStatus
+import org.gmautostop.hitchlogmp.domain.logic.zone
 import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
 import org.gmautostop.hitchlogmp.domain.model.race.FINISH_CODE
 import org.gmautostop.hitchlogmp.domain.model.race.Race

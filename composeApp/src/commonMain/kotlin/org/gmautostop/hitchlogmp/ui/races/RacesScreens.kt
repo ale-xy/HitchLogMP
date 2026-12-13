@@ -34,23 +34,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
-import org.gmautostop.hitchlogmp.domain.logic.effectiveStatus
-import org.gmautostop.hitchlogmp.domain.logic.groupInfo
-import org.gmautostop.hitchlogmp.domain.logic.sortCheckpointsForLegend
-import org.gmautostop.hitchlogmp.domain.model.race.*
+import org.gmautostop.hitchlogmp.domain.model.race.RacePhase
 import org.gmautostop.hitchlogmp.ui.ViewState
+import org.gmautostop.hitchlogmp.ui.components.asString
 import org.gmautostop.hitchlogmp.ui.designsystem.components.*
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.ChipColors
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
-import kotlin.time.Instant
 
 @Composable
-fun MyRacesScreen(vm: RacesViewModel, onOpenRace: (String) -> Unit, onProfile: () -> Unit, onSection: (HLSection) -> Unit) {
-    val state by vm.races.collectAsState()
+internal fun MyRacesRoot(vm: MyRacesViewModel, onOpenRace: (String) -> Unit, onProfile: () -> Unit, onSection: (HLSection) -> Unit) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    MyRacesScreen(state, onOpenRace, onProfile, onSection)
+}
+
+@Composable
+private fun MyRacesScreen(state: ViewState<MyRacesState>, onOpenRace: (String) -> Unit, onProfile: () -> Unit, onSection: (HLSection) -> Unit) {
     Scaffold(bottomBar = { HLNavigationBar(HLSection.Races, onSection, labelTextStyle = RaceText.nav) }) { padding ->
         when (val s = state) {
             ViewState.Loading -> HLLoadingState(Modifier.padding(padding))
@@ -60,8 +61,8 @@ fun MyRacesScreen(vm: RacesViewModel, onOpenRace: (String) -> Unit, onProfile: (
             is ViewState.Show -> {
                 val model = s.value
                 Column(Modifier.fillMaxSize().padding(padding)) {
-                    HLTopBar(title = stringResource(Res.string.races_title), showNavigationButton = false, onNavigateUp = {}, titleTextStyle = RaceText.screenTitle)
-                    if (model.upcoming.isEmpty() && model.past.isEmpty()) {
+                    HLTopBar(title = stringResource(Res.string.races_title), showNavigationButton = false, onNavigateUp = {})
+                    if (model.isEmpty) {
                         RaceEmptyPanel(
                             icon = Icons.Default.Flag,
                             title = stringResource(Res.string.races_empty_title),
@@ -91,25 +92,24 @@ fun MyRacesScreen(vm: RacesViewModel, onOpenRace: (String) -> Unit, onProfile: (
 }
 
 @Composable
-private fun RaceListCard(item: MyRace, onOpen: (String) -> Unit) {
-    val race = item.race
-    val phase = effectiveStatus(race, kotlin.time.Clock.System.now())
+private fun RaceListCard(item: RaceCardUi, onOpen: (String) -> Unit) {
+    val title = item.title.asString()
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-            .clickable { onOpen(race.id) }.padding(16.dp),
+            .clickable { onOpen(item.id) }.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(raceListTitle(race), style = RaceText.cardTitle)
-                raceRoute(race).takeIf(String::isNotBlank)?.let { Text(it, style = RaceText.body, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text(title, style = RaceText.cardTitle)
+                item.route?.takeUnless { it == title }?.let { Text(it, style = RaceText.body, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            RaceStatusBadge(phase)
+            RaceStatusBadge(item.phase)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            race.startAt?.let {
-                MetadataItem(Icons.Default.CalendarMonth, formatRaceDate(it, race.timeZone), Modifier.weight(1f, fill = false))
+            item.start?.let {
+                MetadataItem(Icons.Default.CalendarMonth, it, Modifier.weight(1f, fill = false))
             }
             item.participantNumber?.let {
                 MetadataItem(Icons.Default.Label, stringResource(Res.string.race_your_number, it.toString()))
@@ -126,7 +126,7 @@ private fun RaceStatusBadge(phase: RacePhase) {
         RacePhase.RUNNING -> Triple(Icons.Default.Timer, Color(0xFFD9E2FF), Color(0xFF001258))
         RacePhase.JUDGING, RacePhase.CLOSED -> Triple(Icons.Default.Flag, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    HLStatusBadge(icon, stringResource(raceStatusResource(phase)), background, foreground, labelTextStyle = RaceText.badge, verticalPadding = 4.dp)
+    HLStatusBadge(icon, stringResource(raceStatusResource(phase)), background, foreground)
 }
 
 @Composable
@@ -138,26 +138,19 @@ private fun MetadataItem(icon: ImageVector, text: String, modifier: Modifier = M
 }
 
 @Composable
-private fun raceListTitle(race: Race): String = race.number?.let { stringResource(Res.string.race_competition_title, it.toString()) } ?: stringResource(raceKindResource(race.kind))
-
-@Composable
-private fun raceRoute(race: Race): String {
-    val name = race.name.trim()
-    val competitionTitle = race.number?.let { stringResource(Res.string.race_competition_title, it.toString()) }
-    return name.takeIf { it.isNotBlank() && it != competitionTitle }.orEmpty()
-}
-
-private fun raceKindResource(kind: RaceKind): StringResource = when (kind) {
-    RaceKind.SOLO -> Res.string.race_kind_solo
-    RaceKind.PAIR -> Res.string.race_kind_pair
-    RaceKind.TEAM -> Res.string.race_kind_team
+internal fun RaceRoot(vm: RaceDetailViewModel, onBack: () -> Unit, onSection: (HLSection) -> Unit) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    RaceScreen(state, vm::selectTab, onBack, onSection)
 }
 
 @Composable
-fun RaceScreen(vm: RacesViewModel, raceId: String, onBack: () -> Unit, onSection: (HLSection) -> Unit) {
-    val state by remember(vm, raceId) { vm.observeRace(raceId) }.collectAsState(initial = ViewState.Loading)
-    var tab by remember(raceId) { mutableStateOf(0) }
-    val snackbar = remember(raceId) { SnackbarHostState() }
+private fun RaceScreen(
+    state: ViewState<RaceDetailState>,
+    onSelectTab: (RaceTab) -> Unit,
+    onBack: () -> Unit,
+    onSection: (HLSection) -> Unit,
+) {
+    val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val showError: (String) -> Unit = { message ->
         scope.launch {
@@ -177,21 +170,21 @@ fun RaceScreen(vm: RacesViewModel, raceId: String, onBack: () -> Unit, onSection
             }
             is ViewState.Show -> {
                 val d = s.value
+                val title = d.header.title.asString()
+                val route = d.header.route?.takeUnless { it == title }
+                val status = stringResource(raceStatusResource(d.header.phase))
                 Column(Modifier.fillMaxSize().padding(padding)) {
-                    HLTopBar(
-                        title = raceListTitle(d.race),
-                        subtitle = listOf(raceRoute(d.race), stringResource(raceStatusResource(d.phase))).filter(String::isNotBlank).joinToString(" · "),
-                        onNavigateUp = onBack,
-                        titleTextStyle = RaceText.screenTitle,
-                        subtitleTextStyle = RaceText.subtitle,
-                    )
+                    HLTopBar(title = title, subtitle = route?.let { "$it · $status" } ?: status, onNavigateUp = onBack)
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        MyCrewCard(d.race, d.participant)
-                        TabRow(selectedTabIndex = tab) {
-                            Tab(tab == 0, { tab = 0 }, text = { Text(stringResource(Res.string.race_tab_legend), style = RaceText.tab) })
-                            Tab(tab == 1, { tab = 1 }, text = { Text(stringResource(Res.string.race_tab_participants), style = RaceText.tab) })
+                        MyCrewCard(d.header.participantNumber, d.crew)
+                        TabRow(selectedTabIndex = d.tab.ordinal) {
+                            Tab(d.tab == RaceTab.LEGEND, { onSelectTab(RaceTab.LEGEND) }, text = { Text(stringResource(Res.string.race_tab_legend), style = RaceText.tab) })
+                            Tab(d.tab == RaceTab.PARTICIPANTS, { onSelectTab(RaceTab.PARTICIPANTS) }, text = { Text(stringResource(Res.string.race_tab_participants), style = RaceText.tab) })
                         }
-                        if (tab == 0) LegendContent(d.race, d.checkpoints, showError) else ParticipantContent(d.race, d.participant, d.participants)
+                        when (d.tab) {
+                            RaceTab.LEGEND -> LegendContent(d.legend, showError)
+                            RaceTab.PARTICIPANTS -> ParticipantContent(d.participants)
+                        }
                         Spacer(Modifier.height(20.dp))
                     }
                 }
@@ -201,7 +194,7 @@ fun RaceScreen(vm: RacesViewModel, raceId: String, onBack: () -> Unit, onSection
 }
 
 @Composable
-private fun MyCrewCard(race: Race, participant: Participant?) {
+private fun MyCrewCard(number: Int?, crew: List<CrewMemberUi>?) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.primaryContainer).padding(16.dp),
@@ -209,95 +202,74 @@ private fun MyCrewCard(race: Race, participant: Participant?) {
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(Res.string.race_my_crew).uppercase(), style = RaceText.crewLabel, letterSpacing = 0.5.sp, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .8f))
-            participant?.raceNumber?.let { Text(stringResource(Res.string.race_number, it.toString()), style = RaceText.crewNumber, color = MaterialTheme.colorScheme.onPrimaryContainer) }
+            number?.let { Text(stringResource(Res.string.race_number, it.toString()), style = RaceText.crewNumber, color = MaterialTheme.colorScheme.onPrimaryContainer) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            participant?.members?.sortedBy { if (it.role == MemberRole.LEADER) 0 else 1 }?.forEach { member ->
-                val role = when (member.role) {
-                    MemberRole.LEADER -> if (member.sex == Sex.F) Res.string.race_role_leader_feminine else Res.string.race_role_leader
-                    MemberRole.FOLLOWER -> if (member.sex == Sex.F) Res.string.race_role_follower_feminine else Res.string.race_role_follower
-                }
+            crew?.forEach { member ->
+                val role = stringResource(member.role)
                 Text(
-                    buildString {
-                        append(member.name)
-                        if (member.name.isNotBlank()) append(" · ")
-                        append(stringResource(role))
-                    },
+                    member.name?.let { "$it · $role" } ?: role,
                     style = RaceText.crewMember,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
             }
         }
-        if (participant == null) Text(stringResource(Res.string.race_crew_unavailable), style = RaceText.crewMember, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        if (crew == null) Text(stringResource(Res.string.race_crew_unavailable), style = RaceText.crewMember, color = MaterialTheme.colorScheme.onPrimaryContainer)
     }
 }
 
 @Composable
-private fun LegendContent(race: Race, checkpoints: List<Checkpoint>, showError: (String) -> Unit) {
+private fun LegendContent(legend: LegendUi, showError: (String) -> Unit) {
     val uriHandler = LocalUriHandler.current
-    val legend = race.legend
-    val sorted = sortCheckpointsForLegend(checkpoints)
-    val finish = sorted.firstOrNull { it.code == FINISH_CODE }
-    val groups = sorted.filter { it.code != FINISH_CODE }.groupBy { cp ->
-        val info = cp.groupInfo()
-        when {
-            info.isFloating -> "floating"
-            else -> "${info.group}"
-        }
-    }.values.toList()
-    val hasDetails = legend.freeText.isNotBlank() || legend.startPlace.isNotBlank() || race.startAt != null || legend.startType.isNotBlank() ||
-        checkpoints.isNotEmpty() || legend.mapUrl.isNullOrBlank().not() || legend.restMinutes != null || legend.restParts != null ||
-        legend.controlTimeMinutes != null || legend.safetyDeadline != null || legend.closures.isNotEmpty() || legend.closuresNote.isNotBlank() || legend.arbiterText.isNotBlank()
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (!hasDetails) EmptyPanel(Icons.Default.Map, stringResource(Res.string.race_legend_empty_title), stringResource(Res.string.race_legend_empty_message))
+        if (legend.isEmpty) EmptyPanel(Icons.Default.Map, stringResource(Res.string.race_legend_empty_title), stringResource(Res.string.race_legend_empty_message))
         else {
-            legend.mapUrl?.takeIf(String::isNotBlank)?.let { url ->
+            legend.mapUrl?.let { url ->
                 val errorMessage = stringResource(Res.string.race_map_unavailable)
                 HLButton(onClick = { if (!openMapLink(url, uriHandler::openUri)) showError(errorMessage) }, modifier = Modifier.fillMaxWidth().height(44.dp), variant = ButtonVariant.Outlined) {
                     Icon(Icons.Default.Map, null, Modifier.size(18.dp)); Text(stringResource(Res.string.race_map), style = RaceText.button)
                 }
             }
-            if (race.startAt != null || legend.startPlace.isNotBlank() || legend.startType.isNotBlank()) {
+            if (legend.hasStart) {
                 DetailCard {
                     DetailRowIcon(Icons.Default.Timer) {
-                        Text(stringResource(Res.string.race_start_date, race.startAt?.let { formatRaceDate(it, race.timeZone) }.orEmpty()), style = RaceText.startTitle)
-                        listOf(legend.startPlace, legend.startType).filter(String::isNotBlank).forEach { Text(it, style = RaceText.body, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        val title = legend.start?.let { stringResource(Res.string.race_start_date, it) } ?: stringResource(Res.string.race_start)
+                        Text(title, style = RaceText.startTitle)
+                        legend.startDetails.forEach { Text(it, style = RaceText.body, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             }
-            groups.forEach { cps -> CheckpointGroupCard(cps) }
-            finish?.let { CheckpointGroupCard(listOf(it), finish = true) }
-            val limitRows = buildList {
-                legend.restMinutes?.let { add(Triple(Icons.Default.Hotel, Res.string.race_rest, minutesText(it))) }
-                legend.restParts?.let { if (legend.restMinutes == null) add(Triple(Icons.Default.Hotel, Res.string.race_rest, stringResource(Res.string.race_rest_parts, it))) }
-                legend.controlTimeMinutes?.let { add(Triple(Icons.Default.Timer, Res.string.race_control_time, minutesText(it))) }
-                legend.safetyDeadline?.let { add(Triple(Icons.Default.CalendarMonth, Res.string.race_safety_deadline, formatRaceDate(it, race.timeZone))) }
-            }
-            if (limitRows.isNotEmpty()) DetailCard {
-                limitRows.forEachIndexed { index, row ->
+            legend.groups.forEach { CheckpointGroupCard(it) }
+            if (legend.limits.isNotEmpty()) DetailCard {
+                legend.limits.forEachIndexed { index, row ->
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    DetailRowIcon(row.first, horizontalPadding = 16.dp, verticalPadding = 12.dp) {
-                        Text(stringResource(row.second), style = RaceText.detailLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(row.third, style = RaceText.detailValue)
+                    val icon = when (row.label) {
+                        Res.string.race_rest -> Icons.Default.Hotel
+                        Res.string.race_control_time -> Icons.Default.Timer
+                        else -> Icons.Default.CalendarMonth
+                    }
+                    DetailRowIcon(icon, horizontalPadding = 16.dp, verticalPadding = 12.dp) {
+                        Text(stringResource(row.label), style = RaceText.detailLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(row.value.asString(), style = RaceText.detailValue)
                     }
                 }
             }
-            if (legend.closures.isNotEmpty() || legend.closuresNote.isNotBlank()) DetailCard {
+            if (legend.closures.isNotEmpty() || legend.closuresNote != null) DetailCard {
                 DetailRowIcon(Icons.Default.Block, horizontalPadding = 16.dp, verticalPadding = 12.dp) {
                     Text(stringResource(Res.string.race_closures), style = RaceText.detailLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     legend.closures.forEach { Text(it, style = RaceText.detailValue) }
-                    if (legend.closuresNote.isNotBlank()) Text(legend.closuresNote, style = RaceText.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (legend.closuresNote != null) Text(legend.closuresNote, style = RaceText.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (legend.arbiterText.isNotBlank()) DetailCard {
+            if (legend.arbiterText != null) DetailCard {
                 DetailRowIcon(Icons.Default.SupportAgent, horizontalPadding = 16.dp, verticalPadding = 12.dp) {
                     Text(stringResource(Res.string.race_arbiter_text_label), style = RaceText.detailLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(legend.arbiterText, style = RaceText.detailValue)
                 }
             }
         }
-        if (race.arbiterInfo.isNotEmpty()) ArbiterCard(race.arbiterInfo, showError)
-        additionalInformationText(legend)?.let { additionalInfo ->
+        if (legend.arbiters.isNotEmpty()) ArbiterCard(legend.arbiters, showError)
+        legend.additionalInfo?.let { additionalInfo ->
             HLCard(Modifier.fillMaxWidth()) {
                 Text(additionalInfo, style = RaceText.detailValue, color = MaterialTheme.colorScheme.onSurface)
             }
@@ -306,11 +278,9 @@ private fun LegendContent(race: Race, checkpoints: List<Checkpoint>, showError: 
 }
 
 @Composable
-private fun CheckpointGroupCard(checkpoints: List<Checkpoint>, finish: Boolean = false) {
-    if (checkpoints.isEmpty()) return
-    val floating = !finish && checkpoints.first().groupInfo().isFloating
+private fun CheckpointGroupCard(group: CheckpointGroupUi) {
     DetailCard {
-        if (floating) {
+        if (group.isFloating) {
             Text(
                 stringResource(Res.string.race_checkpoint_floating),
                 modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)
@@ -319,13 +289,14 @@ private fun CheckpointGroupCard(checkpoints: List<Checkpoint>, finish: Boolean =
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        checkpoints.forEachIndexed { index, cp ->
+        group.points.forEachIndexed { index, cp ->
             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 66.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                CheckpointNumber(cp.code, finish = finish, floating = floating)
+                CheckpointNumber(cp.code, finish = group.isFinish, floating = group.isFloating)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(if (finish) stringResource(Res.string.race_finish) else stringResource(Res.string.race_checkpoint_title, cp.code), style = RaceText.checkpointTitle)
+                    Text(if (group.isFinish) stringResource(Res.string.race_finish) else stringResource(Res.string.race_checkpoint_title, cp.code), style = RaceText.checkpointTitle)
                     if (cp.description.isNotBlank()) Text(cp.description, style = RaceText.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (cp.coordinates.isNotBlank()) Text(cp.coordinates, style = RaceText.body)
                 }
             }
         }
@@ -347,26 +318,24 @@ private fun CheckpointNumber(code: String, finish: Boolean, floating: Boolean) {
 }
 
 @Composable
-private fun ArbiterCard(arbiters: Map<String, ArbiterInfo>, showError: (String) -> Unit) {
+private fun ArbiterCard(arbiters: List<ArbiterUi>, showError: (String) -> Unit) {
     val uriHandler = LocalUriHandler.current
     DetailCard {
         DetailRowIcon(Icons.Default.SupportAgent, horizontalPadding = 16.dp, verticalPadding = 12.dp) {
             Text(stringResource(Res.string.race_arbiter_label), style = RaceText.detailLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            arbiters.values.forEach { arbiter ->
+            arbiters.forEach { arbiter ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(arbiter.name, style = RaceText.detailValue)
-                    arbiter.contact?.takeIf(String::isNotBlank)?.let { contact ->
-                        val errorMessage = stringResource(Res.string.race_contact_unavailable)
-                        Text(contact, style = RaceText.detailValue, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable {
-                            val uri = when {
-                                contact.startsWith("+") || contact.filter(Char::isDigit).length >= 7 -> "tel:$contact"
-                                contact.startsWith("http://") || contact.startsWith("https://") -> contact
-                                contact.startsWith("@") -> "https://t.me/${contact.drop(1)}"
-                                contact.startsWith("t.me/") -> "https://$contact"
-                                else -> null
-                            }
-                            if (uri != null && !tryOpenLink(uri, uriHandler::openUri)) showError(errorMessage)
-                        })
+                    arbiter.contact?.let { contact ->
+                        val uri = arbiter.uri
+                        if (uri == null) {
+                            Text(contact, style = RaceText.detailValue)
+                        } else {
+                            val errorMessage = stringResource(Res.string.race_contact_unavailable)
+                            Text(contact, style = RaceText.detailValue, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable {
+                                if (!tryOpenLink(uri, uriHandler::openUri)) showError(errorMessage)
+                            })
+                        }
                     }
                 }
             }
@@ -375,8 +344,8 @@ private fun ArbiterCard(arbiters: Map<String, ArbiterInfo>, showError: (String) 
 }
 
 @Composable
-private fun ParticipantContent(race: Race, me: Participant?, participants: List<PublicParticipant>) {
-    if (race.participantsPublishedAt == null) {
+private fun ParticipantContent(participants: List<ParticipantUi>?) {
+    if (participants == null) {
         EmptyPanel(Icons.Default.Groups, stringResource(Res.string.race_participants_empty_title), stringResource(Res.string.race_participants_empty_message)); return
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -385,8 +354,7 @@ private fun ParticipantContent(race: Race, me: Participant?, participants: List<
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))) {
             participants.forEachIndexed { index, p ->
                 if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                val isMe = p.id == me?.id
-                Row(Modifier.fillMaxWidth().background(if (isMe) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent).padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().background(if (p.isMe) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent).padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = p.raceNumber?.let { stringResource(Res.string.race_participant_number, it.toString()) }.orEmpty(),
                         modifier = Modifier.widthIn(min = 40.dp),
@@ -395,15 +363,14 @@ private fun ParticipantContent(race: Race, me: Participant?, participants: List<
                         maxLines = 1,
                     )
                     Column(Modifier.weight(1f)) {
-                        if (p.leaderName.isNotBlank()) Text(p.leaderName, style = RaceText.participantName)
-                        p.followerNames.forEach { Text(it, style = RaceText.participantName) }
+                        p.names.forEach { Text(it, style = RaceText.participantName) }
                     }
-                    if (isMe) {
+                    if (p.isMe) {
                         Surface(color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(8.dp)) {
                             Text(stringResource(Res.string.race_you), Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = RaceText.chip, color = MaterialTheme.colorScheme.onPrimary)
                         }
                     }
-                    Text(stringResource(raceCategoryResource(p.category)), Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp), style = RaceText.chip, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(p.category), Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp), style = RaceText.chip, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -440,8 +407,6 @@ private fun DetailRowIcon(
     }
 }
 
-internal fun additionalInformationText(legend: Legend): String? = legend.freeText.takeIf(String::isNotBlank)
-
 @Composable
 private fun RaceEmptyPanel(
     icon: ImageVector,
@@ -475,12 +440,9 @@ private fun RaceEmptyPanel(
 }
 
 private object RaceText {
-    val screenTitle = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium)
-    val subtitle = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal)
     val cardTitle = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
     val body = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal)
     val metadata = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal)
-    val badge = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
     val sectionHeader = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp)
     val crewLabel = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
     val crewNumber = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium)
@@ -501,32 +463,10 @@ private object RaceText {
     val emptyBody = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal)
 }
 
-private fun minutesText(minutes: Int): String = "${minutes / 60}:${(minutes % 60).toString().padStart(2, '0')}"
-
-@Composable
 private fun raceStatusResource(phase: RacePhase): StringResource = when (phase) {
     RacePhase.DRAFT -> Res.string.race_status_draft
     RacePhase.PUBLISHED -> Res.string.race_status_published
     RacePhase.RUNNING -> Res.string.race_status_running
     RacePhase.JUDGING -> Res.string.race_status_judging
     RacePhase.CLOSED -> Res.string.race_status_closed
-}
-
-@Composable
-private fun raceCategoryResource(category: CrewCategory): StringResource = when (category) {
-    CrewCategory.MALE -> Res.string.race_category_male
-    CrewCategory.FEMALE -> Res.string.race_category_female
-    CrewCategory.MIXED -> Res.string.race_category_mixed
-}
-
-@Composable
-private fun formatRaceDate(instant: Instant, zone: String): String {
-    val d = instant.toLocalDateTime(TimeZone.of(zone))
-    val month = when (d.month.ordinal + 1) {
-        1 -> Res.string.race_month_january; 2 -> Res.string.race_month_february; 3 -> Res.string.race_month_march
-        4 -> Res.string.race_month_april; 5 -> Res.string.race_month_may; 6 -> Res.string.race_month_june
-        7 -> Res.string.race_month_july; 8 -> Res.string.race_month_august; 9 -> Res.string.race_month_september
-        10 -> Res.string.race_month_october; 11 -> Res.string.race_month_november; else -> Res.string.race_month_december
-    }
-    return stringResource(Res.string.race_date_format, d.hour.toString().padStart(2, '0'), d.minute.toString().padStart(2, '0'), d.day.toString(), stringResource(month), d.year.toString())
 }

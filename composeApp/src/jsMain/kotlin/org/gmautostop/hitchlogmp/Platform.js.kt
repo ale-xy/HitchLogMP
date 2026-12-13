@@ -3,6 +3,7 @@ package org.gmautostop.hitchlogmp
 import androidx.compose.runtime.Composable
 import kotlinx.browser.window
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.number
 import org.w3c.dom.url.URL
 import org.w3c.files.Blob
 import org.w3c.files.BlobPropertyBag
@@ -13,15 +14,15 @@ class JSPlatform: Platform {
 
 actual fun getPlatform(): Platform = JSPlatform()
 
-actual fun formatDateLocale(date: LocalDate): String {
+actual fun formatDateLocale(date: LocalDate, includeWeekday: Boolean): String {
     // Extract Kotlin properties first, then pass to JS
     val year = date.year
-    val month = date.monthNumber - 1  // JS months are 0-indexed
-    val day = date.dayOfMonth
+    val month = date.month.number - 1  // JS months are 0-indexed
+    val day = date.day
     
     // Create JS Date with extracted values
     val jsDate = js("new Date(year, month, day)")
-    val formatter = js("new Intl.DateTimeFormat('default', { day: 'numeric', month: 'long', year: 'numeric', weekday: 'long' })")
+    val formatter = js("new Intl.DateTimeFormat('default', { day: 'numeric', month: 'long', year: 'numeric', weekday: includeWeekday ? 'long' : undefined })")
     return formatter.format(jsDate) as String
 }
 

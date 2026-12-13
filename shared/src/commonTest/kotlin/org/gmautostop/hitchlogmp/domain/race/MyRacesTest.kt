@@ -3,12 +3,21 @@ package org.gmautostop.hitchlogmp.domain.race
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
+import org.gmautostop.hitchlogmp.loadTimeZoneDatabase
 import org.gmautostop.hitchlogmp.domain.logic.groupMyRaces
+import org.gmautostop.hitchlogmp.domain.logic.zone
 import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.model.race.RaceStatus
 import org.gmautostop.hitchlogmp.domain.model.race.MyRace
 
 class MyRacesTest {
+    init { loadTimeZoneDatabase() }
+
+    @Test fun raceZonePreservesValidIdsAndFallsBackForUnknownIds() {
+        assertEquals("Asia/Tokyo", Race(timeZone = "Asia/Tokyo").zone().id)
+        assertEquals("Europe/Moscow", Race(timeZone = "Unknown/Zone").zone().id)
+    }
+
     @Test fun `judging transition moves race to past`() {
         val race = Race(id = "race", status = RaceStatus.PUBLISHED,
             startAt = Instant.parse("2026-01-01T00:00:00Z"),

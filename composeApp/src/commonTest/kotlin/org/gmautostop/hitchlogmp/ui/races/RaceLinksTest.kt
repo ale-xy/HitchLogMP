@@ -20,4 +20,19 @@ class RaceLinksTest {
         val link = "https://yandex.ru/maps/?ll=31%2C31&z=10#map"
         assertTrue(openMapLink(" $link ") { assertEquals(link, it) })
     }
+
+    @Test fun contactsUseTheWholeValue() {
+        val link = "https://wa.me/79991234567"
+        assertEquals(link, contactUri(link))
+        assertEquals("tel:+79991234567", contactUri("+7 (999) 123-45-67"))
+        assertEquals("https://t.me/nick", contactUri("@nick"))
+        assertEquals("https://t.me/nick", contactUri("@nick в Telegram"))
+        assertEquals("https://t.me/nick", contactUri("t.me/nick"))
+    }
+
+    @Test fun unsupportedContactsHaveNoAction() {
+        for (text in listOf("лучше вечером", "идентификатор 1234567", "@nick после 15", "+", "t.me/", "file:///map")) {
+            assertEquals(null, contactUri(text), text)
+        }
+    }
 }

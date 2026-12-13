@@ -21,11 +21,12 @@ class AndroidPlatform : Platform {
 
 actual fun getPlatform(): Platform = AndroidPlatform()
 
-actual fun formatDateLocale(date: LocalDate): String {
+actual fun formatDateLocale(date: LocalDate, includeWeekday: Boolean): String {
     val cal = Calendar.getInstance().also {
-        it.set(date.year, date.month.ordinal, date.dayOfMonth)
+        it.set(date.year, date.month.ordinal, date.day)
     }
-    return SimpleDateFormat("d MMMM yyyy, EEEE", Locale.getDefault()).format(cal.time)
+    val pattern = if (includeWeekday) "d MMMM yyyy, EEEE" else "d MMMM yyyy"
+    return SimpleDateFormat(pattern, Locale.getDefault()).format(cal.time)
 }
 
 actual fun shareFile(content: String, mimeType: String, fileName: String) {

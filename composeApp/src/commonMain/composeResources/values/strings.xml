@@ -384,19 +384,6 @@
     <string name="race_role_follower_feminine">ведомая</string>
     <string name="race_crew_unavailable">Экипаж не найден</string>
     <string name="race_participants_count">Опубликовано: %1$d экипажей</string>
-    <string name="race_date_format">%1$s:%2$s, %3$s %4$s %5$s</string>
-    <string name="race_month_january">января</string>
-    <string name="race_month_february">февраля</string>
-    <string name="race_month_march">марта</string>
-    <string name="race_month_april">апреля</string>
-    <string name="race_month_may">мая</string>
-    <string name="race_month_june">июня</string>
-    <string name="race_month_july">июля</string>
-    <string name="race_month_august">августа</string>
-    <string name="race_month_september">сентября</string>
-    <string name="race_month_october">октября</string>
-    <string name="race_month_november">ноября</string>
-    <string name="race_month_december">декабря</string>
 
     <string name="race_map_unavailable">Не удалось открыть карту. Уточните ссылку у арбитра.</string>
     <string name="race_contact_unavailable">Не удалось открыть контакт.</string>
