@@ -5,6 +5,7 @@ import kotlinx.coroutines.MainScope
 import org.gmautostop.hitchlogmp.console.access.AccessStore
 import org.gmautostop.hitchlogmp.console.logs.LogListStore
 import org.gmautostop.hitchlogmp.console.races.LegendStore
+import org.gmautostop.hitchlogmp.console.participants.ParticipantsStore
 import org.gmautostop.hitchlogmp.console.races.RaceListStore
 import org.gmautostop.hitchlogmp.console.races.RaceSettingsStore
 import org.gmautostop.hitchlogmp.console.routing.Router
@@ -23,7 +24,7 @@ import org.koin.mp.KoinPlatform
 /**
  * Console state holders. Stores are page-wide singletons (the console is a single page);
  * screen-scoped state is collected from their cold flows while the screen is shown.
- * [RaceSettingsStore] and [LegendStore] are per screen: created with the screen's scope.
+ * [RaceSettingsStore], [ParticipantsStore] and [LegendStore] are per screen: created with the screen's scope.
  */
 val consoleModule = module {
     single<CoroutineScope> { MainScope() }
@@ -38,6 +39,9 @@ val consoleModule = module {
     }
     factory { (raceId: String, uid: String, scope: CoroutineScope) ->
         LegendStore(raceId, uid, get(), get(), scope, get<Router>()::navigate)
+    }
+    factory { (raceId: String, uid: String, scope: CoroutineScope) ->
+        ParticipantsStore(raceId, uid, get(), get(), scope, navigate = get<Router>()::navigate)
     }
     singleOf(::Router)
 }
@@ -55,4 +59,8 @@ fun raceSettingsStore(raceId: String, uid: String, scope: CoroutineScope): RaceS
 
 /** Legend store of [raceId] for [uid], living in [scope] (the screen's). */
 fun legendStore(raceId: String, uid: String, scope: CoroutineScope): LegendStore =
+    KoinPlatform.getKoin().get { parametersOf(raceId, uid, scope) }
+
+/** Participants store of [raceId] for [uid], living in [scope] (the screen's). */
+fun participantsStore(raceId: String, uid: String, scope: CoroutineScope): ParticipantsStore =
     KoinPlatform.getKoin().get { parametersOf(raceId, uid, scope) }

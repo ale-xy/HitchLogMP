@@ -258,10 +258,25 @@ internal data class FirestoreRaceMember(
 @Serializable
 internal data class FirestoreParticipantContact(
     val phone: String? = null,
+    val accountNames: Map<String, String> = emptyMap(),
 ) {
-    constructor(from: ParticipantContact) : this(phone = from.phone?.trim()?.takeIf { it.isNotEmpty() })
+    constructor(from: ParticipantContact) : this(
+        phone = from.phone?.trim()?.takeIf { it.isNotEmpty() },
+        accountNames = from.accountNames,
+    )
 
-    fun toContact() = ParticipantContact(phone = phone)
+    fun toContact() = ParticipantContact(phone = phone, accountNames = accountNames)
+
+    fun withPhone(value: String?) = copy(phone = value?.trim()?.takeIf { it.isNotEmpty() })
+
+    fun withLinkedAccounts(uids: List<String>, owner: InviteCodeOwner? = null): FirestoreParticipantContact {
+        val names = accountNames.filterKeys { it in uids }.toMutableMap()
+        if (owner != null && owner.uid in uids) {
+            val name = owner.displayName.trim()
+            if (name.isEmpty()) names.remove(owner.uid) else names[owner.uid] = name
+        }
+        return copy(accountNames = names)
+    }
 }
 
 @Serializable

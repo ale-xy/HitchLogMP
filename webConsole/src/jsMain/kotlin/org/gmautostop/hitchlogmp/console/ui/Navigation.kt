@@ -80,14 +80,13 @@ external interface RaceNavigationProps : Props {
     var name: String
     /** «16.05.2026 · Черновик» */
     var caption: String
-    var onBackClick: (() -> Unit)?
-    var onSettingsClick: (() -> Unit)?
+    var currentRoute: ConsoleRoute
+    var requestNavigation: ((ConsoleRoute, String) -> Unit)?
 }
 
 /**
  * Race menu (design: RaceSettings `.nav`, phone: m-Menu): «Все гонки», the race header, the
- * race's sections. Only «Настройки» exists so far; legend (2.3), participants (2.4) and the rest
- * are added with their screens.
+ * race sections.
  */
 val RaceNavigation = FC<RaceNavigationProps> { props ->
     NavItem {
@@ -95,7 +94,7 @@ val RaceNavigation = FC<RaceNavigationProps> { props ->
         label = Strings.allRaces
         selected = false
         route = ConsoleRoute.Races
-        onNavigate = props.onBackClick
+        onNavigate = props.requestNavigation?.let { navigate -> { navigate(route, label) } }
     }
     Box {
         sx {
@@ -130,15 +129,30 @@ val RaceNavigation = FC<RaceNavigationProps> { props ->
     NavItem {
         icon = LegendIcon
         label = Strings.legendTitle
-        selected = true
+        selected = props.currentRoute is ConsoleRoute.Legend
         route = ConsoleRoute.Legend(props.raceId)
+        onNavigate = props.requestNavigation?.let { navigate -> { navigate(route, label) } }
     }
     NavItem {
         icon = SettingsIcon
         label = Strings.settings
-        selected = false
+        selected = props.currentRoute is ConsoleRoute.RaceSettings
         route = ConsoleRoute.RaceSettings(props.raceId)
-        onNavigate = props.onSettingsClick
+        onNavigate = props.requestNavigation?.let { navigate -> { navigate(route, label) } }
+    }
+    NavItem {
+        icon = PeopleIcon
+        label = Strings.participants
+        selected = props.currentRoute is ConsoleRoute.Participants
+        route = ConsoleRoute.Participants(props.raceId)
+        onNavigate = props.requestNavigation?.let { navigate -> { navigate(route, label) } }
+    }
+    NavItem {
+        icon = SettingsIcon
+        label = Strings.chroniclesTitle
+        selected = props.currentRoute is ConsoleRoute.ChronicleList || props.currentRoute is ConsoleRoute.Chronicle
+        route = ConsoleRoute.ChronicleList(props.raceId)
+        onNavigate = props.requestNavigation?.let { navigate -> { navigate(route, label) } }
     }
 }
 

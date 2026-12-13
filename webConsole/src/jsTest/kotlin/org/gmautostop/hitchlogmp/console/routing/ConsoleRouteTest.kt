@@ -31,7 +31,15 @@ class ConsoleRouteTest {
 
     @Test
     fun hashRoundTrip() {
-        listOf(ConsoleRoute.Races, ConsoleRoute.Logs, ConsoleRoute.RaceSettings("r1"), ConsoleRoute.Legend("r1")).forEach { route ->
+        listOf(
+            ConsoleRoute.Races,
+            ConsoleRoute.Logs,
+            ConsoleRoute.RaceSettings("r1"),
+            ConsoleRoute.Legend("r1"),
+            ConsoleRoute.Participants("r1"),
+            ConsoleRoute.ChronicleList("r1"),
+            ConsoleRoute.Chronicle("r1", "crew-1"),
+        ).forEach { route ->
             assertEquals(route, ConsoleRoute.parse(ConsoleRoute.toHash(route)))
         }
         assertEquals("#/races/r1/settings", ConsoleRoute.toHash(ConsoleRoute.RaceSettings("r1")))

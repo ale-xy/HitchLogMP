@@ -19,6 +19,11 @@ sealed interface ConsoleRoute {
         override val path = "/races/$raceId/settings"
     }
 
+    /** Participants of one race: crews, accounts, publication. */
+    data class Participants(val raceId: String) : ConsoleRoute {
+        override val path = "/races/$raceId/participants"
+    }
+
     /** The signed-in user's own chronicles (the first console screen; no link in the menu yet). */
     data object Logs : ConsoleRoute {
         override val path = "/logs"
@@ -29,14 +34,25 @@ sealed interface ConsoleRoute {
         override val path = "/races/$raceId/legend"
     }
 
+    /** Race chronicles list for arbiters (design: ChronicleList / m-ChronicleList). */
+    data class ChronicleList(val raceId: String) : ConsoleRoute {
+        override val path = "/races/$raceId/chronicles"
+    }
+
+    /** Single crew's chronicle view for arbiters (design: Chronicle / ChronicleNoLog / m-Chronicle / m-ChronicleNoLog). */
+    data class Chronicle(val raceId: String, val participantId: String) : ConsoleRoute {
+        override val path = "/races/$raceId/chronicles/$participantId"
+    }
+
     companion object {
         val Default: ConsoleRoute = Races
 
         private val raceIdPattern = Regex("[A-Za-z0-9_-]+")
 
         /**
-         * `#/races`, `/races/{id}/settings`, `/races/{id}/legend` or `races` → route; empty or unknown → [Default].
-         * `/races/{id}` opens the race's settings (its only section so far).
+         * `#/races`, `/races/{id}/settings`, `/races/{id}/legend`, `/races/{id}/participants`, `/races/{id}/chronicles`, `/races/{id}/chronicles/{participantId}`
+         * or `races` → route; empty or unknown → [Default].
+         * `/races/{id}` opens the race's settings (for backward compatibility).
          */
         fun parse(hash: String): ConsoleRoute {
             val segments = hash.removePrefix("#").trim('/').split('/').filter { it.isNotEmpty() }
@@ -45,8 +61,15 @@ sealed interface ConsoleRoute {
                 segments == listOf("logs") -> Logs
                 segments.size == 3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
                     segments[2] == "legend" -> Legend(segments[1])
+                segments.size == 3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
+                    segments[2] == "participants" -> Participants(segments[1])
                 segments.size in 2..3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
                     (segments.size == 2 || segments[2] == "settings") -> RaceSettings(segments[1])
+                segments.size == 3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
+                    segments[2] == "chronicles" -> ChronicleList(segments[1])
+                segments.size == 4 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
+                    segments[2] == "chronicles" && raceIdPattern.matches(segments[3]) ->
+                    Chronicle(segments[1], segments[3])
                 else -> Default
             }
         }

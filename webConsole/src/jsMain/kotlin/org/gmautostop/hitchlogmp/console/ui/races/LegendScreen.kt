@@ -269,8 +269,8 @@ val LegendScreen = FC<LegendScreenProps> { props ->
                 number = v.number
                 name = v.name
                 caption = listOfNotNull(v.startDate, Strings.phase(v.phase)).joinToString(" · ")
-                onBackClick = { store.requestNavigation(ConsoleRoute.Races, Strings.allRaces) }
-                onSettingsClick = { store.requestNavigation(ConsoleRoute.RaceSettings(v.raceId), Strings.settings) }
+                currentRoute = ConsoleRoute.Legend(v.raceId)
+                requestNavigation = store::requestNavigation
             }
         }
 

@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.console.ui.races
 
+import org.gmautostop.hitchlogmp.console.routing.ConsoleRoute
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.awaitCancellation
@@ -95,8 +96,7 @@ val RaceSettingsScreen = FC<RaceSettingsScreenProps> { props ->
                 number = v.number
                 name = v.name
                 caption = listOfNotNull(v.startDate, Strings.phase(v.phase)).joinToString(" · ")
-                onBackClick = null
-                onSettingsClick = null
+                currentRoute = ConsoleRoute.RaceSettings(v.raceId)
             }
         }
 
