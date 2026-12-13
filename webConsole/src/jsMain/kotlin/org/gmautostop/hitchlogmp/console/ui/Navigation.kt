@@ -74,18 +74,18 @@ external interface RaceNavigationProps : Props {
     var name: String
     /** «16.05.2026 · Черновик» */
     var caption: String
+    var participantsSelected: Boolean
 }
 
 /**
  * Race menu (design: RaceSettings `.nav`, phone: m-Menu): «Все гонки», the race header, the
- * race's sections. Only «Настройки» exists so far; legend (2.3), participants (2.4) and the rest
- * are added with their screens.
+ * race's settings and participants sections.
  */
 val RaceNavigation = FC<RaceNavigationProps> { props ->
     NavItem {
         icon = BackIcon
         label = Strings.allRaces
-        selected = false
+        selected = !props.participantsSelected
         route = ConsoleRoute.Races
     }
     Box {
@@ -121,7 +121,13 @@ val RaceNavigation = FC<RaceNavigationProps> { props ->
     NavItem {
         icon = SettingsIcon
         label = Strings.settings
-        selected = true
+        selected = !props.participantsSelected
         route = ConsoleRoute.RaceSettings(props.raceId)
+    }
+    NavItem {
+        icon = PeopleIcon
+        label = Strings.participants
+        selected = props.participantsSelected
+        route = ConsoleRoute.Participants(props.raceId)
     }
 }

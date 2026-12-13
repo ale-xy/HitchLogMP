@@ -172,7 +172,7 @@ val ConsoleLayout = FC<ConsoleLayoutProps> { props ->
         }
         Box {
             component = react.dom.html.ReactHTML.main
-            sx { padding = 16.px; paddingBottom = 96.px }
+            sx { width = "100%".unsafeCast<web.cssom.Width>(); minWidth = 0.px; padding = 16.px; paddingBottom = 96.px }
             +props.children
         }
     }

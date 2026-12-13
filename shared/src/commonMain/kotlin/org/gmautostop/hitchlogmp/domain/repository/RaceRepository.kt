@@ -110,6 +110,7 @@ interface RaceRepository {
     /** Managers only. Null when no contact was saved. */
     fun observeParticipantContact(raceId: String, participantId: String): Flow<Response<ParticipantContact?>>
 
+    /** Updates only the phone. Account names are maintained by link/unlink transactions. */
     fun saveParticipantContact(raceId: String, participantId: String, contact: ParticipantContact): Flow<Response<Unit>>
 
     /** Readers of the race (managers, members; everyone if publicPage). By race number. */
