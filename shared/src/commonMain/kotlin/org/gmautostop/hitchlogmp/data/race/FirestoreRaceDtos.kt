@@ -245,14 +245,15 @@ internal data class FirestoreParticipant(
     )
 }
 
-/** `races/{raceId}/members/{uid}` — exactly these fields (rules). */
+/** `races/{raceId}/members/{uid}` — `raceNumber` is an optional cached number (rules). */
 @Serializable
 internal data class FirestoreRaceMember(
     val uid: String = "",
     val raceId: String = "",
     val participantId: String = "",
+    val raceNumber: Int? = null,
 ) {
-    fun toMembership() = RaceMembership(uid = uid, raceId = raceId, participantId = participantId)
+    fun toMembership() = RaceMembership(uid = uid, raceId = raceId, participantId = participantId, raceNumber = raceNumber)
 }
 
 @Serializable

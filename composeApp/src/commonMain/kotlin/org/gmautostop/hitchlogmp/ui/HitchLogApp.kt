@@ -49,6 +49,9 @@ import org.gmautostop.hitchlogmp.ui.profile.ProfileScreen
 import org.gmautostop.hitchlogmp.ui.profile.ProfileViewModel
 import org.gmautostop.hitchlogmp.ui.recordedit.EditRecordScreen
 import org.gmautostop.hitchlogmp.ui.recordedit.EditRecordViewModel
+import org.gmautostop.hitchlogmp.ui.races.MyRacesScreen
+import org.gmautostop.hitchlogmp.ui.races.RaceScreen
+import org.gmautostop.hitchlogmp.ui.races.RacesViewModel
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -191,6 +194,18 @@ fun HitchLogApp(navController: NavHostController) {
                         }
                     )
                 }
+                composable<Screen.MyRaces> {
+                    MyRacesScreen(koinViewModel<RacesViewModel>(),
+                        onOpenRace = { id -> navController.navigate(Screen.Race(id)) },
+                        onProfile = { navController.navigate(Screen.Profile) { launchSingleTop = true } },
+                        onSection = { section -> navController.navigateToSection(section) })
+                }
+                composable<Screen.Race> { entry ->
+                    val route: Screen.Race = entry.toRoute()
+                    RaceScreen(koinViewModel<RacesViewModel>(), route.raceId,
+                        onBack = { navController.popBackStack() },
+                        onSection = { section -> navController.navigateToSection(section) })
+                }
                 composable<Screen.LinkEmail> {
                     LinkEmailScreen(
                         onNavigateBack = { navController.popBackStack() },
@@ -283,8 +298,9 @@ private fun NavHostController.navigateToSection(section: HLSection) {
         HLSection.Chronicles -> if (!popBackStack(Screen.LogList, inclusive = false)) {
             navigate(Screen.LogList) { launchSingleTop = true }
         }
-        // «Мои гонки» — task 2.7.
-        HLSection.Races -> Unit
+        HLSection.Races -> if (!popBackStack(Screen.MyRaces, inclusive = false)) {
+            navigate(Screen.MyRaces) { popUpTo(Screen.LogList) { inclusive = false }; launchSingleTop = true }
+        }
         HLSection.Profile -> navigate(Screen.Profile) {
             popUpTo(Screen.LogList) { inclusive = false }
             launchSingleTop = true

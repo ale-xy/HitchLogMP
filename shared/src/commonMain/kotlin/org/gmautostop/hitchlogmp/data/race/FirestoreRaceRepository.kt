@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeout
@@ -43,6 +44,7 @@ import org.gmautostop.hitchlogmp.domain.model.race.ParticipantContact
 import org.gmautostop.hitchlogmp.domain.model.race.PublicParticipant
 import org.gmautostop.hitchlogmp.domain.model.race.PublicRaceSnapshot
 import org.gmautostop.hitchlogmp.domain.model.race.Race
+import org.gmautostop.hitchlogmp.domain.model.race.MyRace
 import org.gmautostop.hitchlogmp.domain.model.race.RaceStatus
 import org.gmautostop.hitchlogmp.domain.model.race.toPublic
 import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
@@ -103,26 +105,40 @@ internal class FirestoreRaceRepository(
             ) { asArbiter, asCreator -> sortRaces((asArbiter + asCreator).distinctBy { it.id }) }
         }
 
-    override fun observeMyRaces(): Flow<Response<List<Race>>> =
+    override fun observeMyRaces(): Flow<Response<List<MyRace>>> =
         flows.authenticatedSnapshot(emptyValue = emptyList(), errorMessage = "observeMyRaces error") { uid ->
             // Memberships (collection group, only my own), then each race by id.
             firestore.collectionGroup("members").where { "uid" equalTo uid }.snapshots
-                .map { snapshot -> snapshot.documents.map { it.data<FirestoreRaceMember>().raceId }.distinct().sorted() }
+                .map { snapshot -> snapshot.documents.map { it.data<FirestoreRaceMember>().toMembership() }.distinctBy { it.raceId }.sortedBy { it.raceId } }
                 .distinctUntilChanged()
-                .flatMapLatest { raceIds ->
-                    if (raceIds.isEmpty()) {
+                .flatMapLatest { memberships ->
+                    if (memberships.isEmpty()) {
                         flowOf(emptyList())
                     } else {
-                        combine(raceIds.map { raceId ->
-                            raceRef(raceId).snapshots
-                                .map<_, Race?> { s -> if (s.exists) s.data<FirestoreRace>().toRace(s.id) else null }
+                        combine(memberships.map { membership ->
+                            // Older memberships only contain the crew id. Read that crew once,
+                            // without delaying the race list or keeping a participant listener.
+                            val number = membership.raceNumber?.let { flowOf(it) } ?: flow<Int?> {
+                                emit(null)
+                                val crew = readParticipant(membership.raceId, membership.participantId)
+                                if (crew != null && uid in crew.memberUids) emit(crew.raceNumber)
+                            }.catch { error ->
+                                log.w { "Unable to load crew number for ${membership.raceId}: ${error.message}" }
+                            }
+                            raceRef(membership.raceId).snapshots
+                                .combine(number) { s, raceNumber ->
+                                    if (s.exists) MyRace(s.data<FirestoreRace>().toRace(s.id), raceNumber) else null
+                                }
                                 // One race failing (e.g. PERMISSION_DENIED right after an unlink, before
                                 // the members query updates) must not fail the whole list.
                                 .catch { error ->
-                                    log.w { "observeMyRaces: race $raceId skipped: ${error.message}" }
+                                    log.w { "observeMyRaces: race ${membership.raceId} skipped: ${error.message}" }
                                     emit(null)
                                 }
-                        }) { races -> sortRaces(races.filterNotNull().filter { !it.deleting }) }
+                        }) { races ->
+                            val available = races.filterNotNull().filter { !it.race.deleting }.associateBy { it.race.id }
+                            sortRaces(available.values.map { it.race }).map { available.getValue(it.id) }
+                        }
                     }
                 }
         }
@@ -360,8 +376,18 @@ internal class FirestoreRaceRepository(
             val stored = if (participant.id.isBlank()) null else get(ref).toParticipantOrNull()
             val toStore = keepLinkedAccounts(edited, stored)
             val removed = stored?.memberUids.orEmpty() - toStore.memberUids.toSet()
+            val memberships = toStore.memberUids.associateWith { uid ->
+                val memberRef = membersRef(raceId).document(uid)
+                val snapshot = get(memberRef)
+                memberRef to (if (snapshot.exists) snapshot.data<FirestoreRaceMember>() else null)
+            }
             if (removed.isNotEmpty()) syncAccountNames(raceId, toStore)
             set(ref, FirestoreParticipant(toStore))
+            memberships.values.forEach { (memberRef, membership) ->
+                if (membership?.participantId == toStore.id && membership.raceNumber != toStore.raceNumber) {
+                    set(memberRef, membership.copy(raceNumber = toStore.raceNumber))
+                }
+            }
             removed.forEach { uid ->
                 delete(membersRef(raceId).document(uid))
             }
@@ -457,7 +483,7 @@ internal class FirestoreRaceRepository(
         }
         set(participantsRef(raceId).document(participant.id), FirestoreParticipant(updated))
         if (uid != null) {
-            set(membersRef(raceId).document(uid), FirestoreRaceMember(uid = uid, raceId = raceId, participantId = participant.id))
+            set(membersRef(raceId).document(uid), FirestoreRaceMember(uid = uid, raceId = raceId, participantId = participant.id, raceNumber = participant.raceNumber))
         }
         if (previousUid != null && previousUid !in updated.memberUids) {
             // An account is linked to one crew per race (linkMemberByCode checks it).

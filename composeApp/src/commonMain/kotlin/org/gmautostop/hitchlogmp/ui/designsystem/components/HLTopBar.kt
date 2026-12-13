@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -32,7 +33,9 @@ fun HLTopBar(
     showNavigationButton: Boolean = true,
     onNavigateUp: () -> Unit,
     navigationIcon: ImageVector = Icons.AutoMirrored.Filled.ArrowBack,
-    actions: @Composable RowScope.() -> Unit = {}
+    actions: @Composable RowScope.() -> Unit = {},
+    titleTextStyle: TextStyle = HLTypography.titleLarge,
+    subtitleTextStyle: TextStyle = HLTypography.subtitle,
 ) {
     Row(
         Modifier
@@ -59,7 +62,7 @@ fun HLTopBar(
         ) {
             Text(
                 text = title,
-                style = HLTypography.titleLarge,
+                style = titleTextStyle,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -67,7 +70,7 @@ fun HLTopBar(
             if (subtitle != null) {
                 Text(
                     text = subtitle,
-                    style = HLTypography.subtitle,
+                    style = subtitleTextStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

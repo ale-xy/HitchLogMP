@@ -9,6 +9,7 @@ import org.gmautostop.hitchlogmp.domain.model.race.ParticipantContact
 import org.gmautostop.hitchlogmp.domain.model.race.PublicParticipant
 import org.gmautostop.hitchlogmp.domain.model.race.PublicRaceSnapshot
 import org.gmautostop.hitchlogmp.domain.model.race.Race
+import org.gmautostop.hitchlogmp.domain.model.race.MyRace
 import org.gmautostop.hitchlogmp.domain.model.race.RaceStatus
 
 /**
@@ -28,7 +29,7 @@ interface RaceRepository {
      * App «Мои гонки»: races where the user is linked to a participant (their memberships
      * `races/{id}/members/{uid}`, collection group query). Sorted by start, newest first.
      */
-    fun observeMyRaces(): Flow<Response<List<Race>>>
+    fun observeMyRaces(): Flow<Response<List<MyRace>>>
 
     fun observeRace(raceId: String): Flow<Response<Race>>
 

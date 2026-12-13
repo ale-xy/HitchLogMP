@@ -33,14 +33,34 @@ class LinkAccountsEmulatorTest {
         assertEquals(racer.uid, stored.members[0].uid)
         assertNull(stored.members[1].uid)
         assertEquals(listOf(racer.uid), storedMemberUids(raceId, pid))
-        assertEquals(FirestoreRaceMember(uid = racer.uid, raceId = raceId, participantId = pid), storedMembership(raceId, racer.uid))
+        assertEquals(FirestoreRaceMember(uid = racer.uid, raceId = raceId, participantId = pid, raceNumber = 1), storedMembership(raceId, racer.uid))
         assertEquals(FirestoreLinkProof(uid = racer.uid, code = racer.code), storedLinkProof(raceId))
 
         // The linked account sees its crew and the race («Мои гонки»).
         assertEquals(pid, racer.races.observeMyParticipant(raceId).first { it is Response.Success && it.data != null }
             .let { (it as Response.Success).data!!.id })
         val myRaces = racer.races.observeMyRaces().first { it is Response.Success && it.data.isNotEmpty() }
-        assertEquals(listOf(raceId), (myRaces as Response.Success).data.map { it.id })
+        val myRace = (myRaces as Response.Success).data.single()
+        assertEquals(1, myRace.participantNumber)
+        assertEquals(listOf(raceId), (myRaces as Response.Success).data.map { it.race.id })
+    }
+
+    @Test
+    fun legacyMembershipReadsNumberFromOwnCrewWithoutUpdatingMembership() = raceEmulatorTest {
+        val organizer = user("org", organizer = true)
+        val racer = user("racer")
+        val raceId = organizer.createRace()
+        val pid = organizer.createParticipant(raceId, pair(3))
+        val memberId = storedParticipant(raceId, pid)!!.memberId(0)
+        organizer.races.linkMemberByCode(raceId, pid, memberId, racer.code!!).success()
+        admin.document("races/$raceId/members/${racer.uid}").set(
+            mapOf("uid" to racer.uid, "raceId" to raceId, "participantId" to pid)
+        )
+
+        racer.races.observeMyRaces().first { result ->
+            result is Response.Success && result.data.singleOrNull()?.participantNumber == 3
+        }
+        assertNull(storedMembership(raceId, racer.uid)?.raceNumber)
     }
 
     @Test

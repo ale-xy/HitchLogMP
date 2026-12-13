@@ -27,6 +27,12 @@ sealed interface Screen {
     data object Profile : Screen
 
     @Serializable
+    data object MyRaces : Screen
+
+    @Serializable
+    data class Race(val raceId: String) : Screen
+
+    @Serializable
     data object LinkEmail : Screen
 
     @Serializable

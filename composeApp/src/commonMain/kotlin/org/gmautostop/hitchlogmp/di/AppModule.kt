@@ -20,6 +20,7 @@ import org.gmautostop.hitchlogmp.ui.loglist.SortPreferences
 import org.gmautostop.hitchlogmp.ui.profile.LinkEmailViewModel
 import org.gmautostop.hitchlogmp.ui.profile.ProfileViewModel
 import org.gmautostop.hitchlogmp.ui.recordedit.EditRecordViewModel
+import org.gmautostop.hitchlogmp.ui.races.RacesViewModel
 import org.gmautostop.hitchlogmp.ui.timezone.TimeZoneNames
 import org.gmautostop.hitchlogmp.ui.timezone.platformTimeZoneNames
 import org.koin.core.module.dsl.viewModel
@@ -65,6 +66,7 @@ val appModule = module {
     viewModel { LogListViewModel(get(), get(), get(), get()) }
     viewModel { LinkEmailViewModel(get()) }
     viewModel { ProfileViewModel(get(), get(), get<FirestoreSyncTracker>().hasPendingWrites) }
+    viewModel { RacesViewModel(get()) }
     viewModel { params ->
         EditLogViewModel(params[0], get(), get(), get())
     }

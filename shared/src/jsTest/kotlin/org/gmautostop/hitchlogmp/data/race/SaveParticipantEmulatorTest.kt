@@ -63,6 +63,7 @@ class SaveParticipantEmulatorTest {
         assertEquals(racer.uid, stored.members[1].uid)
         assertEquals(listOf(racer.uid), storedMemberUids(raceId, pid))
         assertEquals(pid, storedMembership(raceId, racer.uid)!!.participantId)
+        assertEquals(11, storedMembership(raceId, racer.uid)!!.raceNumber)
     }
 
     @Test
@@ -90,6 +91,28 @@ class SaveParticipantEmulatorTest {
         assertTrue(stored.members.all { it.uid == null })
         assertEquals(emptyList(), storedMemberUids(raceId, pid))
         assertNull(storedMembership(raceId, racer.uid))
+    }
+
+    @Test
+    fun changingNumberDoesNotOverwriteMembershipOfAnotherCrew() = raceEmulatorTest {
+        val organizer = user("org", organizer = true)
+        val racer = user("racer")
+        val raceId = organizer.createRace()
+        val editedId = organizer.createParticipant(raceId, pair(1))
+        val actualId = organizer.createParticipant(raceId, pair(2))
+        organizer.races.linkMemberByCode(raceId, actualId, storedParticipant(raceId, actualId)!!.memberId(0), racer.code!!).success()
+
+        // Simulate a corrupted/overlapping participant snapshot; saving its number must not change
+        // a membership document whose participantId points at another crew.
+        val edited = storedParticipant(raceId, editedId)!!.let { p ->
+            p.copy(members = p.members.mapIndexed { index, member -> if (index == 0) member.copy(uid = racer.uid) else member })
+        }
+        admin.document("races/$raceId/participants/$editedId").set(FirestoreParticipant(edited))
+        organizer.races.saveParticipant(raceId, edited.copy(raceNumber = 10)).success()
+
+        val membership = storedMembership(raceId, racer.uid)!!
+        assertEquals(actualId, membership.participantId)
+        assertEquals(2, membership.raceNumber)
     }
 
     @Test
