@@ -93,7 +93,7 @@ val MobileDialogBar = FC<MobileDialogBarProps> { props ->
             sx { gap = 4.px; paddingLeft = 4.px; paddingRight = 4.px }
             IconButton {
                 color = IconButtonColor.inherit
-                ariaLabel = Strings.close
+                ariaLabel = Strings.menuClose
                 onClick = { props.onClose() }
                 CloseIcon()
             }

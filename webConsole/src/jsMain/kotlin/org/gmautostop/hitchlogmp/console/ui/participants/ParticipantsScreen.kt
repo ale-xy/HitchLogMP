@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.console.ui.participants
 
+import org.gmautostop.hitchlogmp.console.routing.ConsoleRoute
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.awaitCancellation
@@ -96,7 +97,7 @@ val ParticipantsScreen = FC<ParticipantsScreenProps> { props ->
                 number = r.number
                 name = r.name.trim()
                 caption = listOfNotNull(r.startAt?.formatDate(r.zone()), Strings.phase(effectiveStatus(r, kotlin.time.Clock.System.now()))).joinToString(" · ")
-                participantsSelected = true
+                currentRoute = ConsoleRoute.Participants(r.id)
             }
         }
     if (state.dialog !is ParticipantsDialog.CrewNew && state.dialog !is ParticipantsDialog.CrewAccounts) state.error?.let { error ->

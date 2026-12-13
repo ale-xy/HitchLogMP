@@ -29,6 +29,11 @@ sealed interface ConsoleRoute {
         override val path = "/logs"
     }
 
+    /** Legend editing screen for a race. */
+    data class Legend(val raceId: String) : ConsoleRoute {
+        override val path = "/races/$raceId/legend"
+    }
+
     /** Race chronicles list for arbiters (design: ChronicleList / m-ChronicleList). */
     data class ChronicleList(val raceId: String) : ConsoleRoute {
         override val path = "/races/$raceId/chronicles"
@@ -45,7 +50,7 @@ sealed interface ConsoleRoute {
         private val raceIdPattern = Regex("[A-Za-z0-9_-]+")
 
         /**
-         * `#/races`, `/races/{id}/settings`, `/races/{id}/participants`, `/races/{id}/chronicles`, `/races/{id}/chronicles/{participantId}`
+         * `#/races`, `/races/{id}/settings`, `/races/{id}/legend`, `/races/{id}/participants`, `/races/{id}/chronicles`, `/races/{id}/chronicles/{participantId}`
          * or `races` → route; empty or unknown → [Default].
          * `/races/{id}` opens the race's settings (for backward compatibility).
          */
@@ -54,6 +59,8 @@ sealed interface ConsoleRoute {
             return when {
                 segments == listOf("races") -> Races
                 segments == listOf("logs") -> Logs
+                segments.size == 3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
+                    segments[2] == "legend" -> Legend(segments[1])
                 segments.size == 3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
                     segments[2] == "participants" -> Participants(segments[1])
                 segments.size in 2..3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&

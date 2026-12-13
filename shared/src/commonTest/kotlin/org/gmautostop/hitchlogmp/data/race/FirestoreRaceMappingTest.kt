@@ -129,7 +129,7 @@ class FirestoreRaceMappingTest {
 
     @Test
     fun `checkpoints round-trip and sort - ordered by group, floating, finish last`() {
-        val finish = Checkpoint("f", FINISH_CODE, null, "Финиш", FinishMode.CONDITION)
+        val finish = Checkpoint("f", FINISH_CODE, null, "Финиш", FinishMode.CONDITION, "59.95, 30.33")
         assertEquals(finish, FirestoreCheckpoint(finish).toCheckpoint())
         val list = listOf(
             finish,

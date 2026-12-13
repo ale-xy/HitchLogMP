@@ -531,7 +531,7 @@ describe("race subcollections: write", () => {
   test("managers write checkpoints and the published list; members and others cannot", async () => {
     for (const uid of [ORG, ARB]) {
       const db = as(uid);
-      await assertSucceeds(setDoc(doc(db, `${racePath}/checkpoints/cp2`), { code: "2" }));
+      await assertSucceeds(setDoc(doc(db, `${racePath}/checkpoints/cp2`), { code: "2", group: 2, description: "КП", coordinates: "59.95, 30.33" }));
       await assertSucceeds(deleteDoc(doc(db, `${racePath}/checkpoints/cp2`)));
       await assertSucceeds(setDoc(doc(db, `${racePath}/publicParticipants/p2`), { raceNumber: 8 }));
     }
@@ -783,7 +783,7 @@ describe("publicRaces (public page snapshot)", () => {
       legend: { freeText: "Легенда", restMinutes: 540, restParts: 9, controlTimeMinutes: 2400 },
       arbiters: [{ name: "Арбитр", contact: "@arbiter в Telegram" }],
     },
-    checkpoints: [{ id: "cp1", code: "1", group: 1, description: "Тосно" }],
+    checkpoints: [{ id: "cp1", code: "1", group: 1, description: "Тосно", coordinates: "59.95, 30.33" }],
     participants: [{ id: PID, raceNumber: 7, leaderName: "Иван", followerNames: [], category: "MIXED" }],
     updatedAt: Timestamp.now(),
     ...overrides,
@@ -818,6 +818,25 @@ describe("publicRaces (public page snapshot)", () => {
     await assertSucceeds(updateDoc(doc(as(ORG), racePath), { publicPage: false }));
     await assertFails(setDoc(doc(as(ARB), publicPath), snapshot()));
     await assertSucceeds(deleteDoc(doc(as(ARB), publicPath)));
+  });
+
+  test("organizer and arbiter save canonical checkpoint coordinates with the public snapshot", async () => {
+    await seedBase({ race: { publicPage: true } });
+    await seed({ [publicPath]: snapshot() });
+    for (const uid of [ORG, ARB]) {
+      const db = as(uid);
+      const batch = writeBatch(db);
+      const checkpoint = { id: "cp1", code: "1", group: 1, description: "Тосно", coordinates: "31.00000, 31.00000" };
+      batch.set(doc(db, `${racePath}/checkpoints/cp1`), checkpoint);
+      const baseRace = snapshot().race;
+      batch.set(doc(db, publicPath), snapshot({
+        race: { ...baseRace, legend: { ...baseRace.legend, startType: "Беговой", startCoords: "59.95000, 30.33000", closuresNote: "", arbiterText: "Контакты" } },
+        checkpoints: [{ id: "cp1", code: "1", group: 1, description: "Тосно", coordinates: "31.00000, 31.00000" }],
+      }));
+      await assertSucceeds(batch.commit());
+      expect((await getDoc(doc(db, `${racePath}/checkpoints/cp1`))).data().coordinates).toBe("31.00000, 31.00000");
+      expect((await getDoc(doc(unauth(), publicPath))).data().checkpoints[0].coordinates).toBe("31.00000, 31.00000");
+    }
   });
 
   test("a change and the snapshot are written in one batch (arbiter removes themselves, page off)", async () => {
@@ -859,6 +878,16 @@ describe("publicRaces (public page snapshot)", () => {
       await assertFails(setDoc(doc(db, publicPath), snapshot(extra)));
     }
     const race = snapshot().race;
+    await assertSucceeds(setDoc(doc(db, publicPath), snapshot({ race: {
+      ...race,
+      legend: {
+        ...race.legend,
+        startType: "Беговой",
+        startCoords: "59.95, 30.33",
+        closuresNote: "Пеший проход разрешён",
+        arbiterText: "Связь: example",
+      },
+    } })));
     for (const extra of [{ memberUids: [MEMBER] }, { arbiterUids: [ARB] }, { createdBy: ORG }, { linkProof: proof(MEMBER) }]) {
       await assertFails(setDoc(doc(db, publicPath), snapshot({ race: { ...race, ...extra } })));
     }

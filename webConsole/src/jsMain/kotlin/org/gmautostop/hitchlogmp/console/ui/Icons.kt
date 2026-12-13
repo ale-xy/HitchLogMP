@@ -102,6 +102,11 @@ val SettingsIcon = strokeIcon(20.0) {
 
 val PlusIcon = strokeIcon(18.0) { path { d = "M12 5v14M5 12h14" } }
 
+/** Material Symbols style calendar icon, used as a text field end adornment. */
+val CalendarTodayIcon = strokeIcon(18.0) {
+    path { d = "M7 2v4M17 2v4M3 9h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2z" }
+}
+
 val CloseIcon = strokeIcon(22.0) { path { d = "M6 6l12 12M18 6L6 18" } }
 
 val LegendDeleteIcon = strokeIcon(20.0) {
@@ -109,6 +114,16 @@ val LegendDeleteIcon = strokeIcon(20.0) {
 }
 
 val MenuIcon = strokeIcon(22.0) { path { d = "M3 6h18M3 12h18M3 18h18" } }
+
+val EditIcon = strokeIcon(20.0) {
+    path { d = "M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" }
+    path { d = "M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" }
+}
+
+val CopyIcon = strokeIcon(18.0) {
+    path { d = "M8 4V2.75C8 2.34 8.34 2 8.75 2h7.84c.27 0 .52.11.71.29l2.41 2.41c.19.19.29.44.29.71v10.84c0 .41-.34.75-.75.75H18" }
+    path { d = "M4.75 6h7.5c.41 0 .75.34.75.75v12.5c0 .41-.34.75-.75.75h-7.5a.75.75 0 0 1-.75-.75V6.75c0-.41.34-.75.75-.75z" }
+}
 
 /** «Участники» in the race menu. */
 val PeopleIcon = strokeIcon(20.0) {

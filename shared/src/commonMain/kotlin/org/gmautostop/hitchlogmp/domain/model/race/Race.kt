@@ -80,6 +80,10 @@ data class ArbiterInfo(
 data class Legend(
     val freeText: String = "",
     val startPlace: String = "",
+    /** Start type (dropdown, currently only "Беговой"). */
+    val startType: String = "",
+    /** Start coordinates (latitude, longitude). */
+    val startCoords: String = "",
     val restMinutes: Int? = null,
     val restParts: Int? = null,
     val controlTimeMinutes: Int? = null,
@@ -87,6 +91,10 @@ data class Legend(
     val safetyDeadline: Instant? = null,
     /** Sections closed for driving (walking allowed). */
     val closures: List<String> = emptyList(),
+    /** Note about closures. */
+    val closuresNote: String = "",
+    /** Arbiter text shown in the legend (separate from [ArbiterInfo] for applications). */
+    val arbiterText: String = "",
     val mapUrl: String? = null,
     /** Path of the GPX/KML file in Storage (task 2.10). */
     val mapFile: String? = null,

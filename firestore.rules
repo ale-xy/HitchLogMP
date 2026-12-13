@@ -218,8 +218,9 @@ service cloud.firestore {
         && data.race.keys().hasOnly(['number', 'name', 'kind', 'status', 'timeZone', 'startAt',
              'controlEndsAt', 'participantsPublishedAt', 'legend', 'arbiters'])
         && (!('legend' in data.race) || (data.race.legend is map
-          && data.race.legend.keys().hasOnly(['freeText', 'startPlace', 'restMinutes', 'restParts',
-               'controlTimeMinutes', 'safetyDeadline', 'closures', 'mapUrl', 'mapFile'])))
+          && data.race.legend.keys().hasOnly(['freeText', 'startPlace', 'startType', 'startCoords',
+               'restMinutes', 'restParts', 'controlTimeMinutes', 'safetyDeadline', 'closures',
+               'closuresNote', 'arbiterText', 'mapUrl', 'mapFile'])))
         && (!('arbiters' in data.race) || (data.race.arbiters is list && data.race.arbiters.size() <= 20))
         && data.checkpoints is list && data.checkpoints.size() <= 100
         && data.participants is list && data.participants.size() <= 300;

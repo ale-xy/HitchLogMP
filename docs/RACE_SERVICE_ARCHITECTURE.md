@@ -78,7 +78,7 @@ races/{raceId}
   ├── checkpoints/{cpId}                  code ("1", "1А", "А"; финиш — константа FINISH_CODE = "Ф"),
   │                                       group (Int? — null для плавающего и финиша; финиш всегда после всех КП),
   │                                       description (как в легенде: «Тосно, въезд со стороны СПб»),
-  │                                       coords? (из GPX/KML),
+  │                                       coordinates (строка, ручной ввод, импорт GPX/KML в 2.10),
   │                                       finishMode? (только для «Ф»): CHECKPOINT (по умолчанию, как в правилах) |
   │                                       CONDITION (финиш по адресу или условию из легенды — не КП, марок нет)
   ├── participants/{participantId}        raceNumber,

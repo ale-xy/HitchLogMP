@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.console.ui.chronicles
 
+import org.gmautostop.hitchlogmp.console.routing.ConsoleRoute
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import mui.material.Box
@@ -71,7 +72,7 @@ val ChronicleScreen = FC<ChronicleScreenProps> { props ->
         onSignOut = props.onSignOut
         mobileTitle = topBarTitle
         mobileSubtitle = raceHeader?.third
-        navigation = raceHeader?.let { header -> RaceNavigation.create { participantsSelected = false; chroniclesSelected = true; raceId = props.raceId; number = header.first; name = header.second; caption = header.third } }
+        navigation = raceHeader?.let { header -> RaceNavigation.create { currentRoute = ConsoleRoute.Chronicle(props.raceId, props.participantId); raceId = props.raceId; number = header.first; name = header.second; caption = header.third } }
         navigationLabel = Strings.raceSectionsLabel
         mobileMenu = true
         when (val content = state.content) {

@@ -12,6 +12,7 @@ import org.gmautostop.hitchlogmp.console.session.SessionState
 import org.gmautostop.hitchlogmp.console.session.SessionStore
 import org.gmautostop.hitchlogmp.console.ui.access.NoAccessScreen
 import org.gmautostop.hitchlogmp.console.ui.logs.LogsScreen
+import org.gmautostop.hitchlogmp.console.ui.races.LegendScreen
 import org.gmautostop.hitchlogmp.console.ui.participants.ParticipantsScreen
 import org.gmautostop.hitchlogmp.console.ui.races.RaceSettingsScreen
 import org.gmautostop.hitchlogmp.console.ui.races.RacesScreen
@@ -92,6 +93,10 @@ private val ConsoleScreen = FC<ConsoleScreenProps> { props ->
     val router = inject<Router>()
     when (val route = useStateFlow(router.route)) {
         ConsoleRoute.Races -> RacesScreen { copyFrom(props) }
+        is ConsoleRoute.Legend -> LegendScreen {
+            copyFrom(props)
+            raceId = route.raceId
+        }
         is ConsoleRoute.RaceSettings -> RaceSettingsScreen {
             copyFrom(props)
             raceId = route.raceId
