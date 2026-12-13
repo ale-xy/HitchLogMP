@@ -36,6 +36,8 @@ class FakeRaceRepository : RaceRepository {
     val createdRaces = mutableListOf<Race>()
     val updatedRaces = mutableListOf<Race>()
     val arbiterInfos = mutableListOf<Pair<String, ArbiterInfo>>()
+    val savedCheckpoints = mutableListOf<Checkpoint>()
+    val deletedCheckpoints = mutableListOf<String>()
 
     private fun <T> answer(call: String, result: () -> Response<T>): Flow<Response<T>> = flow {
         calls += call
@@ -71,8 +73,14 @@ class FakeRaceRepository : RaceRepository {
     // Not used by the console screens of task 2.2.
     override fun observeMyRaces(): Flow<Response<List<Race>>> = TODO()
     override fun observePublicRace(raceId: String): Flow<Response<PublicRaceSnapshot?>> = TODO()
-    override fun saveCheckpoint(raceId: String, checkpoint: Checkpoint): Flow<Response<String>> = TODO()
-    override fun deleteCheckpoint(raceId: String, checkpointId: String): Flow<Response<Unit>> = TODO()
+    override fun saveCheckpoint(raceId: String, checkpoint: Checkpoint): Flow<Response<String>> {
+        savedCheckpoints += checkpoint
+        return answer("saveCheckpoint:$raceId") { if (writeResult is Response.Success) Response.Success(checkpoint.id.ifBlank { "cp-new" }) else (writeResult as Response.Failure).let { Response.Failure(it.error) } }
+    }
+    override fun deleteCheckpoint(raceId: String, checkpointId: String): Flow<Response<Unit>> {
+        deletedCheckpoints += checkpointId
+        return answer("deleteCheckpoint:$raceId:$checkpointId") { writeResult }
+    }
     override fun observeParticipants(raceId: String): Flow<Response<List<Participant>>> = TODO()
     override fun observeMyParticipant(raceId: String): Flow<Response<Participant?>> = TODO()
     override fun saveParticipant(raceId: String, participant: Participant): Flow<Response<String>> = TODO()

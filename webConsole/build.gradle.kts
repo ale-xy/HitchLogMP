@@ -35,6 +35,8 @@ kotlin {
             implementation(libs.kotlin.wrappers.mui.material)
             implementation(libs.kotlin.wrappers.emotion.react)
             implementation(libs.kotlin.wrappers.emotion.styled)
+            implementation(npm("@mui/x-date-pickers", "7.29.4"))
+            implementation(npm("dayjs", "1.11.21"))
 
             implementation(libs.gitlive.firebase.auth)
 

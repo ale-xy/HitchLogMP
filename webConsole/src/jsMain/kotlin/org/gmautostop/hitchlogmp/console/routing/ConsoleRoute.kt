@@ -24,13 +24,18 @@ sealed interface ConsoleRoute {
         override val path = "/logs"
     }
 
+    /** Legend editing screen for a race. */
+    data class Legend(val raceId: String) : ConsoleRoute {
+        override val path = "/races/$raceId/legend"
+    }
+
     companion object {
         val Default: ConsoleRoute = Races
 
         private val raceIdPattern = Regex("[A-Za-z0-9_-]+")
 
         /**
-         * `#/races`, `/races/{id}/settings` or `races` → route; empty or unknown → [Default].
+         * `#/races`, `/races/{id}/settings`, `/races/{id}/legend` or `races` → route; empty or unknown → [Default].
          * `/races/{id}` opens the race's settings (its only section so far).
          */
         fun parse(hash: String): ConsoleRoute {
@@ -38,6 +43,8 @@ sealed interface ConsoleRoute {
             return when {
                 segments == listOf("races") -> Races
                 segments == listOf("logs") -> Logs
+                segments.size == 3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
+                    segments[2] == "legend" -> Legend(segments[1])
                 segments.size in 2..3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
                     (segments.size == 2 || segments[2] == "settings") -> RaceSettings(segments[1])
                 else -> Default

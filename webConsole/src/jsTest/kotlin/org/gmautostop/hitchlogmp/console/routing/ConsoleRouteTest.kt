@@ -25,15 +25,16 @@ class ConsoleRouteTest {
         assertEquals(ConsoleRoute.Default, ConsoleRoute.parse(""))
         assertEquals(ConsoleRoute.Default, ConsoleRoute.parse("#"))
         assertEquals(ConsoleRoute.Default, ConsoleRoute.parse("#/nope"))
-        assertEquals(ConsoleRoute.Default, ConsoleRoute.parse("#/races/r1/legend"))
+        assertEquals(ConsoleRoute.Legend("r1"), ConsoleRoute.parse("#/races/r1/legend"))
         assertEquals(ConsoleRoute.Default, ConsoleRoute.parse("#/races/bad id/settings"))
     }
 
     @Test
     fun hashRoundTrip() {
-        listOf(ConsoleRoute.Races, ConsoleRoute.Logs, ConsoleRoute.RaceSettings("r1")).forEach { route ->
+        listOf(ConsoleRoute.Races, ConsoleRoute.Logs, ConsoleRoute.RaceSettings("r1"), ConsoleRoute.Legend("r1")).forEach { route ->
             assertEquals(route, ConsoleRoute.parse(ConsoleRoute.toHash(route)))
         }
         assertEquals("#/races/r1/settings", ConsoleRoute.toHash(ConsoleRoute.RaceSettings("r1")))
+        assertEquals("#/races/r1/legend", ConsoleRoute.toHash(ConsoleRoute.Legend("r1")))
     }
 }

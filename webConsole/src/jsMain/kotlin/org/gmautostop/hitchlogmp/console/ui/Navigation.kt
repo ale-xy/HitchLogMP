@@ -16,6 +16,11 @@ import react.FC
 import react.Props
 import react.ReactNode
 import react.dom.aria.AriaCurrent
+import react.dom.svg.ReactSVG.circle
+import react.dom.svg.ReactSVG.path
+import react.dom.svg.ReactSVG.svg
+import react.dom.svg.StrokeLinecap
+import react.dom.svg.StrokeLinejoin
 import web.cssom.Color
 import web.cssom.Display
 import web.cssom.FlexDirection
@@ -29,6 +34,7 @@ external interface NavItemProps : Props {
     var label: String
     var selected: Boolean
     var route: ConsoleRoute
+    var onNavigate: (() -> Unit)?
 }
 
 /** Menu item (design: `.navlink`, `.navlink.on`). */
@@ -38,7 +44,7 @@ val NavItem = FC<NavItemProps> { props ->
         // The wrappers declare `selected` and `sx` on ListItemButtonBaseProps, which the props type lacks.
         asDynamic().selected = props.selected
         if (props.selected) ariaCurrent = AriaCurrent.page
-        onClick = { router.navigate(props.route) }
+        onClick = { props.onNavigate?.invoke() ?: router.navigate(props.route) }
         asDynamic().sx = js("({ minHeight: 48 })")
         if (props.selected) {
             val selectedStyle: dynamic = js("({})")
@@ -74,6 +80,8 @@ external interface RaceNavigationProps : Props {
     var name: String
     /** «16.05.2026 · Черновик» */
     var caption: String
+    var onBackClick: (() -> Unit)?
+    var onSettingsClick: (() -> Unit)?
 }
 
 /**
@@ -87,6 +95,7 @@ val RaceNavigation = FC<RaceNavigationProps> { props ->
         label = Strings.allRaces
         selected = false
         route = ConsoleRoute.Races
+        onNavigate = props.onBackClick
     }
     Box {
         sx {
@@ -119,9 +128,34 @@ val RaceNavigation = FC<RaceNavigationProps> { props ->
     }
     Divider { sx { marginBottom = 8.px } }
     NavItem {
+        icon = LegendIcon
+        label = Strings.legendTitle
+        selected = true
+        route = ConsoleRoute.Legend(props.raceId)
+    }
+    NavItem {
         icon = SettingsIcon
         label = Strings.settings
-        selected = true
+        selected = false
         route = ConsoleRoute.RaceSettings(props.raceId)
+        onNavigate = props.onSettingsClick
+    }
+}
+
+/** Icon for Legend (map legend). */
+private val LegendIcon = FC<IconProps> { props ->
+    val size = props.size ?: 20.0
+    svg {
+        width = size
+        height = size
+        viewBox = "0 0 24 24"
+        fill = "none"
+        stroke = "currentColor"
+        strokeWidth = 2.0
+        strokeLinecap = StrokeLinecap.round
+        strokeLinejoin = StrokeLinejoin.round
+        ariaHidden = true
+        path { d = "M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12z" }
+        circle { cx = 12.0; cy = 9.0; r = 2.5 }
     }
 }
