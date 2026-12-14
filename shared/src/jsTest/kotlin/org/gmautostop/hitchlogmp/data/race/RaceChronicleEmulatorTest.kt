@@ -39,12 +39,17 @@ class RaceChronicleEmulatorTest {
         }
         assertTrue(duplicate is Response.Failure, "A second chronicle reservation for one crew must fail")
 
-        racer.firestore.batch()
-            .delete(racer.firestore.document("logs/$createdId"))
-            .delete(racer.firestore.document("races/$raceId/participants/$participantId/raceChronicle/reservation"))
-            .commit()
+        suspend fun deleteChronicleAndReleaseReservation(logId: String) {
+            racer.firestore.batch()
+                .delete(racer.firestore.document("logs/$logId"))
+                .delete(racer.firestore.document("races/$raceId/participants/$participantId/raceChronicle/reservation"))
+                .commit()
+        }
+
+        deleteChronicleAndReleaseReservation(createdId)
         val recreatedId = racer.races.createRaceLog(race, participant, "После удаления").success()
         assertNotEquals(createdId, recreatedId)
+        deleteChronicleAndReleaseReservation(recreatedId)
 
         val personalId = "personal-${racer.uid}"
         admin.document("logs/$personalId").set(HitchLog(id = personalId, userId = racer.uid, name = "Личная хроника"))
