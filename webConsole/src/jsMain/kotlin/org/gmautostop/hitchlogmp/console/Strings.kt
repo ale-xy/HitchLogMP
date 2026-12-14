@@ -28,6 +28,23 @@ object Strings {
     const val appTitle = "Консоль гонок ГМА"
     const val loading = "Загрузка…"
 
+    // Public race page (design: PublicMVP / m-PublicMVP)
+    const val publicPageTitle = "Публичная страница гонки"
+    const val publicArbiterNotAssigned = "не назначен"
+    const val publicBrand = "Гильдия мастеров автостопа"
+    const val publicRaceHeading = "соревнования Гильдии"
+    const val publicControlTimeHours = "%d часов"
+    const val publicRaceNotFound = "Гонка не найдена"
+    const val publicPageDisabled = "Публичная страница гонки выключена"
+    const val publicRaceLoadError = "Не удалось загрузить страницу гонки"
+    const val publicParticipants = "Участники"
+    const val publicSoloKind = "Одиночные гонки"
+    const val publicPairKind = "Парные гонки"
+    const val publicTeamKind = "Командные гонки"
+    const val publicListNotPublished = "Список участников ещё не опубликован"
+    const val publicMapLink = "Карта на Яндекс Картах"
+    const val publicMapFile = "GPX для навигатора"
+
     // Sign-in
     const val signInTitle = "Вход в консоль"
     const val signInWithGoogle = "Войти через Google"
@@ -142,6 +159,7 @@ object Strings {
     const val publicPage = "Публичная страница"
     const val publicPageOn = "Включена"
     const val publicPageOff = "Выключена"
+    const val publicOpen = "Открыть публичную страницу"
     const val arbiters = "Арбитры"
     const val arbiterContact = "Контакт для заявок и связи"
     const val removeArbiter = "Убрать арбитра"

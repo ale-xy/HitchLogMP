@@ -11,7 +11,6 @@ import dev.gitlive.firebase.firestore.Timestamp
 import dev.gitlive.firebase.firestore.Transaction
 import dev.gitlive.firebase.firestore.WriteBatch
 import dev.gitlive.firebase.firestore.firestore
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -22,7 +21,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withTimeout
 import org.gmautostop.hitchlogmp.data.FirestoreFlows
 import org.gmautostop.hitchlogmp.data.NotFoundException
 import org.gmautostop.hitchlogmp.data.toAppError
@@ -60,8 +58,9 @@ import kotlin.uuid.Uuid
  * Firestore implementation of [RaceRepository]. Layout and rules: firestore.rules,
  * docs/RACE_SERVICE_ARCHITECTURE.md §4. Accounts get into arbiters / memberUids / members only together
  * with a [FirestoreLinkProof] (the invite code they were found by), one account per write. The
- * proof is written to the managers-only `races/{raceId}/private/linkProof` in the same batch —
- * never into the race or participant documents, which participants read.
+ * proof is written to the managers-only `races/{raceId}/private/linkProof` in the same batch with
+ * a server timestamp checked against Rules `request.time` — never into the race or participant
+ * documents, which participants read.
  *
  * The public page reads only the snapshot `publicRaces/{raceId}` ([PublicRaceSnapshot]): every write
  * that changes what it shows (race settings and legend, status, arbiters, checkpoints, published
@@ -89,11 +88,18 @@ internal class FirestoreRaceRepository(
     private fun raceRef(raceId: String) = racesRef.document(raceId)
     private fun checkpointsRef(raceId: String) = firestore.collection("races/$raceId/checkpoints")
     private fun participantsRef(raceId: String) = firestore.collection("races/$raceId/participants")
+    private fun chronicleReservationRef(raceId: String, participantId: String) =
+        firestore.document("races/$raceId/participants/$participantId/raceChronicle/reservation")
     private fun publicParticipantsRef(raceId: String) = firestore.collection("races/$raceId/publicParticipants")
     private fun contactRef(raceId: String, participantId: String) =
         firestore.document("races/$raceId/participants/$participantId/private/contact")
     private fun codeRef(code: String) = firestore.collection("userCodes").document(code)
     private fun linkProofRef(raceId: String) = firestore.document("races/$raceId/private/linkProof")
+    private fun linkProofData(uid: String, code: String): Map<String, Any> = mapOf<String, Any>(
+        "uid" to uid,
+        "code" to code,
+        "createdAt" to FieldValue.serverTimestamp,
+    )
     private fun membersRef(raceId: String) = firestore.collection("races/$raceId/members")
     private fun publicRaceRef(raceId: String) = firestore.collection("publicRaces").document(raceId)
 
@@ -243,7 +249,7 @@ internal class FirestoreRaceRepository(
             arbiters = (current.arbiters + owner.uid).distinct(),
             arbiterInfo = current.arbiterInfo + (owner.uid to ArbiterInfo(name = owner.displayName)),
         ) }) { _, _ ->
-            set(linkProofRef(raceId), FirestoreLinkProof(uid = owner.uid, code = normalized))
+            set(linkProofRef(raceId), linkProofData(owner.uid, normalized))
             updateFields(raceRef(raceId)) {
                 "arbiters" to FieldValue.arrayUnion(owner.uid)
                 "arbiterInfo.${owner.uid}" to FirestoreArbiterInfo(name = owner.displayName)
@@ -537,7 +543,7 @@ internal class FirestoreRaceRepository(
         )
         syncAccountNames(raceId, updated, owner)
         if (uid != null) {
-            set(linkProofRef(raceId), FirestoreLinkProof(uid, requireNotNull(code)))
+            set(linkProofRef(raceId), linkProofData(uid, requireNotNull(code)))
         }
         set(participantsRef(raceId).document(participant.id), FirestoreParticipant(updated))
         if (uid != null) {
@@ -639,31 +645,38 @@ internal class FirestoreRaceRepository(
             timeZone = race.timeZone,
             participantId = participant.id,
             memberUids = participant.memberUids,
+            chronicleReservationId = participant.id,
         )
-        queuedWrite("createRaceLog") { logsRef.document(id).set(log) }
+        // A create-only reservation and log write are queued atomically. Firestore Rules use
+        // getAfter to ensure they arrive as one batch; competing devices cannot both reserve it.
+        firestore.batch()
+            .set(chronicleReservationRef(race.id, participant.id), mapOf("logId" to id, "participantId" to participant.id))
+            .set(logsRef.document(id), log)
+            .commit()
         id
     }
 
     override fun attachLogToRace(logId: String, race: Race, participant: Participant) = flows.repositoryFlow(isWrite = true) {
         val uid = flows.requireAuth()
         require(uid in participant.memberUids) { "Not a member of participant ${participant.id}" }
-        queuedWrite("attachLogToRace") {
-            logsRef.document(logId).updateFields {
-                "raceId" to race.id
-                "participantId" to participant.id
-                "memberUids" to participant.memberUids
-                "timeZone" to race.timeZone
-            }
-        }
+        val logRef = logsRef.document(logId)
+        firestore.batch()
+            .set(chronicleReservationRef(race.id, participant.id), mapOf("logId" to logId, "participantId" to participant.id))
+            .update(logRef, mapOf(
+                "raceId" to race.id,
+                "participantId" to participant.id,
+                "memberUids" to participant.memberUids,
+                "timeZone" to race.timeZone,
+                "chronicleReservationId" to participant.id,
+            ))
+            .commit()
     }
 
     override fun syncRaceLogMembers(logId: String, raceId: String, participantId: String) =
         flows.repositoryFlow(isWrite = true) {
             flows.requireAuth()
             val participant = readParticipant(raceId, participantId) ?: throw NotFoundException(participantId)
-            queuedWrite("syncRaceLogMembers") {
-                logsRef.document(logId).updateFields { "memberUids" to participant.memberUids }
-            }
+            logsRef.document(logId).updateFields { "memberUids" to participant.memberUids }
         }
 
     // ----- helpers -----
@@ -692,18 +705,6 @@ internal class FirestoreRaceRepository(
         return normalized to snapshot.data<FirestoreUserCode>().toOwner()
     }
 
-    /**
-     * Chronicle writes work offline like the rest of the chronicle (FirestoreRepository): the write
-     * is queued locally; a rule rejection arrives later and is only logged.
-     */
-    private suspend inline fun queuedWrite(operationName: String, crossinline block: suspend () -> Unit) {
-        try {
-            withTimeout(QUEUED_WRITE_TIMEOUT_MS) { block() }
-        } catch (e: TimeoutCancellationException) {
-            log.d { "$operationName: operation timed out, but write is queued locally" }
-        }
-    }
-
     private fun QuerySnapshot.toRaces(): List<Race> =
         documents.map { it.data<FirestoreRace>().toRace(it.id) }
 
@@ -713,7 +714,6 @@ internal class FirestoreRaceRepository(
 
     private companion object {
         val log = logging("FirestoreRaceRepository")
-        const val QUEUED_WRITE_TIMEOUT_MS = 100L
         const val MAX_SNAPSHOT_WRITE_ATTEMPTS = 3
         const val PARTICIPANTS_PUBLISH_LEASE_SECONDS = 120
         /** Firestore's limit of writes in one batch. */

@@ -31,6 +31,8 @@ data class HitchLog(
      */
     val participantId: String? = null,
     val memberUids: List<String> = emptyList(),
+    /** Present on chronicles created/attached by reservation-aware clients. */
+    val chronicleReservationId: String? = null,
 ) {
     val isRaceLog: Boolean get() = raceId.isNotEmpty()
 }

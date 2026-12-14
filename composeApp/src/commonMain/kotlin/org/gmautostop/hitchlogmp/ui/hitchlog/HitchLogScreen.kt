@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -67,6 +68,7 @@ import hitchlogmp.composeapp.generated.resources.export_xlsx
 import hitchlogmp.composeapp.generated.resources.history_menu
 import hitchlogmp.composeapp.generated.resources.new_record
 import hitchlogmp.composeapp.generated.resources.start
+import org.gmautostop.hitchlogmp.ui.components.asString
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.domain.model.LogColor
@@ -94,7 +96,8 @@ fun HitchLogScreen(
     editLog: (logId: String) -> Unit,
     createRecord: (type: HitchLogRecordType) -> Unit,
     editRecord: (id: String) -> Unit,
-    navigateToLogHistory: () -> Unit
+    navigateToLogHistory: () -> Unit,
+    onOpenRace: (String) -> Unit = {},
 ) {
     val state: ViewState<HitchLogState> by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -131,6 +134,7 @@ fun HitchLogScreen(
                 createRecord = createRecord,
                 editRecord = editRecord,
                 navigateToLogHistory = navigateToLogHistory,
+                onOpenRace = onOpenRace,
                 snackbarHostState = snackbarHostState,
                 onToggleRest = { viewModel.toggleRestDisplay() },
                 onExport = { format -> viewModel.export(format) },
@@ -152,9 +156,12 @@ private fun HitchLog(
     snackbarHostState: SnackbarHostState,
     onToggleRest: () -> Unit,
     onExport: (ExportFormat) -> Unit,
+    onOpenRace: (String) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val listState = rememberLazyListState()
+    val isRace = state.raceId.isNotBlank()
+    val raceTitle = state.raceTitle?.asString()
     val isEmpty = state.records.isEmpty()
 
     var exportMenuExpanded by remember { mutableStateOf(false) }
@@ -213,8 +220,8 @@ private fun HitchLog(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             HLTopBar(
-                title = state.logName,
-                subtitle = state.teamId.takeIf { it.isNotEmpty() },
+                title = raceTitle ?: state.logName,
+                subtitle = state.teamId.takeIf { !isRace && it.isNotEmpty() },
                 onNavigateUp = navigateUp,
                 actions = {
                     // History icon
@@ -293,67 +300,69 @@ private fun HitchLog(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            if (isEmpty) {
-                HLEmptyState(
-                    icon = Icons.AutoMirrored.Filled.DirectionsWalk,
-                    message = stringResource(Res.string.chronicle_empty),
-                    primaryAction = stringResource(Res.string.start) to { createRecord(HitchLogRecordType.START) },
-                    secondaryAction = stringResource(Res.string.different_record_type) to { sheetOpen = true }
+            Column(Modifier.fillMaxSize()) {
+                if (isRace || !isEmpty) SummaryCard(
+                    summary = state.summary,
+                    onToggleRest = onToggleRest,
+                    onLegend = if (isRace) ({ onOpenRace(state.raceId) }) else null,
                 )
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    SummaryCard(
-                        summary = state.summary,
-                        onToggleRest = onToggleRest
-                    )
-                    Box(Modifier.weight(1f)) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            item(key = "props") {
-                                ChroniclePropertiesSection(
-                                    logName = state.logName,
-                                    team = state.team,
-                                    comment = state.comment,
-                                    color = state.color,
-                                    onEdit = { editLog(state.logId) }
+                Box(Modifier.weight(1f)) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        if (isRace || !isEmpty) item(key = "props") {
+                            ChroniclePropertiesSection(
+                                logName = state.logName,
+                                raceTitle = raceTitle,
+                                team = if (isRace) state.raceCrew else state.team,
+                                comment = state.comment,
+                                color = state.color,
+                                onEdit = { editLog(state.logId) }
+                            )
+                        }
+                        if (isEmpty) item(key = "empty") {
+                            HLEmptyState(
+                                modifier = if (isRace) Modifier else Modifier.fillParentMaxSize(),
+                                icon = Icons.AutoMirrored.Filled.DirectionsWalk,
+                                message = stringResource(Res.string.chronicle_empty),
+                                primaryAction = stringResource(Res.string.start) to { createRecord(HitchLogRecordType.START) },
+                                secondaryAction = stringResource(Res.string.different_record_type) to { sheetOpen = true }
+                            )
+                        }
+                        groups.forEach { (date, items) ->
+                            item(key = "header_${date}") {
+                                DateHeader(date = date)
+                            }
+                            item(key = "group_${date}") {
+                                RecordGroupCard(
+                                    items = items,
+                                    editRecord = editRecord,
                                 )
                             }
-                            groups.forEach { (date, items) ->
-                                item(key = "header_${date}") {
-                                    DateHeader(date = date)
-                                }
-                                item(key = "group_${date}") {
-                                    RecordGroupCard(
-                                        items = items,
-                                        editRecord = editRecord,
-                                    )
-                                }
-                            }
-                            item {
-                                Spacer(Modifier.height(if (quickCollapsed) 88.dp else 200.dp))
-                            }
                         }
-                        QuickActions(
-                            ladder = state.ladder,
-                            collapsed = quickCollapsed,
-                            onToggle = {
-                                wasAtBottom = !listState.canScrollForward
-                                quickCollapsed = !quickCollapsed
-                            },
-                            onPick = { type -> createRecord(type) },
-                            onMore = { sheetOpen = true },
-                            onHeightMeasured = { isCollapsed, height ->
-                                if (isCollapsed) {
-                                    collapsedHeight = height
-                                } else {
-                                    expandedHeight = height
-                                }
-                            },
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                        )
+                        if (!isEmpty) item {
+                            Spacer(Modifier.height(if (quickCollapsed) 88.dp else 200.dp))
+                        }
                     }
+                    if (!isEmpty) QuickActions(
+                        ladder = state.ladder,
+                        collapsed = quickCollapsed,
+                        onToggle = {
+                            wasAtBottom = !listState.canScrollForward
+                            quickCollapsed = !quickCollapsed
+                        },
+                        onPick = { type -> createRecord(type) },
+                        onMore = { sheetOpen = true },
+                        onHeightMeasured = { isCollapsed, height ->
+                            if (isCollapsed) {
+                                collapsedHeight = height
+                            } else {
+                                expandedHeight = height
+                            }
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
                 }
             }
 
@@ -392,6 +401,7 @@ private fun HitchLog(
 @Composable
 private fun ChroniclePropertiesSection(
     logName: String,
+    raceTitle: String?,
     team: String?,
     comment: String?,
     color: LogColor,
@@ -409,7 +419,7 @@ private fun ChroniclePropertiesSection(
         // Left color stripe
         Box(
             modifier = Modifier
-                .width(12.dp)
+                .width(if (raceTitle != null) 6.dp else 12.dp)
                 .fillMaxHeight()
                 .background(color.resolve())
         )
@@ -424,7 +434,7 @@ private fun ChroniclePropertiesSection(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = logName,
-                    style = HLTypography.titleMedium.copy(fontSize = 18.sp),
+                    style = HLTypography.titleMedium.copy(fontSize = if (raceTitle != null) 16.sp else 18.sp),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
@@ -435,6 +445,14 @@ private fun ChroniclePropertiesSection(
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp)
                     )
+                }
+            }
+
+            if (raceTitle != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Flag, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(raceTitle, Modifier.padding(start = 6.dp), style = HLTypography.bodyMedium.copy(fontSize = 13.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -454,7 +472,7 @@ private fun ChroniclePropertiesSection(
                     )
                     Text(
                         text = team,
-                        style = HLTypography.bodyLarge,
+                        style = if (raceTitle == null) HLTypography.bodyLarge else HLTypography.bodyMedium.copy(fontSize = 13.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .weight(1f)

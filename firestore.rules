@@ -16,7 +16,7 @@ rules_version = '2';
 //                                                legend{...}, ... — managers and members only
 //   races/{raceId}/members/{uid}                 uid, raceId, participantId, optional raceNumber
 //                                                account; read by that uid and managers
-//   races/{raceId}/private/linkProof             uid, code — proof of the last link by invite code,
+//   races/{raceId}/private/linkProof             uid, code, createdAt — proof of the last link by invite code,
 //                                                managers only
 //   races/{raceId}/checkpoints/{cpId}
 //   races/{raceId}/participants/{pid}            members[], memberUids[], raceNumber, ...
@@ -119,8 +119,9 @@ service cloud.firestore {
 
     // Accounts get into a race (arbiters, participants' memberUids, members/{uid}) only by
     // invite code (§5.1): a write may add at most one uid to such a list, and the same batch must
-    // write races/{raceId}/private/linkProof {uid, code} pointing to an existing userCodes/{code}
-    // of that uid (checked with getAfter). The proof lives in a managers-only document: the code
+    // write races/{raceId}/private/linkProof {uid, code, createdAt} pointing to an existing userCodes/{code}
+    // of that uid (checked with getAfter). createdAt == request.time proves it was written in this
+    // operation, so a proof left by an earlier link cannot be replayed. The proof lives in a managers-only document: the code
     // must never get into documents read by participants or the public. Anonymous accounts
     // cannot create codes, so they can never be linked.
     function linkProofProves(raceId, added) {
@@ -128,6 +129,7 @@ service cloud.firestore {
       return proof != null
         && proof.data.uid is string
         && proof.data.code is string
+        && proof.data.createdAt == request.time
         && added.hasOnly([proof.data.uid])
         && exists(/databases/$(database)/documents/userCodes/$(proof.data.code))
         && get(/databases/$(database)/documents/userCodes/$(proof.data.code)).data.uid == proof.data.uid;
@@ -250,6 +252,26 @@ service cloud.firestore {
           && addedUidsProven(raceId, resource.data, request.resource.data, 'memberUids');
         allow delete: if isManagerOf(raceData(raceId));
 
+        // Create-only reservation written atomically with a new or attached race chronicle.
+        // `getAfter` on both documents makes competing offline batches race at the server.
+        match /raceChronicle/{reservationId} {
+          allow read: if signedIn() && request.auth.uid in get(participantPath(raceId, participantId)).data.memberUids;
+          allow create: if reservationId == 'reservation'
+            && resource == null
+            && signedIn()
+            && request.auth.uid in get(participantPath(raceId, participantId)).data.memberUids
+            && request.resource.data.keys().hasOnly(['logId', 'participantId'])
+            && request.resource.data.participantId == participantId
+            && getAfter(/databases/$(database)/documents/logs/$(request.resource.data.logId)).data.raceId == raceId
+            && getAfter(/databases/$(database)/documents/logs/$(request.resource.data.logId)).data.participantId == participantId
+            && getAfter(/databases/$(database)/documents/logs/$(request.resource.data.logId)).data.chronicleReservationId == participantId;
+          allow delete: if reservationId == 'reservation'
+            && signedIn()
+            && request.auth.uid in get(participantPath(raceId, participantId)).data.memberUids
+            && !existsAfter(/databases/$(database)/documents/logs/$(resource.data.logId));
+          allow update: if false;
+        }
+
         // Contacts (phone): only the race's managers.
         match /private/{docId} {
           allow read, write: if isManagerOf(raceData(raceId));
@@ -283,7 +305,7 @@ service cloud.firestore {
     }
 
     match /publicRaces/{raceId} {
-      allow read: if true;
+      allow get: if true;
       // Manager before or after the batch: an arbiter removing themselves rewrites the snapshot
       // (without their card) in the same batch.
       allow create, update: if (isManagerOf(getAfter(/databases/$(database)/documents/races/$(raceId)).data)
@@ -391,13 +413,24 @@ service cloud.firestore {
       return !isRaceLog(data) && data.get('memberUids', []) == [];
     }
 
+    function reservationPath(data) {
+      return /databases/$(database)/documents/races/$(data.raceId)/participants/$(data.participantId)/raceChronicle/reservation;
+    }
+
+    function validChronicleReservation(data, logId) {
+      return data.chronicleReservationId == data.participantId
+        && getAfter(reservationPath(data)).data.logId == logId
+        && getAfter(reservationPath(data)).data.participantId == data.participantId;
+    }
+
     // A race chronicle is created (or a personal one attached) by a linked member of the crew.
-    function validRaceLink(data) {
+    function validRaceLink(data, logId) {
       return isRaceLog(data)
         && data.participantId is string && data.participantId != ''
         && exists(participantPath(data.raceId, data.participantId))
         && memberUidsMatchParticipant(data)
-        && request.auth.uid in data.memberUids;
+        && request.auth.uid in data.memberUids
+        && validChronicleReservation(data, logId);
     }
 
     function logOf(logId) {
@@ -410,7 +443,7 @@ service cloud.firestore {
       allow read: if signedIn() && (resource == null || canReadLog(resource.data));
       allow create: if signedIn()
         && request.resource.data.userId == request.auth.uid
-        && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data));
+        && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data, logId));
       // userId (creator) never changes. raceId / participantId never change once set;
       // memberUids change only to the participant's current memberUids (sync after the arbiter
       // linked/unlinked an account) — by a member or by an arbiter (that field only).
@@ -420,7 +453,7 @@ service cloud.firestore {
           // personal chronicle stays personal, or is attached to a race
           (!isRaceLog(resource.data)
             && resource.data.userId == request.auth.uid
-            && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data)))
+            && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data, logId)))
           // race chronicle edited by a member
           || (isRaceLog(resource.data)
             && isCrewMember(resource.data)

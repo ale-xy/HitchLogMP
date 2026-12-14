@@ -63,24 +63,19 @@ fun computeRestMinutes(records: List<HitchLogRecord>, openRestEnd: LocalDateTime
 }
 
 /**
- * Computes the number of completed rest divisions (REST_ON/REST_OFF pairs).
- * Only counts pairs where both ON and OFF exist.
- * Active rest (REST_ON without REST_OFF) is not counted.
+ * Counts a rest division when rest starts. Repeated starts during the same rest count once.
  */
 fun computeRestDivisions(records: List<HitchLogRecord>): Int {
-    val sorted = records.sortedBy { it.time }
     var count = 0
-    var hasRestOn = false
-    for (r in sorted) {
-        when (r.type) {
-            HitchLogRecordType.REST_ON -> hasRestOn = true
-            HitchLogRecordType.REST_OFF -> {
-                if (hasRestOn) {
-                    count++
-                    hasRestOn = false
-                }
+    var resting = false
+    for (record in records.sortedBy { it.time }) {
+        when (record.type) {
+            HitchLogRecordType.REST_ON -> {
+                if (!resting) count++
+                resting = true
             }
-            else -> {}
+            HitchLogRecordType.REST_OFF -> resting = false
+            else -> Unit
         }
     }
     return count
