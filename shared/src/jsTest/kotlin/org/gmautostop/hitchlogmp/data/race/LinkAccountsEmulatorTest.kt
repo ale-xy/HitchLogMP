@@ -34,7 +34,9 @@ class LinkAccountsEmulatorTest {
         assertNull(stored.members[1].uid)
         assertEquals(listOf(racer.uid), storedMemberUids(raceId, pid))
         assertEquals(FirestoreRaceMember(uid = racer.uid, raceId = raceId, participantId = pid, raceNumber = 1), storedMembership(raceId, racer.uid))
-        assertEquals(FirestoreLinkProof(uid = racer.uid, code = racer.code), storedLinkProof(raceId))
+        val proof = storedLinkProof(raceId)
+        assertEquals(FirestoreLinkProof(uid = racer.uid, code = racer.code), proof?.copy(createdAt = null))
+        assertTrue(proof?.createdAt != null)
 
         // The linked account sees its crew and the race («Мои гонки»).
         assertEquals(pid, racer.races.observeMyParticipant(raceId).first { it is Response.Success && it.data != null }

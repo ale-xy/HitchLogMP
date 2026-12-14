@@ -16,7 +16,7 @@ rules_version = '2';
 //                                                legend{...}, ... — managers and members only
 //   races/{raceId}/members/{uid}                 uid, raceId, participantId, optional raceNumber
 //                                                account; read by that uid and managers
-//   races/{raceId}/private/linkProof             uid, code — proof of the last link by invite code,
+//   races/{raceId}/private/linkProof             uid, code, createdAt — proof of the last link by invite code,
 //                                                managers only
 //   races/{raceId}/checkpoints/{cpId}
 //   races/{raceId}/participants/{pid}            members[], memberUids[], raceNumber, ...
@@ -94,8 +94,9 @@ service cloud.firestore {
 
     // Accounts get into a race (arbiters, participants' memberUids, members/{uid}) only by
     // invite code (§5.1): a write may add at most one uid to such a list, and the same batch must
-    // write races/{raceId}/private/linkProof {uid, code} pointing to an existing userCodes/{code}
-    // of that uid (checked with getAfter). The proof lives in a managers-only document: the code
+    // write races/{raceId}/private/linkProof {uid, code, createdAt} pointing to an existing userCodes/{code}
+    // of that uid (checked with getAfter). createdAt == request.time proves it was written in this
+    // operation, so a proof left by an earlier link cannot be replayed. The proof lives in a managers-only document: the code
     // must never get into documents read by participants or the public. Anonymous accounts
     // cannot create codes, so they can never be linked.
     function linkProofProves(raceId, added) {
@@ -103,6 +104,7 @@ service cloud.firestore {
       return proof != null
         && proof.data.uid is string
         && proof.data.code is string
+        && proof.data.createdAt == request.time
         && added.hasOnly([proof.data.uid])
         && exists(/databases/$(database)/documents/userCodes/$(proof.data.code))
         && get(/databases/$(database)/documents/userCodes/$(proof.data.code)).data.uid == proof.data.uid;
@@ -258,7 +260,7 @@ service cloud.firestore {
     }
 
     match /publicRaces/{raceId} {
-      allow read: if true;
+      allow get: if true;
       // Manager before or after the batch: an arbiter removing themselves rewrites the snapshot
       // (without their card) in the same batch.
       allow create, update: if (isManagerOf(getAfter(/databases/$(database)/documents/races/$(raceId)).data)

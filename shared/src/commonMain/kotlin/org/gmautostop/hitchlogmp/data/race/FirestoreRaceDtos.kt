@@ -38,12 +38,14 @@ private inline fun <reified E : Enum<E>> parseEnum(value: String?, default: E): 
 /**
  * Proof that an account was added by its invite code (`races/{raceId}/private/linkProof`, managers
  * only): the rules let a write add at most one uid to arbiters / memberUids / members, and only when this
- * document, written in the same batch, points to an existing `userCodes/{code}` of that uid.
+ * document, written in the same batch, points to an existing `userCodes/{code}` of that uid, and
+ * its server timestamp (`createdAt`) equals the commit's Rules `request.time`.
  */
 @Serializable
 internal data class FirestoreLinkProof(
     val uid: String = "",
     val code: String = "",
+    val createdAt: Timestamp? = null,
 )
 
 @Serializable

@@ -56,8 +56,9 @@ import kotlin.uuid.Uuid
  * Firestore implementation of [RaceRepository]. Layout and rules: firestore.rules,
  * docs/RACE_SERVICE_ARCHITECTURE.md §4. Accounts get into arbiters / memberUids / members only together
  * with a [FirestoreLinkProof] (the invite code they were found by), one account per write. The
- * proof is written to the managers-only `races/{raceId}/private/linkProof` in the same batch —
- * never into the race or participant documents, which participants read.
+ * proof is written to the managers-only `races/{raceId}/private/linkProof` in the same batch with
+ * a server timestamp checked against Rules `request.time` — never into the race or participant
+ * documents, which participants read.
  *
  * The public page reads only the snapshot `publicRaces/{raceId}` ([PublicRaceSnapshot]): every write
  * that changes what it shows (race settings and legend, status, arbiters, checkpoints, published
@@ -90,6 +91,11 @@ internal class FirestoreRaceRepository(
         firestore.document("races/$raceId/participants/$participantId/private/contact")
     private fun codeRef(code: String) = firestore.collection("userCodes").document(code)
     private fun linkProofRef(raceId: String) = firestore.document("races/$raceId/private/linkProof")
+    private fun linkProofData(uid: String, code: String): Map<String, Any> = mapOf<String, Any>(
+        "uid" to uid,
+        "code" to code,
+        "createdAt" to FieldValue.serverTimestamp,
+    )
     private fun membersRef(raceId: String) = firestore.collection("races/$raceId/members")
     private fun publicRaceRef(raceId: String) = firestore.collection("publicRaces").document(raceId)
 
@@ -245,7 +251,7 @@ internal class FirestoreRaceRepository(
             arbiterInfo = current.arbiterInfo + (owner.uid to ArbiterInfo(name = owner.displayName)),
         )
         firestore.batch()
-            .set(linkProofRef(raceId), FirestoreLinkProof(uid = owner.uid, code = normalized))
+            .set(linkProofRef(raceId), linkProofData(owner.uid, normalized))
             .updateFields(raceRef(raceId)) {
                 "arbiters" to FieldValue.arrayUnion(owner.uid)
                 "arbiterInfo.${owner.uid}" to FirestoreArbiterInfo(name = owner.displayName)
@@ -479,7 +485,7 @@ internal class FirestoreRaceRepository(
         )
         syncAccountNames(raceId, updated, owner)
         if (uid != null) {
-            set(linkProofRef(raceId), FirestoreLinkProof(uid, requireNotNull(code)))
+            set(linkProofRef(raceId), linkProofData(uid, requireNotNull(code)))
         }
         set(participantsRef(raceId).document(participant.id), FirestoreParticipant(updated))
         if (uid != null) {
