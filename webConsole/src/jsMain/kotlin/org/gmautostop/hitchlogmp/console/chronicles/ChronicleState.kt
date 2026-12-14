@@ -13,10 +13,28 @@ sealed interface ChronicleError {
 
 sealed interface ChronicleContent {
     data object Loading : ChronicleContent
-    data object NoAccess : ChronicleContent
+    data class NoAccess(val raceName: String, val raceNumberLabel: Int?, val publicPage: Boolean = false) : ChronicleContent
     data class Error(val error: ChronicleError) : ChronicleContent
-    data class NoLog(val crewName: String, val raceNumber: Int?, val raceName: String, val raceNumberLabel: Int?, val raceCaption: String) : ChronicleContent
-    data class Loaded(val view: ChronicleView) : ChronicleContent
+    sealed interface Crew : ChronicleContent {
+        val previousCrewId: String?
+        val nextCrewId: String?
+    }
+
+    data class NoLog(
+        val crewName: String,
+        val raceNumber: Int?,
+        val raceName: String,
+        val raceNumberLabel: Int?,
+        val raceCaption: String,
+        override val previousCrewId: String?,
+        override val nextCrewId: String?,
+        val publicPage: Boolean = false,
+    ) : Crew
+    data class Loaded(
+        val view: ChronicleView,
+        override val previousCrewId: String?,
+        override val nextCrewId: String?,
+    ) : Crew
 }
 
 enum class ChronicleViewMode { CHRONICLE, EDITS }
@@ -34,7 +52,8 @@ data class ChronicleView(
     val editDays: List<ChronicleEditDay>,
     val activeRecordCount: Int,
     val editCount: Int,
-    val state: String,
+    val state: String?,
+    val publicPage: Boolean = false,
 )
 
 data class ChronicleRecordDay(val date: LocalDate, val records: List<ChronicleRecord>)

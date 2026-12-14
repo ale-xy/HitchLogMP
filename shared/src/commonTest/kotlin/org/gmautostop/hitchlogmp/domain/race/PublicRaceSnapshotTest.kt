@@ -25,7 +25,6 @@ class PublicRaceSnapshotTest {
 
     private val race = Race(
         id = "r1",
-        number = 186,
         name = "186 соревнования Гильдии",
         kind = RaceKind.PAIR,
         status = RaceStatus.PUBLISHED,
@@ -62,7 +61,7 @@ class PublicRaceSnapshotTest {
     fun `given public race then snapshot has public fields, sorted legend and published list`() {
         val snapshot = assertNotNull(buildPublicRaceSnapshot(race, checkpoints, participants, now))
         assertEquals("r1", snapshot.raceId)
-        assertEquals(186, snapshot.race.number)
+        assertEquals(186, snapshot.race.displayNumber)
         assertEquals(race.name, snapshot.race.name)
         assertEquals(RaceStatus.PUBLISHED, snapshot.race.status)
         assertEquals(race.startAt, snapshot.race.startAt)

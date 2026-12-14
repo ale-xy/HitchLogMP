@@ -23,10 +23,10 @@ sealed interface ChronicleListError {
 
 sealed interface ChronicleListState {
     data object Loading : ChronicleListState
-    data class Empty(val raceNumber: Int?, val raceName: String, val raceCaption: String) : ChronicleListState
-    data class Loaded(val items: List<ChronicleListItem>, val raceNumber: Int?, val raceName: String, val raceCaption: String) : ChronicleListState
+    data class Empty(val raceNumber: Int?, val raceName: String, val raceCaption: String, val publicPage: Boolean = false) : ChronicleListState
+    data class Loaded(val items: List<ChronicleListItem>, val raceNumber: Int?, val raceName: String, val raceCaption: String, val publicPage: Boolean = false) : ChronicleListState
     data class Error(val error: ChronicleListError) : ChronicleListState
-    data object NoAccess : ChronicleListState
+    data class NoAccess(val raceName: String, val raceNumberLabel: Int?, val publicPage: Boolean = false) : ChronicleListState
 }
 
 /** Pure summary calculations shared by the list store and its unit tests. */
@@ -43,10 +43,10 @@ fun summarizeRecords(records: List<HitchLogRecord>, historyCount: Int = records.
     return ChronicleSummary(
         recordCount = active.size,
         editCount = historyCount,
-        state = if (endingLabel != null && endingTime != null) "$endingLabel $endingTime" else "—",
+        state = if (endingLabel != null && endingTime != null) "$endingLabel $endingTime" else null,
     )
 }
 
-data class ChronicleSummary(val recordCount: Int, val editCount: Int, val state: String)
+data class ChronicleSummary(val recordCount: Int, val editCount: Int, val state: String?)
 
 fun formatChronicleTime(time: LocalDateTime): String = "${time.hour.toString().padStart(2, '0')}:${time.minute.toString().padStart(2, '0')}"

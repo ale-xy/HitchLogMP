@@ -33,8 +33,7 @@ class RaceSettingsTest {
 
     private val draft = Race(
         id = "r1",
-        number = 186,
-        name = "Парные гонки",
+        name = "Парные гонки №186",
         status = RaceStatus.DRAFT,
         createdBy = "u1",
         startAt = start,
@@ -209,6 +208,23 @@ class RaceSettingsTest {
     }
 
     @Test
+    fun publicPageRequiresTheSameLegendAsRacePublication() = runTest(UnconfinedTestDispatcher()) {
+        val store = store()
+        repository.checkpoints.value = Response.Success(emptyList())
+
+        assertNull(store.view().action)
+        assertFalse(store.view().canEnablePublicPage)
+        store.setPublicPage(true)
+        assertTrue(repository.updatedRaces.isEmpty())
+
+        repository.checkpoints.value = Response.Success(finish)
+        assertEquals(StatusAction.PUBLISH, store.view().action)
+        assertTrue(store.view().canEnablePublicPage)
+        store.setPublicPage(true)
+        assertTrue(repository.updatedRaces.single().publicPage)
+    }
+
+    @Test
     fun contactIsSavedOnLeavingTheFieldOnlyWhenChanged() = runTest(UnconfinedTestDispatcher()) {
         val store = store()
         store.onContactChange("u1", "+7 921 555-12-34 ")
@@ -251,6 +267,23 @@ class RaceSettingsTest {
         )
         assertEquals("u3" to ArbiterInfo("Егор Смирнов", "@egor"), repository.arbiterInfos.single())
         assertNull(store.state.value.dialog)
+    }
+
+    @Test
+    fun addArbiterShowsExistingParticipantConflictInDialog() = runTest(UnconfinedTestDispatcher()) {
+        val store = store()
+        profiles.codes = mapOf("R4TA9KQX" to InviteCodeOwner("u3", "Иван"))
+        repository.addArbiterResult = Response.Failure(AppError.RaceRoleConflict(AppError.RaceRoleConflict.Role.PARTICIPANT))
+        store.openAddArbiter()
+        store.onCodeChange("R4TA9KQX")
+        store.findCode()
+        store.addArbiter()
+
+        assertEquals(
+            "Это участник. Он не может быть арбитром",
+            org.gmautostop.hitchlogmp.console.Strings.consoleError(requireNotNull(store.addForm().error)),
+        )
+        assertFalse(store.addForm().adding)
     }
 
     @Test

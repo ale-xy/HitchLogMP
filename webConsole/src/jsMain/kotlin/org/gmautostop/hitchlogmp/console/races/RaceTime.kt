@@ -1,11 +1,8 @@
 package org.gmautostop.hitchlogmp.console.races
 
-import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.format.char
-import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import org.gmautostop.hitchlogmp.dateFormat
 import org.gmautostop.hitchlogmp.dateTimeFormat
@@ -32,9 +29,3 @@ fun Instant.formatDayMonth(zone: TimeZone): String = dayMonthFormat.format(toLoc
 
 /** `9:00` in [zone] (status step notes). */
 fun Instant.formatShortTime(zone: TimeZone): String = shortTimeFormat.format(toLocalDateTime(zone))
-
-/** `16.05.2026` (spaces around are ignored) → date; anything else → null. */
-fun parseDate(text: String): LocalDate? = runCatching { dateFormat.parse(text.trim()) }.getOrNull()
-
-/** Start moment of a race given only its date: the beginning of that day in [zone]. */
-fun LocalDate.startOfDay(zone: TimeZone): Instant = LocalDateTime(this, LocalTime(0, 0)).toInstant(zone)

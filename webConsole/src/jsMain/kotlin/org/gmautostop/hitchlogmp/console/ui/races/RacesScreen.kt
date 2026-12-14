@@ -36,7 +36,6 @@ import org.gmautostop.hitchlogmp.console.ui.ConsoleScreenProps
 import org.gmautostop.hitchlogmp.console.ui.ContentLoader
 import org.gmautostop.hitchlogmp.console.ui.PlusIcon
 import org.gmautostop.hitchlogmp.console.ui.RaceStatusChip
-import org.gmautostop.hitchlogmp.console.ui.RacesNavigation
 import org.gmautostop.hitchlogmp.console.ui.useFlow
 import org.gmautostop.hitchlogmp.console.ui.useIsDesktop
 import org.gmautostop.hitchlogmp.console.ui.useStateFlow
@@ -75,7 +74,7 @@ val RacesScreen = FC<ConsoleScreenProps> { props ->
         onSignOut = props.onSignOut
         mobileTitle = Strings.racesTitle
         mobileSubtitle = null
-        navigation = RacesNavigation.create()
+        navigation = null
         navigationLabel = Strings.sectionsLabel
         mobileMenu = false
 

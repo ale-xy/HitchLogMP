@@ -58,6 +58,7 @@ data class RaceSettingsView(
     /** Non-empty only for a draft: publishing is blocked until the legend has these. */
     val missing: List<LegendItem>,
     val publicPage: Boolean,
+    val canEnablePublicPage: Boolean,
     val arbiters: List<ArbiterRow>,
     /** «Удалить черновик гонки»: the creator, and only while it is a draft. */
     val canDelete: Boolean,
@@ -65,10 +66,7 @@ data class RaceSettingsView(
 
 private val stepPhases = listOf(RacePhase.DRAFT, RacePhase.PUBLISHED, RacePhase.RUNNING, RacePhase.JUDGING, RacePhase.CLOSED)
 
-/**
- * @param checkpoints null when not loaded (or failed): the finish is then not required, the rules
- * do not check the legend anyway — the block only helps not to publish a half-filled race.
- */
+/** A null checkpoint list means the finish has not been verified yet. */
 fun Race.toSettingsView(checkpoints: List<Checkpoint>?, uid: String, now: Instant): RaceSettingsView {
     val zone = zone()
     val phase = effectiveStatus(this, now)
@@ -86,22 +84,24 @@ fun Race.toSettingsView(checkpoints: List<Checkpoint>?, uid: String, now: Instan
         }
         StatusStep(stepPhase, state, note)
     }
-    val missing = if (status == RaceStatus.DRAFT) missingForPublish(checkpoints) else emptyList()
+    val missingLegend = missingForPublish(checkpoints)
+    val canPublish = checkpoints != null && missingLegend.isEmpty()
     val action = when {
-        phase == RacePhase.DRAFT && missing.isEmpty() -> StatusAction.PUBLISH
+        phase == RacePhase.DRAFT && canPublish -> StatusAction.PUBLISH
         phase == RacePhase.JUDGING -> StatusAction.CLOSE
         else -> null
     }
     return RaceSettingsView(
         raceId = id,
-        number = number,
+        number = displayNumber,
         name = name.trim(),
         startDate = startAt?.formatDate(zone),
         phase = phase,
         steps = steps,
         action = action,
-        missing = missing,
+        missing = if (status == RaceStatus.DRAFT) missingLegend else emptyList(),
         publicPage = publicPage,
+        canEnablePublicPage = canPublish,
         arbiters = arbiters.map { arbiterUid ->
             val info = arbiterInfo[arbiterUid]
             val name = info?.name?.trim().orEmpty()

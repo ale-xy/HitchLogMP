@@ -9,9 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.datetime.TimeZone
 import org.gmautostop.hitchlogmp.console.routing.ConsoleRoute
-import org.gmautostop.hitchlogmp.domain.model.race.RACE_TIME_ZONE
 import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.model.race.RaceKind
 import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
@@ -19,49 +17,24 @@ import org.gmautostop.hitchlogmp.domain.repository.Response
 import kotlin.time.Instant
 
 sealed interface NewRaceError {
-    /** Number is not a positive whole number. */
-    data object InvalidNumber : NewRaceError
-
-    /** Neither number nor name: the race would have no title. */
-    data object NumberOrNameRequired : NewRaceError
-
-    /** Date is not `дд.мм.гггг`. */
-    data object InvalidDate : NewRaceError
+    data object NameRequired : NewRaceError
 
     data class Failed(val error: ConsoleError) : NewRaceError
 }
 
 /** «Новая гонка» dialog (design: NewRace, phone: m-NewRace). Fields are kept as typed. */
 data class NewRaceForm(
-    val number: String = "",
     val name: String = "",
     val kind: RaceKind = RaceKind.PAIR,
-    val date: String = "",
     val inProgress: Boolean = false,
     val error: NewRaceError? = null,
 )
 
-/** Validates the form; the race or the first error. A date gives the start at 00:00 of that day in Moscow. */
+/** Validates the form and creates a draft with the default Moscow time zone. */
 fun NewRaceForm.toRace(): Result<Race> {
-    val numberText = number.trim()
-    val parsedNumber = if (numberText.isEmpty()) null else numberText.toIntOrNull()?.takeIf { it > 0 }
-    if (numberText.isNotEmpty() && parsedNumber == null) return Result.failure(NewRaceException(NewRaceError.InvalidNumber))
     val trimmedName = name.trim()
-    if (parsedNumber == null && trimmedName.isEmpty()) {
-        return Result.failure(NewRaceException(NewRaceError.NumberOrNameRequired))
-    }
-    val dateText = date.trim()
-    val parsedDate = if (dateText.isEmpty()) null else parseDate(dateText)
-    if (dateText.isNotEmpty() && parsedDate == null) return Result.failure(NewRaceException(NewRaceError.InvalidDate))
-    return Result.success(
-        Race(
-            number = parsedNumber,
-            name = trimmedName,
-            kind = kind,
-            timeZone = RACE_TIME_ZONE,
-            startAt = parsedDate?.startOfDay(TimeZone.of(RACE_TIME_ZONE)),
-        )
-    )
+    if (trimmedName.isEmpty()) return Result.failure(NewRaceException(NewRaceError.NameRequired))
+    return Result.success(Race(name = trimmedName, kind = kind))
 }
 
 class NewRaceException(val error: NewRaceError) : Exception(error.toString())
@@ -99,10 +72,8 @@ class RaceListStore(
         newRace.value = null
     }
 
-    fun onNumberChange(value: String) = editForm { it.copy(number = value, error = null) }
     fun onNameChange(value: String) = editForm { it.copy(name = value, error = null) }
     fun onKindChange(value: RaceKind) = editForm { it.copy(kind = value, error = null) }
-    fun onDateChange(value: String) = editForm { it.copy(date = value, error = null) }
 
     /** Creates the draft and opens its settings. */
     fun create() {

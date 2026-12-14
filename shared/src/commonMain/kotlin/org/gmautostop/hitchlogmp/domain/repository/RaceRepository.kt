@@ -37,7 +37,7 @@ interface RaceRepository {
     fun createRace(race: Race): Flow<Response<String>>
 
     /**
-     * Managers: saves settings and the legend — number, name, kind, time zone, publicPage, startAt,
+     * Managers: saves settings and the legend — name, kind, time zone, publicPage, startAt,
      * legend; controlEndsAt is recalculated (controlEndsAt()). Status, arbiters and members are
      * changed only by their own methods.
      */

@@ -18,7 +18,6 @@ data class PublicRaceSnapshot(
 
 /** Public fields of a race. Arbiters — their public cards, without uids. */
 data class PublicRaceInfo(
-    val number: Int? = null,
     val name: String = "",
     val kind: RaceKind = RaceKind.PAIR,
     val status: RaceStatus = RaceStatus.DRAFT,
@@ -28,4 +27,6 @@ data class PublicRaceInfo(
     val participantsPublishedAt: Instant? = null,
     val legend: Legend = Legend(),
     val arbiters: List<ArbiterInfo> = emptyList(),
-)
+) {
+    val displayNumber: Int? get() = displayNumberFromName(name)
+}

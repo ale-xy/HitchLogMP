@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import org.gmautostop.hitchlogmp.data.FirestoreFlows
+import org.gmautostop.hitchlogmp.data.RaceRoleConflictException
+import org.gmautostop.hitchlogmp.domain.AppError.RaceRoleConflict.Role
 import org.gmautostop.hitchlogmp.data.NotFoundException
 import org.gmautostop.hitchlogmp.data.toAppError
 import org.gmautostop.hitchlogmp.domain.logic.InviteCode
@@ -181,7 +183,6 @@ internal class FirestoreRaceRepository(
         flows.requireAuth()
         val updated = race.withControlEndsAt()
         writePublicSnapshotChange(race.id, change = { current -> current.copy(
-            number = updated.number,
             name = updated.name,
             kind = updated.kind,
             timeZone = updated.timeZone,
@@ -191,7 +192,6 @@ internal class FirestoreRaceRepository(
             legend = updated.legend,
         ) }) { _, _ ->
             updateFields(raceRef(race.id)) {
-                "number" to updated.number
                 "name" to updated.name
                 "kind" to updated.kind.name
                 "timeZone" to updated.timeZone
@@ -273,6 +273,9 @@ internal class FirestoreRaceRepository(
             arbiters = (current.arbiters + owner.uid).distinct(),
             arbiterInfo = current.arbiterInfo + (owner.uid to ArbiterInfo(name = owner.displayName)),
         ) }) { _, _ ->
+            if (get(membersRef(raceId).document(owner.uid)).exists) {
+                throw RaceRoleConflictException(Role.PARTICIPANT)
+            }
             set(linkProofRef(raceId), linkProofData(owner.uid, normalized))
             updateFields(raceRef(raceId)) {
                 "arbiters" to FieldValue.arrayUnion(owner.uid)
@@ -513,6 +516,11 @@ internal class FirestoreRaceRepository(
         // participantId, and an unlink deletes it) and the write commit together; two arbiters linking
         // the same account at once cannot both pass it.
         firestore.runTransaction {
+            val race = get(raceRef(raceId))
+            if (!race.exists) throw NotFoundException(raceId)
+            if (owner.uid in race.data<FirestoreRace>().arbiters) {
+                throw RaceRoleConflictException(Role.ARBITER)
+            }
             val participant = get(participantsRef(raceId).document(participantId)).toParticipantOrNull()
                 ?: throw NotFoundException(participantId)
             val memberIndex = participant.memberIndexOf(memberId)

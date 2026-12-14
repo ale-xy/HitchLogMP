@@ -37,7 +37,6 @@ class FirestoreRaceMappingTest {
     fun `race round-trips through the Firestore document`() {
         val race = Race(
             id = "r1",
-            number = 186,
             name = "186 соревнования Гильдии",
             kind = RaceKind.PAIR,
             status = RaceStatus.PUBLISHED,

@@ -28,8 +28,7 @@ class RaceListTest {
 
     private fun race(id: String, status: RaceStatus = RaceStatus.PUBLISHED, startAt: Instant? = start) = Race(
         id = id,
-        number = 185,
-        name = " Парные гонки ",
+        name = " Парные гонки №185 ",
         status = status,
         startAt = startAt,
         arbiters = listOf("a1", "a2", "a3"),
@@ -44,7 +43,7 @@ class RaceListTest {
             RaceListItem(
                 id = "r1",
                 number = 185,
-                name = "Парные гонки",
+                name = "Парные гонки №185",
                 start = "16.05.2026 09:00",
                 startDate = "16.05.2026",
                 phase = RacePhase.PUBLISHED,
@@ -81,22 +80,21 @@ class RaceListTest {
 
     @Test
     fun newRaceFormValidation() {
-        assertEquals(NewRaceError.NumberOrNameRequired, NewRaceForm().toRace().errorOf())
-        assertEquals(NewRaceError.InvalidNumber, NewRaceForm(number = "18a").toRace().errorOf())
-        assertEquals(NewRaceError.InvalidNumber, NewRaceForm(number = "0").toRace().errorOf())
-        assertEquals(NewRaceError.InvalidDate, NewRaceForm(number = "186", date = "2026-05-16").toRace().errorOf())
+        assertEquals(NewRaceError.NameRequired, NewRaceForm(name = "   ").toRace().errorOf())
 
-        val race = NewRaceForm(number = " 186 ", name = " Парные ", kind = RaceKind.SOLO, date = "16.05.2026").toRace().getOrThrow()
-        assertEquals(186, race.number)
-        assertEquals("Парные", race.name)
+        val race = NewRaceForm(name = " Гонка №186 ", kind = RaceKind.SOLO).toRace().getOrThrow()
+        assertEquals("Гонка №186", race.name)
+        assertEquals(186, race.displayNumber)
         assertEquals(RaceKind.SOLO, race.kind)
         assertEquals("Europe/Moscow", race.timeZone)
-        // Date only: 00:00 of that day in Moscow.
-        assertEquals(Instant.parse("2026-05-15T21:00:00Z"), race.startAt)
+        assertNull(race.startAt)
+    }
 
-        val nameOnly = NewRaceForm(name = "Тренировка").toRace().getOrThrow()
-        assertNull(nameOnly.number)
-        assertNull(nameOnly.startAt)
+    @Test
+    fun raceWithoutNumberInNameHasNoDisplayNumber() {
+        val item = race("r1").copy(name = "Тренировка").toRaceListItem(beforeStart)
+        assertNull(item.number)
+        assertEquals("Тренировка", item.name)
     }
 
     private fun Result<Race>.errorOf(): NewRaceError? = (exceptionOrNull() as? NewRaceException)?.error
@@ -117,13 +115,13 @@ class RaceListTest {
     fun createOpensSettingsOfTheNewRace() = runTest(UnconfinedTestDispatcher()) {
         val store = store()
         store.openNewRace()
-        store.onNumberChange("186")
+        store.onNameChange("Гонка №186")
         store.onKindChange(RaceKind.SOLO)
         store.create()
 
         assertEquals(listOf<ConsoleRoute>(ConsoleRoute.RaceSettings("new-id")), navigated)
         assertNull(store.newRace.value)
-        assertEquals(186, repository.createdRaces.single().number)
+        assertEquals("Гонка №186", repository.createdRaces.single().name)
         assertEquals(RaceKind.SOLO, repository.createdRaces.single().kind)
     }
 
@@ -132,7 +130,7 @@ class RaceListTest {
         val store = store()
         store.openNewRace()
         store.create()
-        assertEquals(NewRaceError.NumberOrNameRequired, store.newRace.value?.error)
+        assertEquals(NewRaceError.NameRequired, store.newRace.value?.error)
         assertTrue(repository.calls.isEmpty())
 
         // Typing clears the error.
@@ -145,7 +143,7 @@ class RaceListTest {
         repository.createResult = Response.Failure(AppError.NetworkError("Missing or insufficient permissions."))
         val store = store()
         store.openNewRace()
-        store.onNumberChange("186")
+        store.onNameChange("Гонка №186")
         store.create()
 
         assertEquals(NewRaceError.Failed(ConsoleError.PermissionDenied), store.newRace.value?.error)
@@ -159,12 +157,12 @@ class RaceListTest {
         repository.gate = gate
         val store = store()
         store.openNewRace()
-        store.onNumberChange("186")
+        store.onNameChange("Гонка №186")
         store.create()
         gate.completeExceptionally(IllegalStateException("Unexpected repository failure"))
 
         assertEquals(NewRaceError.Failed(ConsoleError.Unexpected), store.newRace.value?.error)
-        assertEquals("186", store.newRace.value?.number)
+        assertEquals("Гонка №186", store.newRace.value?.name)
         assertEquals(false, store.newRace.value?.inProgress)
         assertTrue(navigated.isEmpty())
 
@@ -180,13 +178,13 @@ class RaceListTest {
         repository.gate = gate
         val store = store()
         store.openNewRace()
-        store.onNumberChange("186")
+        store.onNameChange("Гонка №186")
         store.create()
         assertEquals(true, store.newRace.value?.inProgress)
 
         store.closeNewRace()
-        store.onNumberChange("999")
-        assertEquals("186", store.newRace.value?.number)
+        store.onNameChange("Другая гонка")
+        assertEquals("Гонка №186", store.newRace.value?.name)
 
         gate.complete(Unit)
         assertNull(store.newRace.value)

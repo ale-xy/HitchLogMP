@@ -29,7 +29,6 @@ enum class RacePhase { DRAFT, PUBLISHED, RUNNING, JUDGING, CLOSED }
  */
 data class Race(
     val id: String = "",
-    val number: Int? = null,
     val name: String = "",
     val kind: RaceKind = RaceKind.PAIR,
     val status: RaceStatus = RaceStatus.DRAFT,
@@ -46,8 +45,20 @@ data class Race(
     /** True while the race is being deleted; hides it from lists until cleanup finishes. */
     val deleting: Boolean = false,
 ) {
+    val displayNumber: Int? get() = displayNumberFromName(name)
+    val publicArbiters: List<ArbiterInfo> get() = arbiters.mapNotNull { arbiterInfo[it] }
+
     fun isManager(uid: String): Boolean = uid == createdBy || uid in arbiters
     fun isArbiter(uid: String): Boolean = uid in arbiters
+}
+
+private val raceNumberPattern = Regex("[0-9]+")
+
+/** The first standalone positive integer in the name, including a number prefixed by №. */
+internal fun displayNumberFromName(name: String): Int? = raceNumberPattern.findAll(name).firstNotNullOfOrNull { match ->
+    val previous = name.getOrNull(match.range.first - 1)
+    val next = name.getOrNull(match.range.last + 1)
+    match.value.toIntOrNull()?.takeIf { it > 0 && previous?.isLetterOrDigit() != true && next?.isLetterOrDigit() != true }
 }
 
 /**
@@ -98,7 +109,7 @@ data class Legend(
     val closures: List<String> = emptyList(),
     /** Note about closures. */
     val closuresNote: String = "",
-    /** Arbiter text shown in the legend (separate from [ArbiterInfo] for applications). */
+    /** Legacy text retained in stored legends. Arbiter details come from the race settings. */
     val arbiterText: String = "",
     val mapUrl: String? = null,
     /** Path of the GPX/KML file in Storage (task 2.10). */

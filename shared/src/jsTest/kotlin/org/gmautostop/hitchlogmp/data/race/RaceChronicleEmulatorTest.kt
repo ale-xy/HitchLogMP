@@ -20,7 +20,7 @@ class RaceChronicleEmulatorTest {
         val member = storedParticipant(raceId, participantId)!!.memberId(0)
         organizer.races.linkMemberByCode(raceId, participantId, member, racer.code!!).success()
 
-        val race = Race(id = raceId, number = 186, name = "Санкт-Петербург — Казань")
+        val race = Race(id = raceId, name = "Санкт-Петербург — Казань")
         val participant = racer.races.observeMyParticipant(raceId).first { it is Response.Success && it.data != null }
             .let { (it as Response.Success).data!! }
         val createdId = racer.races.createRaceLog(race, participant, "186 соревнования Гильдии").success()

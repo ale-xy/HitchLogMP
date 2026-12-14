@@ -19,7 +19,7 @@ internal fun pair(number: Int, leader: String = "Лидер $number", follower: 
 
 /** A DRAFT race created by [creator] (an organizer). */
 internal suspend fun TestUser.createRace(name: String = "Гонка", publicPage: Boolean = false): String =
-    races.createRace(Race(name = name, number = 186, publicPage = publicPage)).success()
+    races.createRace(Race(name = name, publicPage = publicPage)).success()
 
 internal suspend fun TestUser.addArbiter(raceId: String, arbiter: TestUser) =
     races.addArbiterByCode(raceId, arbiter.code!!).success()

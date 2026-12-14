@@ -37,6 +37,7 @@ data class AddArbiterForm(
     val alreadyArbiter: Boolean = false,
     val contact: String = "",
     val adding: Boolean = false,
+    val error: ConsoleError? = null,
 ) {
     val canAdd: Boolean get() = found != null && !alreadyArbiter && !adding
 }
@@ -124,6 +125,8 @@ class RaceSettingsStore(
     fun setPublicPage(enabled: Boolean) {
         val current = race ?: return
         if (current.publicPage == enabled) return
+        val view = (state.value.content as? RaceSettingsContent.Loaded)?.view ?: return
+        if (enabled && !view.canEnablePublicPage) return
         write { raceRepository.updateRace(current.copy(publicPage = enabled)).awaitResult() }
     }
 
@@ -183,7 +186,7 @@ class RaceSettingsStore(
             editAddArbiter { it.copy(notFound = true, found = null) }
             return
         }
-        editAddArbiter { it.copy(searching = true, notFound = false, found = null, alreadyArbiter = false) }
+        editAddArbiter { it.copy(searching = true, notFound = false, found = null, alreadyArbiter = false, error = null) }
         scope.launch {
             val result = profileRepository.findUserByCode(form.code).awaitResult()
             if (result is Response.Failure) ui.update { it.copy(error = result.error.toConsoleError()) }
@@ -208,12 +211,14 @@ class RaceSettingsStore(
         val form = addArbiterForm() ?: return
         val owner = form.found ?: return
         if (!form.canAdd) return
-        editAddArbiter { it.copy(adding = true) }
+        editAddArbiter { it.copy(adding = true, error = null) }
         scope.launch {
             val added = raceRepository.addArbiterByCode(raceId, form.code).awaitResult()
             if (added is Response.Failure) {
-                editAddArbiter { it.copy(adding = false, notFound = added.error == AppError.NotFound) }
-                if (added.error != AppError.NotFound) ui.update { it.copy(error = added.error.toConsoleError()) }
+                val notFound = added.error == AppError.NotFound
+                editAddArbiter {
+                    it.copy(adding = false, notFound = notFound, error = if (notFound) null else added.error.toConsoleError())
+                }
                 return@launch
             }
             val contact = form.contact.trim()

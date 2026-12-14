@@ -23,7 +23,6 @@ import mui.material.Step
 import mui.material.StepLabel
 import mui.material.Stepper
 import mui.material.Switch
-import mui.material.TextField
 import mui.material.Typography
 import mui.system.sx
 import org.gmautostop.hitchlogmp.console.Strings
@@ -37,11 +36,9 @@ import org.gmautostop.hitchlogmp.console.races.StepState
 import org.gmautostop.hitchlogmp.console.ui.ConsoleLayout
 import org.gmautostop.hitchlogmp.console.ui.ConsoleScreenProps
 import org.gmautostop.hitchlogmp.console.ui.ContentLoader
-import org.gmautostop.hitchlogmp.console.ui.CloseIcon
+import org.gmautostop.hitchlogmp.console.ui.LegendDeleteIcon
 import org.gmautostop.hitchlogmp.console.ui.PlusIcon
 import org.gmautostop.hitchlogmp.console.ui.RaceNavigation
-import org.gmautostop.hitchlogmp.console.ui.onLeave
-import org.gmautostop.hitchlogmp.console.ui.onTextChange
 import org.gmautostop.hitchlogmp.console.ui.useIsDesktop
 import org.gmautostop.hitchlogmp.console.ui.useStateFlow
 import react.FC
@@ -88,13 +85,15 @@ val RaceSettingsScreen = FC<RaceSettingsScreenProps> { props ->
         userLabel = props.userLabel
         onSignOut = props.onSignOut
         mobileTitle = Strings.settings
-        mobileSubtitle = view?.let { it.number?.toString() ?: it.name.ifBlank { null } }
+        mobileSubtitle = view?.name?.takeIf(String::isNotBlank)
         navigationLabel = Strings.raceSectionsLabel
         mobileMenu = true
         navigation = view?.let { v ->
             RaceNavigation.create {
                 raceId = v.raceId
                 number = v.number
+                showChronicles = v.arbiters.any { it.uid == props.userId }
+                showPublicPage = v.publicPage
                 name = v.name
                 caption = listOfNotNull(v.startDate, Strings.phase(v.phase)).joinToString(" · ")
                 currentRoute = ConsoleRoute.RaceSettings(v.raceId)
@@ -188,11 +187,17 @@ private val SettingsSections = FC<SectionsProps> { props ->
                     }
                 }
                 if (view.missing.isNotEmpty()) {
-                    // Design: blocked publishing. «К легенде» comes with the legend screen (2.3).
                     Alert {
                         severity = "error".unsafeCast<mui.system.Union>()
                         AlertTitle { +Strings.cannotPublish }
                         +Strings.fillInLegend(view.missing)
+                        Box {
+                            sx { marginTop = 8.px }
+                            Link {
+                                href = ConsoleRoute.toHash(ConsoleRoute.Legend(view.raceId))
+                                +Strings.goToLegend
+                            }
+                        }
                     }
                     Box {
                         Button {
@@ -231,12 +236,14 @@ private val SettingsSections = FC<SectionsProps> { props ->
                     label = ReactNode(if (view.publicPage) Strings.publicPageOn else Strings.publicPageOff)
                     control = Switch.create {
                         checked = view.publicPage
-                        disabled = busy
+                        disabled = busy || (!view.publicPage && !view.canEnablePublicPage)
                         onChange = { _, checked -> store.setPublicPage(checked) }
                     }
                 }
                 if (view.publicPage) Link {
                     href = ConsoleRoute.toHash(ConsoleRoute.PublicRace(view.raceId))
+                    asDynamic().target = "_blank"
+                    asDynamic().rel = "noopener noreferrer"
                     underline = "hover".unsafeCast<mui.material.LinkUnderline>()
                     +Strings.publicOpen
                 }
@@ -245,7 +252,7 @@ private val SettingsSections = FC<SectionsProps> { props ->
 
         // ----- arbiters -----
         Section {
-            title = Strings.arbiters
+            title = if (view.arbiters.size > 1) Strings.arbiters else Strings.legendArbiter
             view.arbiters.forEach { arbiter ->
                 ArbiterItem {
                     key = Key(arbiter.uid)
@@ -352,20 +359,20 @@ private val ArbiterItem = FC<ArbiterItemProps> { props ->
                 sx { fontSize = 16.px; lineHeight = 40.px }
                 +arbiter.name.ifBlank { Strings.noValue }
             }
-            TextField {
-                label = ReactNode(Strings.arbiterContact)
+            LegendEditField {
+                label = Strings.arbiterContact
                 value = props.contact
-                size = Size.small
                 fullWidth = true
-                onTextChange { props.store.onContactChange(arbiter.uid, it) }
-                onLeave { props.store.saveContact(arbiter.uid) }
+                disabled = props.disabled
+                onChange = { props.store.onContactChange(arbiter.uid, it) }
+                onBlur = { props.store.saveContact(arbiter.uid) }
             }
         }
         IconButton {
             ariaLabel = Strings.removeArbiter
             disabled = props.disabled
             onClick = { props.store.removeArbiter(arbiter.uid) }
-            CloseIcon { size = 20.0 }
+            LegendDeleteIcon { size = 20.0 }
         }
     }
 }

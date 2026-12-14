@@ -32,6 +32,19 @@ external interface NoAccessScreenProps : Props {
     var message: String?
 }
 
+internal val RaceAccessNotice = FC {
+    Paper {
+        variant = PaperVariant.outlined
+        sx { padding = 24.px }
+        Typography {
+            variant = TypographyVariant.h5
+            component = react.dom.html.ReactHTML.h1
+            +Strings.noAccessTitle
+        }
+        Typography { sx { marginTop = 8.px }; +Strings.chroniclesOnlyArbiters }
+    }
+}
+
 /** Signed in, but neither an organizer nor a race manager (design: NoAccess, phone: m-NoAccess). */
 val NoAccessScreen = FC<NoAccessScreenProps> { props ->
     val desktop = useIsDesktop()

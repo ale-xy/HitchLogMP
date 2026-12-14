@@ -120,13 +120,14 @@ data class CrewMemberForm(
     val linkRequested: Boolean = false,
 ) {
     val codeNormalized: String? get() = InviteCode.normalize(code)
-    val canLink: Boolean get() = found != null && !alreadyLinked && !linking && !linkRequested && !searching
+    val canLink: Boolean get() = found != null && !found.isArbiter && !alreadyLinked && !linking && !linkRequested && !searching
 }
 
 data class FoundAccount(
     val uid: String,
     val displayName: String,
     val authProvider: String, // "Google", "Email", etc.
+    val isArbiter: Boolean = false,
 )
 
 // =========== Dialog: CrewAccounts (edit existing participant) ===========
@@ -182,7 +183,7 @@ data class CrewMemberEditForm(
 ) {
     val hasLinkedAccount: Boolean get() = uid != null
     val codeNormalized: String? get() = InviteCode.normalize(code)
-    val canLink: Boolean get() = found != null && !linking && !searching && (uid == null || unlinkRequested) && !alreadyLinked && !linkRequested
+    val canLink: Boolean get() = found != null && !found.isArbiter && !linking && !searching && (uid == null || unlinkRequested) && !alreadyLinked && !linkRequested
     val canUnlink: Boolean get() = uid != null && !unlinking && !unlinkRequested
 }
 

@@ -46,7 +46,7 @@ fun Race.toRaceListItem(now: Instant): RaceListItem {
     val zone = zone()
     return RaceListItem(
         id = id,
-        number = number,
+        number = displayNumber,
         name = name.trim(),
         start = startAt?.formatDateTime(zone),
         startDate = startAt?.formatDate(zone),

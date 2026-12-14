@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import org.gmautostop.hitchlogmp.console.races.ConsoleError
 import org.gmautostop.hitchlogmp.console.races.FakeProfileRepository
 import org.gmautostop.hitchlogmp.console.races.FakeRaceRepository
+import org.gmautostop.hitchlogmp.console.races.toConsoleError
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.model.race.ChronicleMode
 import org.gmautostop.hitchlogmp.domain.model.race.CrewMember
@@ -31,7 +32,7 @@ import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ParticipantsStoreTest {
-    private val race = Race(id = "r1", number = 42, name = "Test", createdBy = "u1")
+    private val race = Race(id = "r1", name = "Test №42", createdBy = "u1")
     private val repo = FakeRaceRepository()
     private val profiles = FakeProfileRepository()
 
@@ -172,6 +173,27 @@ class ParticipantsStoreTest {
         assertTrue(form.follower!!.alreadyLinked)
         assertFalse(form.follower.linkRequested)
         assertEquals("", form.follower.name)
+        assertTrue(repo.calls.isEmpty())
+    }
+
+    @Test
+    fun arbiterIsFlaggedAsSoonAsTheCodeIsFound() = runTest(UnconfinedTestDispatcher()) {
+        val store = prepare()
+        repo.race.value = Response.Success(race.copy(arbiters = listOf("judge")))
+        profiles.codes = mapOf("ABCD2345" to InviteCodeOwner("judge", "Judge"))
+        store.openCrewNew()
+        store.onLeaderCodeChange("ABCD-2345")
+        store.findLeaderCode()
+        advanceUntilIdle()
+
+        val leader = (store.state.value.dialog as ParticipantsDialog.CrewNew).form.leader
+        assertTrue(leader.found?.isArbiter == true)
+        assertEquals(
+            "Это арбитр. Он не может быть участником",
+            Strings.consoleError(AppError.RaceRoleConflict(AppError.RaceRoleConflict.Role.ARBITER).toConsoleError()),
+        )
+        assertFalse(leader.canLink)
+        assertEquals("Не удалось выполнить: Ошибка записи", Strings.consoleError(ConsoleError.Other("Ошибка записи")))
         assertTrue(repo.calls.isEmpty())
     }
 

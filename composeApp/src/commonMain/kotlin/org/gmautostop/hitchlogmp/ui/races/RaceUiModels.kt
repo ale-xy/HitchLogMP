@@ -64,13 +64,12 @@ internal data class LegendUi(
     val limits: List<LimitUi>,
     val closures: List<String>,
     val closuresNote: String?,
-    val arbiterText: String?,
     val arbiters: List<ArbiterUi>,
     val additionalInfo: String?,
 ) {
     val hasStart get() = start != null || startDetails.isNotEmpty()
     val isEmpty get() = !hasStart && mapUrl == null && groups.isEmpty() && limits.isEmpty() &&
-        closures.isEmpty() && closuresNote == null && arbiterText == null && additionalInfo == null
+        closures.isEmpty() && closuresNote == null && additionalInfo == null
 }
 
 internal fun mapMyRaces(response: Response<List<MyRace>>, now: Instant): ViewState<MyRacesState> = when (response) {
@@ -83,7 +82,7 @@ internal fun mapMyRaces(response: Response<List<MyRace>>, now: Instant): ViewSta
     }
 }
 
-internal fun Race.displayTitle() = number?.let { UiText.StringResourceRef(Res.string.race_competition_title, arrayOf(it.toString())) }
+internal fun Race.displayTitle() = displayNumber?.let { UiText.StringResourceRef(Res.string.race_competition_title, arrayOf(it.toString())) }
         ?: UiText.StringResourceRef(when (kind) {
             RaceKind.SOLO -> Res.string.race_kind_solo
             RaceKind.PAIR -> Res.string.race_kind_pair
@@ -160,8 +159,7 @@ private fun Race.toLegendUi(start: String?, checkpoints: List<Checkpoint>): Lege
         limits = limits,
         closures = legend.closures,
         closuresNote = legend.closuresNote.takeIf(String::isNotBlank),
-        arbiterText = legend.arbiterText.takeIf(String::isNotBlank),
-        arbiters = arbiterInfo.values.map {
+        arbiters = publicArbiters.map {
             val contact = it.contact?.takeIf(String::isNotBlank)
             ArbiterUi(it.name, contact, contact?.let(::contactUri))
         },

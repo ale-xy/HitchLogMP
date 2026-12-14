@@ -22,17 +22,19 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ChronicleStoreTest {
     init { js("require('@js-joda/timezone')") }
 
-    private val race = Race(id = "r", createdBy = "owner", arbiters = listOf("judge"))
+    private val race = Race(id = "r", createdBy = "owner", arbiters = listOf("judge"), publicPage = true)
     private val races = object : RaceRepository by FakeRaceRepository() {
         val logs = MutableStateFlow<Response<List<HitchLog>>>(Response.Success(emptyList()))
+        val crews = MutableStateFlow<Response<List<Participant>>>(Response.Success(listOf(Participant("crew", 7))))
         var logRequests = 0
         override fun observeRace(raceId: String) = flowOf(Response.Success(race))
-        override fun observeParticipants(raceId: String) = flowOf(Response.Success(listOf(Participant("crew", 7))))
+        override fun observeParticipants(raceId: String) = crews
         override fun observeRaceLogs(raceId: String) = logs.also { logRequests++ }
     }
     private val records = ReadOnlyRecords()
@@ -52,9 +54,30 @@ class ChronicleStoreTest {
         val detail = ChronicleStore("r", "crew", "judge", races, records, backgroundScope)
         val loaded = assertIs<ChronicleListState.Loaded>(list.state.first { it !is ChronicleListState.Loading })
         assertFalse(loaded.items.single().hasChronicle)
+        assertEquals("нет", loaded.items.single().chronicleType)
+        assertTrue(loaded.publicPage)
         val missing = assertIs<ChronicleContent.NoLog>(detail.state.first { it.content !is ChronicleContent.Loading }.content)
         assertEquals(7, missing.raceNumber)
+        assertTrue(missing.publicPage)
+        assertNull(missing.previousCrewId)
+        assertNull(missing.nextCrewId)
         assertTrue(records.readIds.isEmpty())
+    }
+
+    @Test
+    fun crewNavigationWrapsInListOrderWithOrWithoutLog() = runTest(UnconfinedTestDispatcher()) {
+        races.crews.value = Response.Success(listOf(Participant("last", 30), Participant("crew", 7), Participant("middle", 12)))
+        races.logs.value = Response.Success(listOf(HitchLog(id = "first-log", raceId = "r", participantId = "crew", timeZone = "Europe/Moscow")))
+
+        val first = ChronicleStore("r", "crew", "judge", races, records, backgroundScope)
+        val loaded = assertIs<ChronicleContent.Loaded>(first.state.first { it.content !is ChronicleContent.Loading }.content)
+        assertEquals("last", loaded.previousCrewId)
+        assertEquals("middle", loaded.nextCrewId)
+
+        val last = ChronicleStore("r", "last", "judge", races, records, backgroundScope)
+        val noLog = assertIs<ChronicleContent.NoLog>(last.state.first { it.content !is ChronicleContent.Loading }.content)
+        assertEquals("middle", noLog.previousCrewId)
+        assertEquals("crew", noLog.nextCrewId)
     }
 
     @Test

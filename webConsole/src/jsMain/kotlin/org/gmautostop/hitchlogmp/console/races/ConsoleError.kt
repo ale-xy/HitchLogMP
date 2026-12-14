@@ -13,6 +13,8 @@ sealed interface ConsoleError {
     data object NotFound : ConsoleError
 
     data object Unexpected : ConsoleError
+    data object AlreadyArbiter : ConsoleError
+    data object AlreadyParticipant : ConsoleError
 
     data class Other(val message: String) : ConsoleError
 }
@@ -20,6 +22,10 @@ sealed interface ConsoleError {
 fun AppError.toConsoleError(): ConsoleError = when (this) {
     AppError.NotAuthenticated -> ConsoleError.NotAuthenticated
     AppError.NotFound -> ConsoleError.NotFound
+    is AppError.RaceRoleConflict -> when (existingRole) {
+        AppError.RaceRoleConflict.Role.ARBITER -> ConsoleError.AlreadyArbiter
+        AppError.RaceRoleConflict.Role.PARTICIPANT -> ConsoleError.AlreadyParticipant
+    }
     // Firestore: "Missing or insufficient permissions." (code permission-denied)
     is AppError.NetworkError ->
         if (message.contains("permission", ignoreCase = true)) ConsoleError.PermissionDenied

@@ -1,10 +1,14 @@
 package org.gmautostop.hitchlogmp.console.ui.chronicles
 
 import org.gmautostop.hitchlogmp.console.routing.ConsoleRoute
+import org.gmautostop.hitchlogmp.console.routing.Router
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import mui.material.Box
 import mui.material.Button
+import mui.material.IconButton
+import mui.material.IconButtonColor
+import mui.material.PaperVariant
 import mui.material.Paper
 import mui.material.Switch
 import mui.material.Typography
@@ -26,7 +30,10 @@ import org.gmautostop.hitchlogmp.console.ui.ContentLoader
 import org.gmautostop.hitchlogmp.console.ui.useIsDesktop
 import org.gmautostop.hitchlogmp.console.ui.useStateFlow
 import org.gmautostop.hitchlogmp.console.ui.RaceNavigation
-import org.gmautostop.hitchlogmp.console.ui.access.NoAccessScreen
+import org.gmautostop.hitchlogmp.console.ui.BackIcon
+import org.gmautostop.hitchlogmp.console.ui.NextIcon
+import org.gmautostop.hitchlogmp.console.ui.PreviousIcon
+import org.gmautostop.hitchlogmp.console.ui.access.RaceAccessNotice
 import react.FC
 import react.Props
 import react.useEffect
@@ -55,44 +62,125 @@ val ChronicleScreen = FC<ChronicleScreenProps> { props ->
     useEffect(scope) { try { kotlinx.coroutines.awaitCancellation() } finally { scope.cancel() } }
     val state = useStateFlow(store.state)
     val desktop = useIsDesktop()
+    val router = inject<Router>()
+    val crew = state.content as? ChronicleContent.Crew
+    val showChronicles = crew != null
+    val denied = state.content is ChronicleContent.NoAccess ||
+        (state.content as? ChronicleContent.Error)?.error == ChronicleError.PermissionDenied
     val raceHeader = when (val content = state.content) {
         is ChronicleContent.NoLog -> Triple(content.raceNumberLabel, content.raceName, content.raceCaption)
         is ChronicleContent.Loaded -> Triple(content.view.raceNumberLabel, content.view.raceName, content.view.raceCaption)
-        else -> null
+        is ChronicleContent.NoAccess -> Triple(content.raceNumberLabel, content.raceName, "")
+        else -> Triple(null, "", "")
     }
     val topBarTitle = when (val content = state.content) {
-        is ChronicleContent.NoLog -> "${Strings.chronicleHeaderPrefix} №${content.raceNumber ?: "—"}"
+        is ChronicleContent.NoLog -> listOfNotNull(Strings.chronicleHeaderPrefix, content.raceNumber?.let { "№$it" }).joinToString(" ")
         is ChronicleContent.Loaded -> "${Strings.chronicleHeaderPrefix} №${content.view.raceNumber ?: "—"}"
-        else -> Strings.chroniclesTitle
+        else -> if (denied) Strings.noAccessTitle else Strings.chroniclesTitle
     }
-    if (state.content == ChronicleContent.NoAccess) {
-        NoAccessScreen { userLabel = props.userLabel; onSignOut = props.onSignOut; error = null; message = Strings.chroniclesOnlyArbiters }
-    } else ConsoleLayout {
+    fun openCrew(id: String) = router.navigate(ConsoleRoute.Chronicle(props.raceId, id))
+    fun backToList() = router.navigate(ConsoleRoute.ChronicleList(props.raceId))
+
+    ConsoleLayout {
         userLabel = props.userLabel
         onSignOut = props.onSignOut
         mobileTitle = topBarTitle
-        mobileSubtitle = raceHeader?.third
-        navigation = raceHeader?.let { header -> RaceNavigation.create { currentRoute = ConsoleRoute.Chronicle(props.raceId, props.participantId); raceId = props.raceId; number = header.first; name = header.second; caption = header.third } }
+        mobileSubtitle = raceHeader.second.trim().takeIf(String::isNotBlank)
+        navigation = RaceNavigation.create {
+            currentRoute = ConsoleRoute.Chronicle(props.raceId, props.participantId)
+            raceId = props.raceId
+            number = raceHeader.first
+            name = raceHeader.second
+            caption = raceHeader.third
+            this.showChronicles = showChronicles
+            showPublicPage = when (val content = state.content) {
+                is ChronicleContent.Loaded -> content.view.publicPage
+                is ChronicleContent.NoLog -> content.publicPage
+                is ChronicleContent.NoAccess -> content.publicPage
+                else -> false
+            }
+        }
         navigationLabel = Strings.raceSectionsLabel
-        mobileMenu = true
+        mobileMenu = !showChronicles
+        if (showChronicles) {
+            mobileLeading = IconButton.create {
+                color = IconButtonColor.inherit
+                ariaLabel = Strings.backToChronicles
+                onClick = { backToList() }
+                sx { width = 48.px; height = 48.px; marginLeft = (-8).px }
+                BackIcon { size = 22.0 }
+            }
+        }
+        if (crew != null) {
+            mobileTrailing = ChronicleCrewNavigation.create {
+                previous = crew.previousCrewId
+                next = crew.nextCrewId
+                onSelect = ::openCrew
+                inheritColor = true
+            }
+        }
         when (val content = state.content) {
             ChronicleContent.Loading -> ContentLoader()
-            ChronicleContent.NoAccess -> Unit
-            is ChronicleContent.Error -> TextCard { text = content.error.message() }
-            is ChronicleContent.NoLog -> Box { sx { display = Display.flex; flexDirection = FlexDirection.column; gap = 16.px; maxWidth = 1100.px }
-                Button { onClick = { inject<org.gmautostop.hitchlogmp.console.routing.Router>().navigate(org.gmautostop.hitchlogmp.console.routing.ConsoleRoute.ChronicleList(props.raceId)) }; +Strings.backToChronicles }
-                Typography { variant = TypographyVariant.h5; sx { fontWeight = integer(400) }; +"${Strings.chronicleHeaderPrefix}${content.raceNumber?.let { " №$it" }.orEmpty()}" }
-                Typography { sx { whiteSpace = "pre-line".unsafeCast<web.cssom.WhiteSpace>() }; +content.crewName }
-                Paper { sx { padding = 48.px; textAlign = "center".unsafeCast<web.cssom.TextAlign>() }
-                    Typography { variant = TypographyVariant.h5; +Strings.noChronicleTitle }
-                    Typography { sx { color = "text.secondary".unsafeCast<Color>() }; +Strings.noChronicleText }
+            is ChronicleContent.NoAccess -> RaceAccessNotice()
+            is ChronicleContent.Error -> if (denied) RaceAccessNotice() else TextCard { text = content.error.message() }
+            is ChronicleContent.NoLog -> Box {
+                sx { display = Display.flex; flexDirection = FlexDirection.column; gap = if (desktop) 16.px else 0.px; maxWidth = 1100.px }
+                if (desktop) {
+                    Box {
+                        Button {
+                            startIcon = PreviousIcon.create()
+                            onClick = { backToList() }
+                            +Strings.backToChronicles
+                        }
+                    }
+                    Box {
+                        sx { display = Display.flex; alignItems = AlignItems.flexStart; gap = 16.px }
+                        CrewHeading { raceNumber = content.raceNumber; names = content.crewName; this.desktop = true }
+                        ChronicleCrewNavigation {
+                            previous = content.previousCrewId
+                            next = content.nextCrewId
+                            onSelect = ::openCrew
+                            inheritColor = false
+                        }
+                    }
+                } else {
+                    Box {
+                        sx {
+                            marginTop = (-16).px
+                            marginLeft = (-16).px
+                            marginRight = (-16).px
+                            padding = "12px 16px".unsafeCast<web.cssom.Padding>()
+                            backgroundColor = Color("#fff")
+                            borderBottom = Border(1.px, LineStyle.solid, rgb(0,0,0,.12))
+                        }
+                        CrewHeading { raceNumber = content.raceNumber; names = content.crewName; this.desktop = false }
+                    }
+                }
+                Paper {
+                    variant = PaperVariant.outlined
+                    sx {
+                        padding = "48px 24px".unsafeCast<web.cssom.Padding>()
+                        textAlign = "center".unsafeCast<web.cssom.TextAlign>()
+                        if (!desktop) {
+                            backgroundColor = Color("transparent")
+                            border = "none".unsafeCast<Border>()
+                        }
+                    }
+                    Typography { sx { fontSize = (if (desktop) 18 else 17).px; fontWeight = integer(500) }; +Strings.noChronicleTitle }
+                    Typography { sx { marginTop = 8.px; fontSize = 15.px; color = "text.secondary".unsafeCast<Color>() }; +Strings.noChronicleText }
                 }
             }
             is ChronicleContent.Loaded -> Box { sx { display = Display.flex; flexDirection = FlexDirection.column; gap = if (desktop) 16.px else 10.px; maxWidth = 1100.px }
-                Button { onClick = { inject<org.gmautostop.hitchlogmp.console.routing.Router>().navigate(org.gmautostop.hitchlogmp.console.routing.ConsoleRoute.ChronicleList(props.raceId)) }; +Strings.backToChronicles }
-                Typography { variant = TypographyVariant.h5; sx { fontWeight = integer(400); whiteSpace = "pre-line".unsafeCast<web.cssom.WhiteSpace>() }; +"№${content.view.raceNumber ?: "—"} ${content.view.crewName}" }
+                if (desktop) Box {
+                    Button {
+                        startIcon = PreviousIcon.create()
+                        onClick = { backToList() }
+                        +Strings.backToChronicles
+                    }
+                }
+                CrewHeading { raceNumber = content.view.raceNumber; names = content.view.crewName; this.desktop = desktop }
                 Paper { variant = "outlined".unsafeCast<mui.material.PaperVariant>(); sx { padding = 16.px; display = Display.flex; flexDirection = FlexDirection.row; gap = 20.px; flexWrap = "wrap".unsafeCast<web.cssom.FlexWrap>(); boxShadow = "none".unsafeCast<web.cssom.BoxShadow>() }
-                    Typography { +content.view.state }
+                    content.view.state?.let { status -> Typography { +status } }
                     Typography { +"${content.view.activeRecordCount} ${Strings.countWord(content.view.activeRecordCount, "запись", "записи", "записей")}" }
                     Typography { +"${content.view.editCount} ${Strings.countWord(content.view.editCount, "правка", "правки", "правок")}" }
                 }
@@ -122,6 +210,73 @@ val ChronicleScreen = FC<ChronicleScreenProps> { props ->
                     }
                 }
             }
+        }
+    }
+}
+
+private external interface CrewHeadingProps : Props {
+    var raceNumber: Int?
+    var names: String
+    var desktop: Boolean
+}
+
+private val CrewHeading = FC<CrewHeadingProps> { props ->
+    Box {
+        component = react.dom.html.ReactHTML.h1
+        sx {
+            display = Display.flex
+            alignItems = AlignItems.flexStart
+            flexGrow = number(1.0)
+            gap = 12.px
+            margin = 0.px
+        }
+        props.raceNumber?.let { raceNumber ->
+            Typography {
+                sx {
+                    color = Color("#1A3A8F")
+                    fontWeight = integer(700)
+                    fontSize = (if (props.desktop) 24 else 17).px
+                }
+                +"№$raceNumber"
+            }
+        }
+        Typography {
+            sx {
+                fontSize = (if (props.desktop) 24 else 17).px
+                fontWeight = integer(if (props.desktop) 400 else 500)
+                whiteSpace = "pre-line".unsafeCast<web.cssom.WhiteSpace>()
+                textAlign = "left".unsafeCast<web.cssom.TextAlign>()
+            }
+            +props.names
+        }
+    }
+}
+
+private external interface ChronicleCrewNavigationProps : Props {
+    var previous: String?
+    var next: String?
+    var onSelect: (String) -> Unit
+    var inheritColor: Boolean
+}
+
+private val ChronicleCrewNavigation = FC<ChronicleCrewNavigationProps> { props ->
+    Box {
+        sx { display = Display.flex; gap = 4.px }
+        IconButton {
+            if (props.inheritColor) color = IconButtonColor.inherit
+            ariaLabel = Strings.previousCrew
+            disabled = props.previous == null
+            onClick = { props.previous?.let(props.onSelect) }
+            if (props.inheritColor) sx { width = 48.px; height = 48.px }
+            PreviousIcon { if (props.inheritColor) size = 22.0 }
+        }
+        IconButton {
+            if (props.inheritColor) color = IconButtonColor.inherit
+            ariaLabel = Strings.nextCrew
+            disabled = props.next == null
+            onClick = { props.next?.let(props.onSelect) }
+            if (props.inheritColor) sx { width = 48.px; height = 48.px }
+            NextIcon { if (props.inheritColor) size = 22.0 }
         }
     }
 }

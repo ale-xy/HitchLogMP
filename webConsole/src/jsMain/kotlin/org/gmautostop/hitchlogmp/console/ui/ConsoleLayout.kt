@@ -54,6 +54,8 @@ external interface ConsoleLayoutProps : PropsWithChildren {
     /** Phone top bar: screen title («Гонки», «Настройки») and an optional second line (race number). */
     var mobileTitle: String
     var mobileSubtitle: String?
+    var mobileLeading: ReactNode?
+    var mobileTrailing: ReactNode?
 
     /** Side menu content (desktop); on the phone — a drawer behind the menu button, when [mobileMenu]. */
     var navigation: ReactNode?
@@ -79,7 +81,9 @@ val ConsoleLayout = FC<ConsoleLayoutProps> { props ->
             if (desktop) {
                 BrandTitle()
             } else {
-                if (props.mobileMenu) {
+                if (props.mobileLeading != null) {
+                    +props.mobileLeading
+                } else if (props.mobileMenu) {
                     IconButton {
                         color = IconButtonColor.inherit
                         ariaLabel = Strings.openMenu
@@ -107,8 +111,9 @@ val ConsoleLayout = FC<ConsoleLayoutProps> { props ->
                         }
                     }
                 }
+                props.mobileTrailing?.let { +it }
             }
-            if (desktop || !props.mobileMenu) {
+            if (desktop || (!props.mobileMenu && props.mobileLeading == null)) {
                 AccountButton {
                     userLabel = props.userLabel
                     showLabel = desktop
