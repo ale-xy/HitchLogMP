@@ -395,7 +395,6 @@
     <string name="race_chronicle_create_new">Создать новую</string>
     <string name="race_chronicle_create_title">«%1$s»</string>
     <string name="race_chronicle_link">Привязать</string>
-    <string name="race_chronicle_race_chip">Гонка %1$s</string>
     <string name="race_chronicle_edit_race">Гонка</string>
     <string name="race_chronicle_zone_locked">Гоночная хроника ведётся по Москве</string>
     <string name="race_chronicle_zone_moscow">Москва, UTC+03:00</string>

@@ -17,6 +17,8 @@ import org.gmautostop.hitchlogmp.dateFormat
 import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.race.MyRace
+import org.gmautostop.hitchlogmp.ui.components.UiText
+import org.gmautostop.hitchlogmp.ui.races.displayTitle
 import org.gmautostop.hitchlogmp.domain.model.LogColor
 import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import org.gmautostop.hitchlogmp.domain.repository.Repository
@@ -35,7 +37,7 @@ data class HitchLogUi(
     val startDate: Timestamp? = null,
     val creationTime: Timestamp? = null,
     val color: LogColor = LogColor.BLUE,
-    val raceNumber: Int? = null,
+    val raceTitle: UiText? = null,
 )
 
 /**
@@ -70,7 +72,7 @@ data class LogListUiState(
 /**
  * Maps domain HitchLog to UI model with formatted dates.
  */
-fun HitchLog.toUi(raceNumber: Int? = null): HitchLogUi {
+fun HitchLog.toUi(raceTitle: UiText? = null): HitchLogUi {
     val timeZone = chronicleTimeZone
     val date = creationTime.toLocalDateTime(timeZone).date
     val startDateFormatted = startDate?.let {
@@ -84,7 +86,7 @@ fun HitchLog.toUi(raceNumber: Int? = null): HitchLogUi {
         startDate = startDate,
         creationTime = creationTime,
         color = color,
-        raceNumber = raceNumber,
+        raceTitle = raceTitle,
     )
 }
 
@@ -172,8 +174,8 @@ internal fun mapChronicles(
     is Response.Loading -> ViewState.Loading
     is Response.Failure -> ViewState.Error(personal.error)
     is Response.Success -> {
-        val raceNumberById = (races as? Response.Success)?.data.orEmpty().associate { it.race.id to it.race.number }
+        val raceTitleById = (races as? Response.Success)?.data.orEmpty().associate { it.race.id to it.race.displayTitle() }
         val allLogs = (personal.data + (raceLogs as? Response.Success)?.data.orEmpty()).distinctBy { it.id }
-        ViewState.Show(allLogs.map { it.toUi(raceNumberById[it.raceId]) })
+        ViewState.Show(allLogs.map { it.toUi(raceTitleById[it.raceId]) })
     }
 }

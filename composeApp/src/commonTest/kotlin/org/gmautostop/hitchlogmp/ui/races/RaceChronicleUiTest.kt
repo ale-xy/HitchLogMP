@@ -42,7 +42,7 @@ class RaceChronicleUiTest {
     }
 
     @Test
-    fun listCombinesPartnerRaceLogsAndAddsCrewNumberChip() {
+    fun listCombinesPartnerRaceLogsAndAddsRaceTitleChip() {
         val personal = HitchLog(id = "personal", userId = "me")
         val raceLog = HitchLog(id = "race", userId = "partner", raceId = "r1")
         val race = Race(id = "r1", number = 187)
@@ -55,7 +55,7 @@ class RaceChronicleUiTest {
 
         val logs = assertIs<ViewState.Show<List<org.gmautostop.hitchlogmp.ui.loglist.HitchLogUi>>>(state).value
         assertEquals(listOf("personal", "race"), logs.map { it.id })
-        assertEquals(null, logs.first().raceNumber)
-        assertEquals(187, logs.last().raceNumber)
+        assertEquals(null, logs.first().raceTitle)
+        assertEquals(race.displayTitle(), logs.last().raceTitle)
     }
 }

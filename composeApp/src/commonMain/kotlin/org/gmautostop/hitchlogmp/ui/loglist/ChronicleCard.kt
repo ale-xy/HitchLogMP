@@ -32,7 +32,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.edit_chronicle
-import hitchlogmp.composeapp.generated.resources.race_chronicle_race_chip
+import org.gmautostop.hitchlogmp.ui.components.UiText
+import org.gmautostop.hitchlogmp.ui.components.asString
 import org.gmautostop.hitchlogmp.domain.model.LogColor
 import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLTypography
@@ -95,7 +96,7 @@ fun ChronicleCard(
                     color = MaterialTheme.colorScheme.onSurface,
                     overflow = TextOverflow.Ellipsis
                 )
-                chronicle.raceNumber?.let { raceNumber ->
+                chronicle.raceTitle?.let { raceTitle ->
                     Row(
                         Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp))
                             .background(MaterialTheme.colorScheme.secondaryContainer)
@@ -104,7 +105,7 @@ fun ChronicleCard(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                        Text(stringResource(Res.string.race_chronicle_race_chip, raceNumber.toString()), style = HLTypography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Text(raceTitle.asString(), style = HLTypography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                     }
                 }
                 // Start date
@@ -184,7 +185,7 @@ private fun RaceChronicleCardPreview() {
                     id = "race-log",
                     name = "Санкт-Петербург — Казань",
                     formattedDate = "12.05.2026",
-                    raceNumber = 187,
+                    raceTitle = UiText.DynamicString("187 соревнования Гильдии"),
                     color = LogColor.BLUE,
                 ),
                 onOpen = {},
