@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Refresh
@@ -52,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -60,6 +62,7 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mmk.kmpauth.google.GoogleButtonUiContainer
 import hitchlogmp.composeapp.generated.resources.Res
@@ -85,6 +88,7 @@ import hitchlogmp.composeapp.generated.resources.profile_anonymous_code_hint
 import hitchlogmp.composeapp.generated.resources.profile_anonymous_name
 import hitchlogmp.composeapp.generated.resources.profile_anonymous_subtitle
 import hitchlogmp.composeapp.generated.resources.profile_code_copied
+import hitchlogmp.composeapp.generated.resources.profile_copy_code
 import hitchlogmp.composeapp.generated.resources.profile_link_email
 import hitchlogmp.composeapp.generated.resources.profile_link_google
 import hitchlogmp.composeapp.generated.resources.profile_logout
@@ -128,6 +132,7 @@ fun ProfileScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(linkedEmail) {
         if (linkedEmail != null) {
@@ -140,6 +145,10 @@ fun ProfileScreen(
         when (event) {
             is ProfileEvent.ShareCode -> if (!shareText(event.code)) {
                 scope.launch { snackbarHostState.showSnackbar(getString(Res.string.profile_code_copied)) }
+            }
+            is ProfileEvent.CopyCode -> scope.launch {
+                clipboard.setText(AnnotatedString(event.code))
+                snackbarHostState.showSnackbar(getString(Res.string.profile_code_copied))
             }
             is ProfileEvent.ShowMessage -> scope.launch {
                 snackbarHostState.showSnackbar(event.message.asStringSuspend())
@@ -412,31 +421,47 @@ private fun CardText(text: String) {
     )
 }
 
-/** RcProfile: the code in monospace 32 sp, «Поделиться» and «Обновить»; code-loading, code-error. */
+/** RcProfile: the participant code, copy, share and reissue actions; code-loading and code-error. */
 @Composable
 private fun RaceCodeCard(code: ViewState<String>, isReissuing: Boolean, onAction: (ProfileAction) -> Unit) {
     ProfileCard {
         CardTitle()
         when (code) {
-            is ViewState.Show -> Box(
+            is ViewState.Show -> Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .padding(16.dp)
-                    .height(40.dp),
-                contentAlignment = Alignment.Center,
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .height(48.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = code.value,
+                    modifier = Modifier.weight(1f),
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 32.sp,
-                    lineHeight = 40.sp,
+                    fontSize = 22.sp,
+                    lineHeight = 28.sp,
                     fontWeight = FontWeight.Medium,
-                    letterSpacing = 3.sp,
+                    letterSpacing = 1.sp,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                TextButton(
+                    onClick = { onAction(ProfileAction.OnCopyCodeClick) },
+                    enabled = !isReissuing,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.height(40.dp),
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = stringResource(Res.string.profile_copy_code),
+                        modifier = Modifier.padding(start = 4.dp),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                    )
+                }
             }
             is ViewState.Error -> Row(
                 modifier = Modifier
