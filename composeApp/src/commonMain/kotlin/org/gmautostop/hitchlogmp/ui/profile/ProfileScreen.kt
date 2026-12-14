@@ -448,18 +448,15 @@ private fun RaceCodeCard(code: ViewState<String>, isReissuing: Boolean, onAction
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                TextButton(
+                IconButton(
                     onClick = { onAction(ProfileAction.OnCopyCodeClick) },
                     enabled = !isReissuing,
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier.height(40.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = stringResource(Res.string.profile_copy_code),
-                        modifier = Modifier.padding(start = 4.dp),
-                        fontSize = 12.sp,
-                        maxLines = 1,
+                    Icon(
+                        Icons.Default.ContentCopy,
+                        contentDescription = stringResource(Res.string.profile_copy_code),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }

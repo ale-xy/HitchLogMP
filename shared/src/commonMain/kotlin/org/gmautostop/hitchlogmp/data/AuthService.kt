@@ -6,6 +6,7 @@ import dev.gitlive.firebase.auth.FirebaseAuth
 import dev.gitlive.firebase.auth.FirebaseAuthUserCollisionException
 import dev.gitlive.firebase.auth.FirebaseUser
 import dev.gitlive.firebase.auth.GoogleAuthProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -74,11 +75,14 @@ class AuthService(
     }
 
     suspend fun signOut() {
-        if (auth.currentUser?.isAnonymous == true) {
-            auth.currentUser?.delete()
+        val user = auth.currentUser
+        val cleanupFailure = endSession(
+            deleteAnonymous = if (user?.isAnonymous == true) user::delete else null,
+            signOut = { auth.signOut() },
+        )
+        if (cleanupFailure != null) {
+            log.w(err = cleanupFailure) { "Signed out locally, anonymous account deletion failed" }
         }
-
-        auth.signOut()
     }
 
     suspend fun signInWithEmailAndPassword(email: String, password: String) {
@@ -164,3 +168,20 @@ fun FirebaseUser.toUser() = User(
         ?: providerData.firstNotNullOfOrNull { info -> info.displayName?.takeIf { it.isNotBlank() } },
     providerIds = providerData.map { it.providerId },
 )
+
+/** Remote cleanup needs connectivity. A confirmed local sign-out must also work offline. */
+internal suspend fun endSession(
+    deleteAnonymous: (suspend () -> Unit)?,
+    signOut: suspend () -> Unit,
+): Exception? {
+    val cleanupFailure = try {
+        deleteAnonymous?.invoke()
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        e
+    }
+    signOut()
+    return cleanupFailure
+}
