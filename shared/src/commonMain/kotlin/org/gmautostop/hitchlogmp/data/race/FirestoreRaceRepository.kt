@@ -7,6 +7,7 @@ import dev.gitlive.firebase.firestore.DocumentSnapshot
 import dev.gitlive.firebase.firestore.FieldValue
 import dev.gitlive.firebase.firestore.FirebaseFirestore
 import dev.gitlive.firebase.firestore.QuerySnapshot
+import dev.gitlive.firebase.firestore.Source
 import dev.gitlive.firebase.firestore.Timestamp
 import dev.gitlive.firebase.firestore.Transaction
 import dev.gitlive.firebase.firestore.WriteBatch
@@ -199,6 +200,29 @@ internal class FirestoreRaceRepository(
                 "controlEndsAt" to updated.controlEndsAt?.toFirestoreTimestamp()
                 "legend" to FirestoreLegend(updated.legend)
             }
+        }
+    }
+
+    override fun updateLegend(raceId: String, change: (Race) -> Race) = flows.repositoryFlow(isWrite = true) {
+        flows.requireAuth()
+        writePublicSnapshotChange(raceId, change = { current ->
+            val updated = change(current)
+            current.copy(startAt = updated.startAt, legend = updated.legend).withControlEndsAt()
+        }) { _, updated ->
+            updateFields(raceRef(raceId)) {
+                "startAt" to updated.startAt?.toFirestoreTimestamp()
+                "controlEndsAt" to updated.controlEndsAt?.toFirestoreTimestamp()
+                "legend" to FirestoreLegend(updated.legend)
+            }
+        }
+    }
+
+    override fun updateLegendAdditional(raceId: String, freeText: String) = flows.repositoryFlow(isWrite = true) {
+        flows.requireAuth()
+        writePublicSnapshotChange(raceId, change = { race ->
+            race.copy(legend = race.legend.copy(freeText = freeText))
+        }) { _, _ ->
+            updateFields(raceRef(raceId)) { "legend.freeText" to freeText }
         }
     }
 
@@ -413,10 +437,16 @@ internal class FirestoreRaceRepository(
 
     override fun observeParticipants(raceId: String): Flow<Response<List<Participant>>> =
         flows.authenticatedSnapshot(emptyValue = emptyList(), errorMessage = "observeParticipants error") { _ ->
-            participantsRef(raceId).snapshots.map { snapshot ->
-                sortParticipants(snapshot.documents.map { it.data<FirestoreParticipant>().toParticipant(it.id) })
-            }
+            participantsRef(raceId).snapshots.map { it.toParticipants() }
         }
+
+    override fun readParticipants(raceId: String) = flows.repositoryFlow {
+        flows.requireAuth()
+        participantsRef(raceId).get(Source.SERVER).toParticipants()
+    }
+
+    private fun QuerySnapshot.toParticipants(): List<Participant> =
+        sortParticipants(documents.map { it.data<FirestoreParticipant>().toParticipant(it.id) })
 
     override fun observeMyParticipant(raceId: String): Flow<Response<Participant?>> =
         flows.authenticatedSnapshot<Participant?>(emptyValue = null, errorMessage = "observeMyParticipant error") { uid ->

@@ -43,6 +43,12 @@ interface RaceRepository {
      */
     fun updateRace(race: Race): Flow<Response<Unit>>
 
+    /** Changes the start and legend using the current race in the snapshot transaction. */
+    fun updateLegend(raceId: String, change: (Race) -> Race): Flow<Response<Unit>>
+
+    /** Updates only the additional information in the legend, including after the start. */
+    fun updateLegendAdditional(raceId: String, freeText: String): Flow<Response<Unit>>
+
     /** «Опубликовать» / «Закрыть гонку» / reopen. DRAFT cannot be set again (rules). */
     fun setRaceStatus(raceId: String, status: RaceStatus): Flow<Response<Unit>>
 
@@ -89,6 +95,9 @@ interface RaceRepository {
 
     /** Managers: all participants, by race number. */
     fun observeParticipants(raceId: String): Flow<Response<List<Participant>>>
+
+    /** Managers: reads the current private application list from the server in one query. */
+    fun readParticipants(raceId: String): Flow<Response<List<Participant>>>
 
     /** App: the user's own crew in the race, null if they are not linked. */
     fun observeMyParticipant(raceId: String): Flow<Response<Participant?>>

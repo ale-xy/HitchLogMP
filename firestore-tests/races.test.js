@@ -306,6 +306,37 @@ describe("races: create, update, delete", () => {
     await assertSucceeds(batch.commit());
   });
 
+  test("a started race permits only additional information changes in the legend", async () => {
+    const startAt = hoursFromNow(-1);
+    await seedBase({ race: { startAt } });
+    const db = as(ARB);
+    await assertFails(updateRaceWithFence(db, { startAt: hoursFromNow(1) }));
+    await assertFails(updateRaceWithFence(db, { controlEndsAt: hoursFromNow(4) }));
+    await assertFails(updateRaceWithFence(db, { "legend.restMinutes": 600 }));
+    await assertFails(updateRaceWithFence(db, { legend: { freeText: "Хвост легенды" } }));
+    await assertSucceeds(updateRaceWithFence(db, { "legend.freeText": "Хвост легенды" }));
+    await assertSucceeds(updateRaceWithFence(db, { publicPage: true }));
+    await assertFails(updateRaceWithFence(as(MEMBER), { "legend.freeText": "Чужая правка" }));
+  });
+
+  test("a started race's checkpoints cannot be changed even if the snapshot fence advances", async () => {
+    await seedBase({ race: { status: "PUBLISHED", startAt: hoursFromNow(-1) } });
+    const db = as(ORG);
+    const race = doc(db, racePath);
+    const version = (await getDoc(race)).data().snapshotVersion;
+    const checkpoint = doc(db, `${racePath}/checkpoints/cp1`);
+    const batch = writeBatch(db);
+    batch.update(race, { snapshotVersion: version + 1 });
+    batch.update(checkpoint, { description: "Другой КП" });
+    await assertFails(batch.commit());
+
+    const deletion = writeBatch(db);
+    deletion.update(race, { snapshotVersion: version + 1 });
+    deletion.delete(checkpoint);
+    await assertFails(deletion.commit());
+    await assertFails(updateDoc(race, { deleting: true }));
+  });
+
   test("arbiters are added one at a time by invite code (private linkProof)", async () => {
     const db = as(ARB);
     const addArbiters = (arbiters, extra = {}) => (batch, _db, version) =>

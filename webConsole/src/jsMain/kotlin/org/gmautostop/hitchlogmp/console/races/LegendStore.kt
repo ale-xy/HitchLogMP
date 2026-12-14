@@ -1,6 +1,8 @@
 package org.gmautostop.hitchlogmp.console.races
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,7 +23,6 @@ import org.gmautostop.hitchlogmp.console.Strings
 import org.gmautostop.hitchlogmp.console.races.ConsoleError
 import org.gmautostop.hitchlogmp.console.races.LegendItem
 import org.gmautostop.hitchlogmp.console.routing.ConsoleRoute
-import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.logic.effectiveStatus
 import org.gmautostop.hitchlogmp.domain.logic.generateLegendText
 import org.gmautostop.hitchlogmp.domain.logic.parseCoordinates
@@ -32,11 +33,13 @@ import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
 import org.gmautostop.hitchlogmp.domain.model.race.FINISH_CODE
 import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
 import org.gmautostop.hitchlogmp.domain.model.race.Legend
+import org.gmautostop.hitchlogmp.domain.model.race.Participant
 import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.model.race.RacePhase
 import org.gmautostop.hitchlogmp.domain.repository.ProfileRepository
 import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import org.gmautostop.hitchlogmp.domain.repository.Response
+import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.time.Duration.Companion.minutes
 
@@ -48,6 +51,7 @@ import kotlin.time.Duration.Companion.minutes
 sealed interface LegendDialog {
     data object UnsavedBlock : LegendDialog
     data class LegendText(val text: String) : LegendDialog
+    data class ConfirmChanges(val participants: List<Participant>) : LegendDialog
 }
 
 data class LegendState(
@@ -116,6 +120,7 @@ data class LegendView(
     val checkpoints: List<Checkpoint>,
     /** Whether the user is a manager (creator or arbiter). */
     val isManager: Boolean,
+    val hasStarted: Boolean,
     /** Effective race phase for the header caption. */
     val phase: RacePhase,
     /** Race time zone (IANA ID). */
@@ -160,7 +165,8 @@ class LegendStore(
     private val profileRepository: ProfileRepository,
     private val scope: CoroutineScope,
     private val navigate: (ConsoleRoute) -> Unit,
-    now: Flow<Instant> = minuteTicker(),
+    private val clock: Clock = Clock.System,
+    now: Flow<Instant> = minuteTicker(clock),
 ) {
     private val ui = MutableStateFlow(LegendState())
 
@@ -171,6 +177,7 @@ class LegendStore(
     private var cachedDraft: LegendDraft? = null
     private var routeAfterSave: ConsoleRoute? = null
     private var editAfterSave: String? = null
+    private var pendingSave: PendingSave? = null
 
     val state: StateFlow<LegendState> = combine(
         raceRepository.observeRace(raceId).onEach { (it as? Response.Success)?.let { r -> race = r.data } },
@@ -196,6 +203,7 @@ class LegendStore(
                     legend = r.legend,
                     checkpoints = sortedCps,
                     isManager = isManager,
+                    hasStarted = r.hasStarted(time),
                     phase = effectiveStatus(r, time),
                     timeZone = r.timeZone,
                     kind = r.kind,
@@ -225,9 +233,18 @@ class LegendStore(
         if (state.validationField == field) state.copy(validationError = null, validationSection = null, validationField = null) else state
     }
 
-    fun editSection(section: String) = ui.update { it.copy(editingSection = section, touchedFields = emptySet()) }
+    fun editSection(section: String) {
+        if (canEdit(section)) ui.update { it.copy(editingSection = section, touchedFields = emptySet()) }
+    }
+
+    private fun Race.hasStarted(time: Instant) = startAt?.let { it <= time } == true
+
+    private fun canEdit(section: String) = race?.let {
+        it.isManager(uid) && (section == LegendSection.ADDITIONAL || !it.hasStarted(clock.now()))
+    } == true
 
     fun requestEditSection(section: String) {
+        if (ui.value.busy || !canEdit(section)) return
         val current = ui.value.editingSection
         if (current == null || current == section) {
             editSection(section)
@@ -310,8 +327,7 @@ class LegendStore(
         if (codes.distinct().size != codes.size || codes.any { code -> unchanged.any { it.code.equals(code, true) } }) {
             setValidationError(LegendSection.CHECKPOINTS, Strings.legendCheckpointCodeDuplicate); return
         }
-        ui.update { it.copy(busy = true, error = null, validationError = null, validationSection = null) }
-        scope.launch {
+        saveWithConfirmation(LegendSection.CHECKPOINTS) {
             var failure: Response.Failure<*>? = null
             for (checkpoint in normalized) {
                 val result = raceRepository.saveCheckpoint(raceId, checkpoint.copy(group = checkpoint.code.takeWhile(Char::isDigit).toIntOrNull())).awaitResult()
@@ -321,8 +337,11 @@ class LegendStore(
                 val result = raceRepository.deleteCheckpoint(raceId, id).awaitResult()
                 if (result is Response.Failure) { failure = result; break }
             }
-            ui.update { it.copy(busy = false, error = failure?.error?.toConsoleError(), errorSection = if (failure != null) LegendSection.CHECKPOINTS else null, dirty = if (failure == null) it.dirty - LegendSection.CHECKPOINTS else it.dirty, draft = if (failure == null) it.draft?.copy(checkpointDrafts = emptyMap(), deletedCheckpointIds = emptySet()) else it.draft) }
-            if (failure == null) finishEditing(LegendSection.CHECKPOINTS)
+            ui.update { it.copy(error = failure?.error?.toConsoleError(), errorSection = if (failure != null) LegendSection.CHECKPOINTS else null, dirty = if (failure == null) it.dirty - LegendSection.CHECKPOINTS else it.dirty, draft = if (failure == null) it.draft?.copy(checkpointDrafts = emptyMap(), deletedCheckpointIds = emptySet()) else it.draft) }
+            if (failure == null) {
+                finishEditing(LegendSection.CHECKPOINTS)
+                completeNavigation()
+            }
         }
     }
 
@@ -347,6 +366,7 @@ class LegendStore(
     fun hasUnsaved(): Boolean = ui.value.dirty.any { it.value }
 
     fun requestNavigation(route: ConsoleRoute, destination: String) {
+        if (ui.value.busy) return
         val section = ui.value.dirty.entries.firstOrNull { it.value }?.key
         if (section == null) {
             navigate(route)
@@ -371,46 +391,7 @@ class LegendStore(
             LegendSection.ARBITER -> saveArbiterText(draft.arbiterText)
             LegendSection.ADDITIONAL -> saveAdditional(draft.freeText)
             LegendSection.MAP -> saveMap(draft.mapUrl)
-            LegendSection.CHECKPOINTS -> {
-                if (draft.checkpointDrafts.isEmpty()) {
-                    ui.update { it.copy(dirty = it.dirty - section) }
-                    completeNavigation()
-                } else {
-                    val edited = draft.checkpointDrafts.values
-                    val invalidCoordinates = draft.checkpointDrafts.entries.firstOrNull { (_, checkpoint) -> checkpoint.coordinates.isNotBlank() && parseCoordinates(checkpoint.coordinates) == null }
-                    if (invalidCoordinates != null) {
-                        setFieldValidationError(LegendSection.CHECKPOINTS, "checkpointCoordinates:${invalidCoordinates.key}", Strings.legendCoordinatesInvalid)
-                        return
-                    }
-                    val duplicated = edited.groupBy { it.code.trim().uppercase() }.any { (code, group) ->
-                        code.isBlank() || code == FINISH_CODE || group.size > 1 ||
-                            checkpoints.orEmpty().any { existing -> existing.id !in edited.map { it.id } && existing.code.equals(code, ignoreCase = true) }
-                    }
-                    if (duplicated) {
-                        setValidationError(LegendSection.CHECKPOINTS, Strings.legendCheckpointCodeDuplicate)
-                        return
-                    }
-                    ui.update { it.copy(busy = true, error = null, validationError = null, validationSection = null) }
-                    scope.launch {
-                        var failed: Response.Failure<*>? = null
-                        for ((_, checkpoint) in draft.checkpointDrafts) {
-                            val code = checkpoint.code.trim().uppercase()
-                            if (!CHECKPOINT_CODE.matches(code) || code == FINISH_CODE) {
-                                setValidationError(LegendSection.CHECKPOINTS, Strings.legendCheckpointCodeInvalid)
-                                ui.update { it.copy(busy = false) }
-                                return@launch
-                            }
-                            val coords = checkpoint.coordinates.trim().takeIf { it.isNotEmpty() }?.let(::parseCoordinates)?.canonical().orEmpty()
-                            val result = raceRepository.saveCheckpoint(raceId, checkpoint.copy(code = code, group = code.takeWhile(Char::isDigit).toIntOrNull(), coordinates = coords)).awaitResult()
-                            if (result is Response.Failure) { failed = result; break }
-                        }
-                        if (failed == null) {
-                            ui.update { it.copy(dirty = it.dirty - section, busy = false) }
-                            completeNavigation()
-                        } else ui.update { it.copy(error = failed!!.error.toConsoleError(), busy = false) }
-                    }
-                }
-            }
+            LegendSection.CHECKPOINTS -> saveCheckpoints()
         }
     }
 
@@ -535,9 +516,10 @@ class LegendStore(
 
     /** Called when user saves the section before leaving. */
     fun saveSection(section: String) {
-        pendingLeave?.onLeave()
+        val onLeave = pendingLeave?.onLeave
         clearPending()
         closeDialog()
+        onLeave?.invoke()
     }
 
     private fun clearPending() {
@@ -558,23 +540,19 @@ class LegendStore(
 
     /** Saves the Start block. */
     fun saveStart(startAt: Instant?, startPlace: String, startType: String, startCoords: String) {
-        val r = race ?: return
         val coordinates = startCoords.trim().takeIf { it.isNotEmpty() }?.let(::parseCoordinates)
         if (startCoords.isNotBlank() && coordinates == null) {
             setFieldValidationError(LegendSection.START, "startCoords", Strings.legendCoordinatesInvalid); return
         }
-        val newLegend = r.legend.copy(
-            startPlace = startPlace.trim(),
-            startType = startType.trim(),
-            startCoords = coordinates?.canonical().orEmpty(),
-        )
-        write(section = LegendSection.START, closeDialog = true, onSuccess = {
-            val refreshed = r.copy(startAt = startAt, legend = newLegend).toLegendDraft(checkpoints.orEmpty())
-            cachedDraft = refreshed
-            ui.update { it.copy(draft = refreshed) }
-            clearDirty(LegendSection.START); finishEditing(LegendSection.START)
-        }) {
-            raceRepository.updateRace(r.copy(startAt = startAt, legend = newLegend)).awaitResult()
+        writeLegend(LegendSection.START) { current ->
+            current.copy(
+                startAt = startAt,
+                legend = current.legend.copy(
+                    startPlace = startPlace.trim(),
+                    startType = startType.trim(),
+                    startCoords = coordinates?.canonical().orEmpty(),
+                ),
+            )
         }
     }
 
@@ -596,14 +574,12 @@ class LegendStore(
         }
         if (ui.value.busy) return
         val normalized = checkpoint.copy(code = code, group = code.takeWhile(Char::isDigit).toIntOrNull(), coordinates = coordinates?.canonical().orEmpty())
-        ui.update { it.copy(busy = true, error = null, validationError = null, validationSection = null) }
-        scope.launch {
+        saveWithConfirmation(LegendSection.CHECKPOINTS) {
             val result = raceRepository.saveCheckpoint(raceId, normalized).awaitResult()
             if (result is Response.Success) checkpoints = if (normalized.id.isBlank()) {
                 (existing.filterNot { it.code == code } + normalized.copy(id = result.data))
             } else existing.map { if (it.id == normalized.id) normalized else it }
             ui.update { state -> state.copy(
-                busy = false,
                 error = (result as? Response.Failure)?.error?.toConsoleError(),
                 errorSection = if (result is Response.Failure) LegendSection.CHECKPOINTS else null,
                 dirty = if (result is Response.Success) state.dirty - LegendSection.CHECKPOINTS else state.dirty,
@@ -616,12 +592,10 @@ class LegendStore(
 
     fun deleteCheckpoint(checkpoint: Checkpoint) {
         if (checkpoint.id.isBlank() || ui.value.busy) return
-        ui.update { it.copy(busy = true, error = null, validationError = null, validationSection = null) }
-        scope.launch {
+        saveWithConfirmation(LegendSection.CHECKPOINTS) {
             val result = raceRepository.deleteCheckpoint(raceId, checkpoint.id).awaitResult()
             if (result is Response.Success) checkpoints = checkpoints.orEmpty().filterNot { it.id == checkpoint.id }
             ui.update { state -> state.copy(
-                busy = false,
                 error = (result as? Response.Failure)?.error?.toConsoleError(),
                 errorSection = if (result is Response.Failure) LegendSection.CHECKPOINTS else null,
                 dirty = if (result is Response.Success) state.dirty - LegendSection.CHECKPOINTS else state.dirty,
@@ -637,34 +611,32 @@ class LegendStore(
         if (finishCoordinates.isNotBlank() && coordinates == null) {
             setFieldValidationError(LegendSection.FINISH, "finishCoordinates", Strings.legendCoordinatesInvalid); return
         }
-        val finish = checkpoints.orEmpty().firstOrNull { it.code == FINISH_CODE }
-            ?: Checkpoint(code = FINISH_CODE, finishMode = FinishMode.CONDITION)
-        if (ui.value.busy) return
-        ui.update { it.copy(busy = true, error = null, validationError = null, validationSection = null) }
-        scope.launch {
+        saveWithConfirmation(LegendSection.FINISH) {
+            val finish = checkpoints.orEmpty().firstOrNull { it.code == FINISH_CODE }
+                ?: Checkpoint(code = FINISH_CODE, finishMode = FinishMode.CONDITION)
             val result = raceRepository.saveCheckpoint(raceId, finish.copy(
                 description = finishDescription.trim(),
                 coordinates = coordinates?.canonical().orEmpty(),
                 finishMode = finishMode,
             )).awaitResult()
             ui.update { state -> state.copy(
-                busy = false,
                 error = (result as? Response.Failure)?.error?.toConsoleError(),
                 errorSection = if (result is Response.Failure) LegendSection.FINISH else null,
                 dirty = if (result is Response.Success) state.dirty - LegendSection.FINISH else state.dirty,
                 editingSection = if (result is Response.Success && state.editingSection == LegendSection.FINISH) null else state.editingSection,
             ) }
+            if (result is Response.Success) completeNavigation()
         }
     }
 
     /** Saves the Closures block. */
     fun saveClosures(closures: List<String>, closuresNote: String) {
-        val r = race ?: return
-        val newLegend = r.legend.copy(
-            closures = closures.map { it.trim() }.filter { it.isNotEmpty() },
-            closuresNote = closuresNote.trim(),
-        )
-        writeLegend(newLegend, LegendSection.CLOSURES)
+        changeLegend(LegendSection.CLOSURES) {
+            copy(
+                closures = closures.map { it.trim() }.filter { it.isNotEmpty() },
+                closuresNote = closuresNote.trim(),
+            )
+        }
     }
 
     /** Saves the Rest/KVP/SB block. */
@@ -679,53 +651,54 @@ class LegendStore(
         if (startAt != null && safetyDeadline?.let { it < startAt } == true) {
             setValidationError(LegendSection.REST, Strings.legendSafetyBeforeStart); return
         }
-        val newLegend = r.legend.copy(
-            restMinutes = restMinutes,
-            restParts = restParts,
-            controlTimeMinutes = controlTimeMinutes,
-            safetyDeadline = safetyDeadline,
-        )
-        // Recalculate controlEndsAt if startAt or controlTimeMinutes changed
-        val newRace = r.copy(legend = newLegend)
-        write(section = LegendSection.REST, closeDialog = true, onSuccess = {
-            val refreshed = r.copy(legend = newLegend).toLegendDraft(checkpoints.orEmpty())
-            cachedDraft = refreshed
-            ui.update { it.copy(draft = refreshed) }
-            clearDirty(LegendSection.REST); finishEditing(LegendSection.REST)
-        }) {
-            raceRepository.updateRace(newRace).awaitResult()
+        changeLegend(LegendSection.REST) {
+            copy(
+                restMinutes = restMinutes,
+                restParts = restParts,
+                controlTimeMinutes = controlTimeMinutes,
+                safetyDeadline = safetyDeadline,
+            )
         }
     }
 
     /** Saves the Arbiter text block. */
     fun saveArbiterText(arbiterText: String) {
-        val r = race ?: return
-        val newLegend = r.legend.copy(arbiterText = arbiterText.trim())
-        writeLegend(newLegend, LegendSection.ARBITER)
+        changeLegend(LegendSection.ARBITER) { copy(arbiterText = arbiterText.trim()) }
     }
 
     /** Saves the Additional info block. */
     fun saveAdditional(freeText: String) {
-        val r = race ?: return
-        val newLegend = r.legend.copy(freeText = freeText.trim())
-        writeLegend(newLegend, LegendSection.ADDITIONAL)
+        val section = LegendSection.ADDITIONAL
+        write(section, onSuccess = { clearDirty(section); finishEditing(section) }) {
+            raceRepository.updateLegendAdditional(raceId, freeText.trim()).awaitResult()
+        }
     }
 
     /** Saves the Map block. */
     fun saveMap(mapUrl: String?) {
-        val r = race ?: return
         val trimmed = mapUrl?.trim()
         if (!trimmed.isNullOrEmpty() && !isHttpUrl(trimmed)) {
             setFieldValidationError(LegendSection.MAP, "mapUrl", Strings.legendMapUrlInvalid); return
         }
-        val newLegend = r.legend.copy(mapUrl = trimmed?.takeIf { it.isNotEmpty() })
-        writeLegend(newLegend, LegendSection.MAP)
+        changeLegend(LegendSection.MAP) { copy(mapUrl = trimmed?.takeIf { it.isNotEmpty() }) }
     }
 
-    private fun writeLegend(newLegend: Legend, section: String) {
-        val r = race ?: return
-        write(section = section, closeDialog = true, onSuccess = { clearDirty(section); finishEditing(section) }) {
-            raceRepository.updateRace(r.copy(legend = newLegend)).awaitResult()
+    private fun changeLegend(section: String, change: Legend.() -> Legend) =
+        writeLegend(section) { it.copy(legend = it.legend.change()) }
+
+    private fun writeLegend(section: String, change: (Race) -> Race) {
+        write(section, onSuccess = {
+            if (section == LegendSection.START || section == LegendSection.REST) {
+                race?.let { current ->
+                    val refreshed = change(current).toLegendDraft(checkpoints.orEmpty())
+                    cachedDraft = refreshed
+                    ui.update { it.copy(draft = refreshed) }
+                }
+            }
+            clearDirty(section)
+            finishEditing(section)
+        }) {
+            raceRepository.updateLegend(raceId, change).awaitResult()
         }
     }
 
@@ -791,25 +764,91 @@ class LegendStore(
     private fun Int.pad2() = toString().padStart(2, '0')
 
     private fun write(
-        section: String? = null,
-        closeDialog: Boolean = false,
+        section: String,
         onSuccess: () -> Unit = {},
         operation: suspend () -> Response<Unit>,
     ) {
-        if (ui.value.busy) return
-        ui.update { it.copy(busy = true, error = null, errorSection = null, validationError = null, validationSection = null) }
-        scope.launch {
+        saveWithConfirmation(section) {
             val result = operation()
             ui.update { state ->
                 state.copy(
-                    busy = false,
-                    dialog = if (closeDialog) null else state.dialog,
                     error = (result as? Response.Failure)?.error?.toConsoleError(),
                     errorSection = if (result is Response.Failure) section else null,
                 )
             }
             if (result is Response.Success) onSuccess()
             if (result is Response.Success) completeNavigation()
+        }
+    }
+
+    private data class PendingSave(val section: String, val operation: suspend () -> Unit)
+
+    fun cancelLegendChanges() {
+        pendingSave = null
+        clearSaveNavigation()
+        closeDialog()
+    }
+
+    fun confirmLegendChanges() {
+        val save = pendingSave ?: return
+        pendingSave = null
+        closeDialog()
+        runSave(save, checkParticipants = false)
+    }
+
+    private fun clearSaveNavigation() {
+        routeAfterSave = null
+        editAfterSave = null
+    }
+
+    private fun saveWithConfirmation(section: String, operation: suspend () -> Unit) {
+        if (ui.value.busy || pendingSave != null) return
+        runSave(PendingSave(section, operation), checkParticipants = true)
+    }
+
+    private fun runSave(save: PendingSave, checkParticipants: Boolean) {
+        val section = save.section
+        if (!canEdit(section)) {
+            clearSaveNavigation()
+            setValidationError(section, Strings.legendChangesLocked)
+            return
+        }
+        ui.update {
+            it.copy(busy = true, error = null, errorSection = null, validationError = null, validationSection = null)
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                if (checkParticipants && race?.hasStarted(clock.now()) == false) {
+                    when (val result = raceRepository.readParticipants(raceId).awaitResult()) {
+                        is Response.Failure -> {
+                            clearSaveNavigation()
+                            ui.update { it.copy(error = result.error.toConsoleError(), errorSection = section) }
+                            return@launch
+                        }
+                        is Response.Success -> if (result.data.isNotEmpty()) {
+                            pendingSave = save
+                            ui.update { it.copy(dialog = LegendDialog.ConfirmChanges(result.data)) }
+                            return@launch
+                        }
+                        is Response.Loading -> error("Expected a completed participant query")
+                    }
+                }
+                if (canEdit(section)) {
+                    save.operation()
+                    if (ui.value.error != null) clearSaveNavigation()
+                } else {
+                    clearSaveNavigation()
+                    setValidationError(section, Strings.legendChangesLocked)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                console.error("Could not save legend", error)
+                clearSaveNavigation()
+                ui.update { it.copy(error = ConsoleError.Other(Strings.legendChangesFailed), errorSection = section) }
+            } finally {
+                ui.update { it.copy(busy = false) }
+            }
         }
     }
 
