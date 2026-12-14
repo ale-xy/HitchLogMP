@@ -290,6 +290,7 @@ object Strings {
         ConsoleError.NotAuthenticated -> "Сессия истекла. Войдите снова"
         ConsoleError.PermissionDenied -> "Нет прав на это действие"
         ConsoleError.NotFound -> "Гонка не найдена"
+        ConsoleError.Unexpected -> "Произошла непредвиденная ошибка"
         is ConsoleError.Other -> "Не удалось выполнить: ${error.message}"
     }
 

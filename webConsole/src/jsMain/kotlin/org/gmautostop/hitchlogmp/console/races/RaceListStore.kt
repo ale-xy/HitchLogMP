@@ -1,6 +1,8 @@
 package org.gmautostop.hitchlogmp.console.races
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -111,14 +113,25 @@ class RaceListStore(
             return
         }
         newRace.value = form.copy(inProgress = true, error = null)
-        scope.launch {
-            when (val result = raceRepository.createRace(race).awaitResult()) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = try {
+                raceRepository.createRace(race).awaitResult()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                console.error("Unexpected error creating a race", error)
+                newRace.update { it?.copy(error = NewRaceError.Failed(ConsoleError.Unexpected)) }
+                return@launch
+            } finally {
+                newRace.update { it?.copy(inProgress = false) }
+            }
+            when (result) {
                 is Response.Success -> {
                     newRace.value = null
                     navigate(ConsoleRoute.RaceSettings(result.data))
                 }
                 is Response.Failure -> newRace.update {
-                    it?.copy(inProgress = false, error = NewRaceError.Failed(result.error.toConsoleError()))
+                    it?.copy(error = NewRaceError.Failed(result.error.toConsoleError()))
                 }
                 is Response.Loading -> Unit
             }

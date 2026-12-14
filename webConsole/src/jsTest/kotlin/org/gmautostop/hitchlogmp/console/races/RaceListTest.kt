@@ -154,6 +154,27 @@ class RaceListTest {
     }
 
     @Test
+    fun unexpectedCreateFailureAllowsRetry() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        repository.gate = gate
+        val store = store()
+        store.openNewRace()
+        store.onNumberChange("186")
+        store.create()
+        gate.completeExceptionally(IllegalStateException("Unexpected repository failure"))
+
+        assertEquals(NewRaceError.Failed(ConsoleError.Unexpected), store.newRace.value?.error)
+        assertEquals("186", store.newRace.value?.number)
+        assertEquals(false, store.newRace.value?.inProgress)
+        assertTrue(navigated.isEmpty())
+
+        repository.gate = null
+        store.create()
+        assertNull(store.newRace.value)
+        assertEquals(listOf<ConsoleRoute>(ConsoleRoute.RaceSettings("new-id")), navigated)
+    }
+
+    @Test
     fun dialogCannotBeClosedOrEditedWhileCreating() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
         repository.gate = gate

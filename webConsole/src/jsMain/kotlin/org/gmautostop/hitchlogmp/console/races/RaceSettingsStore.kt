@@ -1,6 +1,8 @@
 package org.gmautostop.hitchlogmp.console.races
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -239,11 +241,25 @@ class RaceSettingsStore(
     ) {
         if (ui.value.busy) return
         ui.update { it.copy(busy = true, error = null) }
-        scope.launch {
-            val result = operation()
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = try {
+                operation()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                console.error("Unexpected error updating race settings", error)
+                ui.update { state ->
+                    state.copy(
+                        dialog = if (closeDialog) null else state.dialog,
+                        error = ConsoleError.Unexpected,
+                    )
+                }
+                return@launch
+            } finally {
+                ui.update { it.copy(busy = false) }
+            }
             ui.update { state ->
                 state.copy(
-                    busy = false,
                     dialog = if (closeDialog) null else state.dialog,
                     error = (result as? Response.Failure)?.error?.toConsoleError(),
                 )
