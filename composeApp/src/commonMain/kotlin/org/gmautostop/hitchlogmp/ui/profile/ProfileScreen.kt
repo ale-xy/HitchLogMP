@@ -195,7 +195,7 @@ fun ProfileScreen(
             if (account != null) {
                 AccountRow(account, onAction)
                 if (account.isAnonymous) {
-                    AnonymousCodeCard(onLinkEmail = onLinkEmail, onAction = onAction)
+                    AnonymousCodeCard(state = state, onLinkEmail = onLinkEmail, onAction = onAction)
                 } else {
                     RaceCodeCard(code = state.raceCode, isReissuing = state.isReissuing, onAction = onAction)
                 }
@@ -583,9 +583,9 @@ private fun LinkedEmailBanner(email: String, onDismiss: () -> Unit) {
     }
 }
 
-/** RcProfileAnon: no code; «Привязать Google» / «Привязать email» — chronicles are kept. */
+/** Anonymous profile actions keep its chronicles when a provider is linked. */
 @Composable
-private fun AnonymousCodeCard(onLinkEmail: () -> Unit, onAction: (ProfileAction) -> Unit) {
+private fun AnonymousCodeCard(state: ProfileState, onLinkEmail: () -> Unit, onAction: (ProfileAction) -> Unit) {
     ProfileCard {
         CardTitle()
         CardText(
@@ -593,7 +593,7 @@ private fun AnonymousCodeCard(onLinkEmail: () -> Unit, onAction: (ProfileAction)
                 if (isGoogleAuthUiSupported()) Res.string.profile_anonymous_code_hint else Res.string.profile_anonymous_code_hint_web
             )
         )
-        // Google Sign-In UI exists on Android and iOS only (KMPAuth); the web app has no Google sign-in.
+        // Android and iOS use KMPAuth; web uses Firebase Auth's popup.
         if (isGoogleAuthUiSupported()) {
             GoogleButtonUiContainer(
                 modifier = Modifier.fillMaxWidth(),
@@ -617,6 +617,24 @@ private fun AnonymousCodeCard(onLinkEmail: () -> Unit, onAction: (ProfileAction)
                         fontWeight = FontWeight.Medium,
                     )
                 }
+            }
+        } else {
+            ProfileOutlinedButton(
+                onClick = { onAction(ProfileAction.OnGooglePopupLinkClick) },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = state.linkDialog != LinkDialog.Progress,
+            ) {
+                Image(
+                    painter = painterResource(Res.drawable.ic_google),
+                    contentDescription = stringResource(Res.string.auth_google_icon_desc),
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(Res.string.profile_link_google),
+                    modifier = Modifier.padding(start = 10.dp),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
             }
         }
 ProfileOutlinedButton(onClick = onLinkEmail, modifier = Modifier.fillMaxWidth()) {

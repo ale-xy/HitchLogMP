@@ -3,6 +3,8 @@ package org.gmautostop.hitchlogmp.ui.profile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import org.gmautostop.hitchlogmp.ui.auth.isGooglePopupCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -73,6 +75,7 @@ sealed interface ProfileAction {
     data object OnLinkDialogCancel : ProfileAction
     data object OnLinkRetry : ProfileAction
     data object OnLinkSignInExisting : ProfileAction
+    data object OnGooglePopupLinkClick : ProfileAction
     /** An email was linked on the link screen: show the banner. */
     data class OnEmailLinked(val email: String) : ProfileAction
     data object OnBannerDismiss : ProfileAction
@@ -161,14 +164,18 @@ class ProfileViewModel(
                 // Cancelled or failed in the system dialog: nothing changed, back to the profile.
                 if (idToken != null) linkGoogle(AccountCredential.Google(idToken, action.accessToken))
             }
-            ProfileAction.OnLinkDialogCancel -> state.update { it.copy(linkDialog = LinkDialog.None) }
-            ProfileAction.OnLinkRetry -> pendingGoogle?.let {
-                when (failedGoogleOp) {
-                    "signIn" -> signInExistingGoogle()
-                    else -> linkGoogle(it) // default to link
-                }
+            ProfileAction.OnLinkDialogCancel -> {
+                pendingGoogle = null
+                failedGoogleOp = null
+                state.update { it.copy(linkDialog = LinkDialog.None) }
+            }
+            ProfileAction.OnLinkRetry -> when (failedGoogleOp) {
+                "signIn" -> signInExistingGoogle()
+                "link" -> linkGoogle(pendingGoogle)
+                else -> Unit
             }
             ProfileAction.OnLinkSignInExisting -> signInExistingGoogle()
+            ProfileAction.OnGooglePopupLinkClick -> linkGoogle(null)
             is ProfileAction.OnEmailLinked -> state.update { it.copy(linkedEmailBanner = action.email) }
             ProfileAction.OnBannerDismiss -> state.update { it.copy(linkedEmailBanner = null) }
             ProfileAction.OnNameClick ->
@@ -244,13 +251,20 @@ class ProfileViewModel(
         }
     }
 
-    private fun linkGoogle(credential: AccountCredential.Google) {
+    private fun linkGoogle(credential: AccountCredential.Google?) {
+        if (state.value.linkDialog == LinkDialog.Progress) return
         pendingGoogle = credential
         failedGoogleOp = "link"
         state.update { it.copy(linkDialog = LinkDialog.Progress) }
-        viewModelScope.launch {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val dialog = try {
-                when (accountSession.linkAnonymousAccount(credential)) {
+                val result = if (credential == null) accountSession.linkAnonymousWithGooglePopup()
+                    else accountSession.linkAnonymousAccount(credential)
+                when (result) {
+                    LinkResult.CANCELLED -> {
+                        failedGoogleOp = null
+                        LinkDialog.None
+                    }
                     LinkResult.LINKED -> {
                         pendingGoogle = null
                         failedGoogleOp = null
@@ -270,23 +284,30 @@ class ProfileViewModel(
     }
 
     private fun signInExistingGoogle() {
-        val credential = pendingGoogle ?: return
+        if (failedGoogleOp == null || state.value.linkDialog == LinkDialog.Progress) return
+        val credential = pendingGoogle
         failedGoogleOp = "signIn"
         state.update { it.copy(linkDialog = LinkDialog.Progress) }
-        viewModelScope.launch {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val dialog = try {
-                accountSession.signInWith(credential)
+                if (credential == null) accountSession.signInWithGooglePopup()
+                else accountSession.signInWith(credential)
                 pendingGoogle = null
                 failedGoogleOp = null
                 LinkDialog.None
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                LinkDialog.Error(isNetwork = e.isNetworkFailure())
+            } catch (e: Throwable) {
+                if (e.isGooglePopupCancellation()) {
+                    failedGoogleOp = null
+                    LinkDialog.None
+                } else LinkDialog.Error(isNetwork = e.isNetworkFailure())
             }
             state.update { it.copy(linkDialog = dialog) }
         }
     }
+
+
 
     private fun saveName() {
         val name = state.value.nameDraft.trim()

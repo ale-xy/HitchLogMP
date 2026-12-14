@@ -333,7 +333,7 @@
     <string name="profile_code_copied">Код скопирован</string>
     <string name="profile_copy_code">Скопировать</string>
     <string name="profile_anonymous_code_hint">Код есть только у аккаунта с Google или email. Привяжи аккаунт — хроники сохранятся.</string>
-    <string name="profile_anonymous_code_hint_web">Код есть только у аккаунта с email. Привяжи email — хроники сохранятся.</string>
+    <string name="profile_anonymous_code_hint_web">Код доступен после привязки Google или email. Хроники сохранятся.</string>
     <string name="profile_link_google">Привязать Google</string>
     <string name="profile_link_email">Привязать email</string>
     <string name="profile_linked">Аккаунт привязан, хроники сохранены</string>

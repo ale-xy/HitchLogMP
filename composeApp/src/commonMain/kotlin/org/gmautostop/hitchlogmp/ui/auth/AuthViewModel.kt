@@ -9,7 +9,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeout
+import hitchlogmp.composeapp.generated.resources.Res
+import hitchlogmp.composeapp.generated.resources.error_unknown
 import org.gmautostop.hitchlogmp.data.AuthService
 import org.gmautostop.hitchlogmp.domain.User
 import org.gmautostop.hitchlogmp.ui.components.UiText
@@ -28,6 +32,7 @@ data class AuthState(
 sealed interface AuthAction {
     data object OnEmailLoginClick : AuthAction
     data object OnGoogleLoginClick : AuthAction
+    data object OnGoogleWebLoginClick : AuthAction
     data class OnGoogleLoginResult(val firebaseUser: FirebaseUser?) : AuthAction
     data object OnAppleLoginClick : AuthAction
     data object OnAnonymousLoginClick : AuthAction
@@ -73,6 +78,7 @@ class AuthViewModel(
             is AuthAction.OnGoogleLoginClick -> {
                 _state.update { it.copy(isGoogleLoading = true) }
             }
+            is AuthAction.OnGoogleWebLoginClick -> handleGoogleWebLogin()
             is AuthAction.OnGoogleLoginResult -> {
                 handleGoogleLoginResult(action.firebaseUser)
             }
@@ -89,6 +95,28 @@ class AuthViewModel(
             is AuthAction.OnConfirmAnonymousLogin -> {
                 _state.update { it.copy(showAnonymousWarningDialog = false) }
                 handleAnonymousLogin()
+            }
+        }
+    }
+
+    private fun handleGoogleWebLogin() {
+        if (_state.value.isGoogleLoading) return
+        _state.update { it.copy(isGoogleLoading = true) }
+        // Open the popup within the browser's click handler.
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                authService.signInWithGooglePopup()
+                _events.send(AuthEvent.NavigateToLogList)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (!e.isGooglePopupCancellation()) {
+                    val message = (e as? Exception)?.toAuthErrorUiText()
+                        ?: UiText.StringResourceRef(Res.string.error_unknown)
+                    _events.send(AuthEvent.ShowError(message))
+                }
+            } finally {
+                _state.update { it.copy(isGoogleLoading = false) }
             }
         }
     }
@@ -135,3 +163,7 @@ class AuthViewModel(
         }
     }
 }
+
+internal fun Throwable.isGooglePopupCancellation(): Boolean =
+    listOf("auth/popup-closed-by-user", "auth/cancelled-popup-request", "auth/user-cancelled")
+        .any { message?.contains(it) == true }

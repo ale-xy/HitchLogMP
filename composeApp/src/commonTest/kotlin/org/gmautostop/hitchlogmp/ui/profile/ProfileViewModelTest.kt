@@ -299,6 +299,36 @@ class ProfileViewModelTest {
     }
 
     @Test
+    fun googlePopupLinkKeepsAnonymousUidAndConflictRequiresExplicitSignIn() = runTest {
+        session.user.value = anonymous
+        session.popupLinkResult = LinkResult.ALREADY_IN_USE
+        val vm = viewModel()
+        vm.onAction(ProfileAction.OnGooglePopupLinkClick)
+        assertEquals(LinkDialog.Conflict(isGoogle = true), vm.state.value.linkDialog)
+        assertEquals("anon", session.user.value?.id)
+        assertEquals(0, session.popupSignInCalls)
+
+        vm.onAction(ProfileAction.OnLinkSignInExisting)
+        assertEquals(1, session.popupSignInCalls)
+    }
+
+    @Test
+    fun googlePopupCancellationAndRetryRecover() = runTest {
+        session.user.value = anonymous
+        session.popupLinkResult = LinkResult.CANCELLED
+        val vm = viewModel()
+        vm.onAction(ProfileAction.OnGooglePopupLinkClick)
+        assertEquals(LinkDialog.None, vm.state.value.linkDialog)
+        assertEquals("anon", session.user.value?.id)
+
+        session.popupLinkResult = LinkResult.LINKED
+        vm.onAction(ProfileAction.OnGooglePopupLinkClick)
+        assertEquals(LinkDialog.None, vm.state.value.linkDialog)
+        assertEquals("anon", session.user.value?.id)
+        assertFalse(session.user.value!!.isAnonymous)
+    }
+
+    @Test
     fun emailAccountWithoutNameOffersToSetIt() = runTest {
         session.user.value = User(id = "u2", isAnonymous = false, email = "a@b.ru", providerIds = listOf(User.PROVIDER_PASSWORD))
         profiles.profile.value = null
@@ -390,6 +420,8 @@ class ProfileViewModelTest {
         var linkResult = LinkResult.LINKED
         var linkError: Exception? = null
         var verificationResult = LinkResult.LINKED
+        var popupLinkResult = LinkResult.LINKED
+        var popupSignInCalls = 0
         val linked = mutableListOf<AccountCredential>()
         val signedIn = mutableListOf<AccountCredential>()
 
@@ -405,6 +437,13 @@ class ProfileViewModelTest {
         override suspend fun signInWith(credential: AccountCredential) {
             signedIn += credential
         }
+
+        override suspend fun linkAnonymousWithGooglePopup(): LinkResult {
+            if (popupLinkResult == LinkResult.LINKED) user.value = user.value?.copy(isAnonymous = false, providerIds = listOf(User.PROVIDER_GOOGLE))
+            return popupLinkResult
+        }
+
+        override suspend fun signInWithGooglePopup() { popupSignInCalls++ }
 
         override suspend fun sendEmailVerification(): LinkResult = verificationResult
     }
