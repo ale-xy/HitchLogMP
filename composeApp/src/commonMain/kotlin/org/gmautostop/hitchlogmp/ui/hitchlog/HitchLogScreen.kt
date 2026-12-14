@@ -3,6 +3,7 @@ package org.gmautostop.hitchlogmp.ui.hitchlog
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -66,6 +69,10 @@ import hitchlogmp.composeapp.generated.resources.export_title
 import hitchlogmp.composeapp.generated.resources.export_xlsx
 import hitchlogmp.composeapp.generated.resources.history_menu
 import hitchlogmp.composeapp.generated.resources.new_record
+import hitchlogmp.composeapp.generated.resources.race_chronicle_banner
+import hitchlogmp.composeapp.generated.resources.race_chronicle_banner_no_number
+import hitchlogmp.composeapp.generated.resources.race_chronicle_moscow_subtitle
+import hitchlogmp.composeapp.generated.resources.race_tab_legend
 import hitchlogmp.composeapp.generated.resources.start
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
@@ -94,7 +101,8 @@ fun HitchLogScreen(
     editLog: (logId: String) -> Unit,
     createRecord: (type: HitchLogRecordType) -> Unit,
     editRecord: (id: String) -> Unit,
-    navigateToLogHistory: () -> Unit
+    navigateToLogHistory: () -> Unit,
+    onOpenRace: (String) -> Unit = {},
 ) {
     val state: ViewState<HitchLogState> by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -131,6 +139,7 @@ fun HitchLogScreen(
                 createRecord = createRecord,
                 editRecord = editRecord,
                 navigateToLogHistory = navigateToLogHistory,
+                onOpenRace = onOpenRace,
                 snackbarHostState = snackbarHostState,
                 onToggleRest = { viewModel.toggleRestDisplay() },
                 onExport = { format -> viewModel.export(format) },
@@ -152,6 +161,7 @@ private fun HitchLog(
     snackbarHostState: SnackbarHostState,
     onToggleRest: () -> Unit,
     onExport: (ExportFormat) -> Unit,
+    onOpenRace: (String) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val listState = rememberLazyListState()
@@ -212,9 +222,10 @@ private fun HitchLog(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
+            Column {
             HLTopBar(
                 title = state.logName,
-                subtitle = state.teamId.takeIf { it.isNotEmpty() },
+                subtitle = if (state.raceId.isNotBlank()) stringResource(Res.string.race_chronicle_moscow_subtitle) else state.teamId.takeIf { it.isNotEmpty() },
                 onNavigateUp = navigateUp,
                 actions = {
                     // History icon
@@ -285,6 +296,24 @@ private fun HitchLog(
                     }
                 }
             )
+            if (state.raceId.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer).clickable { onOpenRace(state.raceId) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Text(
+                        if (state.raceParticipantNumber == null) stringResource(Res.string.race_chronicle_banner_no_number)
+                        else stringResource(Res.string.race_chronicle_banner, state.raceParticipantNumber.toString()),
+                        modifier = Modifier.weight(1f).padding(start = 12.dp), style = HLTypography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(stringResource(Res.string.race_tab_legend), style = HLTypography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
+            }
         }
     ) { innerPadding ->
         Box(

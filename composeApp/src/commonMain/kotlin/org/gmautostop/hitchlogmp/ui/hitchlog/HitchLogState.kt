@@ -25,5 +25,7 @@ data class HitchLogState(
     val timeZone: String? = null,
     val records: List<HitchLogRecord>,
     val summary: SummaryCardState,
-    val ladder: List<HitchLogRecordType>
+    val ladder: List<HitchLogRecordType>,
+    val raceId: String = "",
+    val raceParticipantNumber: Int? = null,
 )

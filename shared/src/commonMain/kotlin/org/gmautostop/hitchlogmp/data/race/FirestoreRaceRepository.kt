@@ -11,7 +11,6 @@ import dev.gitlive.firebase.firestore.Timestamp
 import dev.gitlive.firebase.firestore.Transaction
 import dev.gitlive.firebase.firestore.WriteBatch
 import dev.gitlive.firebase.firestore.firestore
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -21,7 +20,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withTimeout
 import org.gmautostop.hitchlogmp.data.FirestoreFlows
 import org.gmautostop.hitchlogmp.data.NotFoundException
 import org.gmautostop.hitchlogmp.data.toAppError
@@ -575,20 +573,18 @@ internal class FirestoreRaceRepository(
             participantId = participant.id,
             memberUids = participant.memberUids,
         )
-        queuedWrite("createRaceLog") { logsRef.document(id).set(log) }
+        logsRef.document(id).set(log)
         id
     }
 
     override fun attachLogToRace(logId: String, race: Race, participant: Participant) = flows.repositoryFlow(isWrite = true) {
         val uid = flows.requireAuth()
         require(uid in participant.memberUids) { "Not a member of participant ${participant.id}" }
-        queuedWrite("attachLogToRace") {
-            logsRef.document(logId).updateFields {
-                "raceId" to race.id
-                "participantId" to participant.id
-                "memberUids" to participant.memberUids
-                "timeZone" to race.timeZone
-            }
+        logsRef.document(logId).updateFields {
+            "raceId" to race.id
+            "participantId" to participant.id
+            "memberUids" to participant.memberUids
+            "timeZone" to race.timeZone
         }
     }
 
@@ -596,9 +592,7 @@ internal class FirestoreRaceRepository(
         flows.repositoryFlow(isWrite = true) {
             flows.requireAuth()
             val participant = readParticipant(raceId, participantId) ?: throw NotFoundException(participantId)
-            queuedWrite("syncRaceLogMembers") {
-                logsRef.document(logId).updateFields { "memberUids" to participant.memberUids }
-            }
+            logsRef.document(logId).updateFields { "memberUids" to participant.memberUids }
         }
 
     // ----- helpers -----
@@ -627,18 +621,6 @@ internal class FirestoreRaceRepository(
         return normalized to snapshot.data<FirestoreUserCode>().toOwner()
     }
 
-    /**
-     * Chronicle writes work offline like the rest of the chronicle (FirestoreRepository): the write
-     * is queued locally; a rule rejection arrives later and is only logged.
-     */
-    private suspend inline fun queuedWrite(operationName: String, crossinline block: suspend () -> Unit) {
-        try {
-            withTimeout(QUEUED_WRITE_TIMEOUT_MS) { block() }
-        } catch (e: TimeoutCancellationException) {
-            log.d { "$operationName: operation timed out, but write is queued locally" }
-        }
-    }
-
     private fun QuerySnapshot.toRaces(): List<Race> =
         documents.map { it.data<FirestoreRace>().toRace(it.id) }
 
@@ -648,7 +630,6 @@ internal class FirestoreRaceRepository(
 
     private companion object {
         val log = logging("FirestoreRaceRepository")
-        const val QUEUED_WRITE_TIMEOUT_MS = 100L
         /** Firestore's limit of writes in one batch. */
         const val MAX_BATCH_WRITES = 500
     }

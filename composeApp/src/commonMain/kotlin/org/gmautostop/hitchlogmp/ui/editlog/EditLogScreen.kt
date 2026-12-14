@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.Button
@@ -63,6 +64,9 @@ import hitchlogmp.composeapp.generated.resources.edit_chronicle_title
 import hitchlogmp.composeapp.generated.resources.new_chronicle
 import hitchlogmp.composeapp.generated.resources.save
 import hitchlogmp.composeapp.generated.resources.team_label
+import hitchlogmp.composeapp.generated.resources.race_chronicle_edit_race
+import hitchlogmp.composeapp.generated.resources.race_chronicle_crew_number
+import hitchlogmp.composeapp.generated.resources.race_chronicle_zone_moscow
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.LogColor
@@ -116,6 +120,9 @@ fun EditLogScreen(
             showDeleteDialog = state.showDeleteDialog,
             timeZoneLabel = state.timeZoneLabel,
             isDeviceTimeZone = state.isDeviceTimeZone,
+            isRaceChronicle = state.isRaceChronicle,
+            raceName = state.raceName,
+            raceCrewNumber = state.raceCrewNumber,
             timeZonePicker = state.timeZonePicker,
             onAction = onAction,
             onNavigateBack = onNavigateBack
@@ -131,6 +138,9 @@ private fun EditLogContent(
     showDeleteDialog: Boolean,
     timeZoneLabel: String,
     isDeviceTimeZone: Boolean,
+    isRaceChronicle: Boolean,
+    raceName: String?,
+    raceCrewNumber: Int?,
     timeZonePicker: TimeZonePickerState?,
     onAction: (EditLogAction) -> Unit,
     onNavigateBack: () -> Unit
@@ -200,12 +210,18 @@ private fun EditLogContent(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
 
+            if (isRaceChronicle) {
+                RaceChronicleSettingsRow(raceName.orEmpty(), raceCrewNumber)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+            }
+
             // Time zone row — opens the picker
             TimeZoneRow(
-                label = timeZoneLabel,
+                label = if (isRaceChronicle) stringResource(Res.string.race_chronicle_zone_moscow) else timeZoneLabel,
                 isDeviceZone = isDeviceTimeZone,
                 isActive = timeZonePicker != null,
-                onClick = { onAction(EditLogAction.OnTimeZoneClick) }
+                onClick = { if (!isRaceChronicle) onAction(EditLogAction.OnTimeZoneClick) },
+                isLocked = isRaceChronicle,
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
@@ -272,6 +288,23 @@ private fun EditLogContent(
             onSelect = { onAction(EditLogAction.OnTimeZoneSelected(it)) },
             onDismiss = { onAction(EditLogAction.OnDismissTimeZonePicker) }
         )
+    }
+}
+
+@Composable
+private fun RaceChronicleSettingsRow(name: String, crewNumber: Int?) {
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+            .padding(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(Icons.Default.Flag, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp).padding(top = 2.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(Res.string.race_chronicle_edit_race), style = HLTypography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(name, style = HLTypography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            crewNumber?.let { Text(stringResource(Res.string.race_chronicle_crew_number, it), style = HLTypography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
     }
 }
 

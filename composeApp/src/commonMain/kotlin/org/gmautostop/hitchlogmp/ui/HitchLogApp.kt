@@ -205,7 +205,8 @@ fun HitchLogApp(navController: NavHostController) {
                     val route: Screen.Race = entry.toRoute()
                     RaceRoot(koinViewModel<RaceDetailViewModel> { parametersOf(route.raceId) },
                         onBack = { navController.popBackStack() },
-                        onSection = { section -> navController.navigateToSection(section) })
+                        onSection = { section -> navController.navigateToSection(section) },
+                        onOpenLog = { id -> navController.navigate(Screen.Log(id)) })
                 }
                 composable<Screen.LinkEmail> {
                     LinkEmailScreen(
@@ -248,7 +249,8 @@ fun HitchLogApp(navController: NavHostController) {
                         },
                         navigateToLogHistory = {
                             navController.navigate(Screen.LogHistory(hitchLog.logId))
-                        }
+                        },
+                        onOpenRace = { raceId -> navController.navigate(Screen.Race(raceId)) }
                     )
                 }
                 composable<Screen.EditRecord> { backStackEntry ->

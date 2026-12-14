@@ -387,4 +387,24 @@
 
     <string name="race_map_unavailable">Не удалось открыть карту. Уточните ссылку у арбитра.</string>
     <string name="race_contact_unavailable">Не удалось открыть контакт.</string>
+
+    <!-- Race chronicle (task 2.8; designs RcLinkSheet/RcChronicles/RcChronicle/RcEditLocked) -->
+    <string name="race_add_chronicle">Добавить хронику</string>
+    <string name="race_chronicle_title">Хроника гонки</string>
+    <string name="race_chronicle_time_note">Время в гоночной хронике — по Москве</string>
+    <string name="race_chronicle_create_new">Создать новую</string>
+    <string name="race_chronicle_create_title">«%1$s»</string>
+    <string name="race_chronicle_link">Привязать</string>
+    <string name="race_chronicle_race_chip">Гонка %1$s</string>
+    <string name="race_chronicle_banner">Гоночная хроника · № %1$s / Легенда</string>
+    <string name="race_chronicle_banner_no_number">Гоночная хроника / Легенда</string>
+    <string name="race_chronicle_moscow_subtitle">Время по Москве</string>
+    <string name="race_chronicle_edit_race">Гонка</string>
+    <string name="race_chronicle_crew_number">Экипаж № %1$s</string>
+    <string name="race_chronicle_zone_locked">Гоночная хроника ведётся по Москве</string>
+    <string name="race_chronicle_zone_moscow">Москва, UTC+03:00</string>
+    <string name="race_chronicle_close_sheet">Закрыть выбор хроники</string>
+    <string name="race_chronicle_link_existing">Или привязать существующую</string>
+    <string name="race_chronicle_waiting">Ожидаем подтверждения сервера…</string>
+    <string name="race_chronicle_zone_accessibility">Часовой пояс: Москва, UTC+03:00. Нельзя изменить: гоночная хроника ведётся по Москве</string>
 </resources>

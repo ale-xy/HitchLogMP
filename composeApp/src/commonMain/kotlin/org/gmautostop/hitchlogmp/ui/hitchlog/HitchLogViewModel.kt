@@ -31,6 +31,7 @@ import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordHistoryEntry
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.domain.repository.Repository
+import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.gmautostop.hitchlogmp.export.ChronicleFormatter
 import org.gmautostop.hitchlogmp.export.ExportFormat
@@ -45,6 +46,7 @@ import kotlin.time.Clock
 class HitchLogViewModel(
     private val logId: String,
     private val repository: Repository,
+    private val raceRepository: RaceRepository,
     private val formatters: Map<ExportFormat, ChronicleFormatter>,
     private val fileSaver: FileSaver
 ) : ViewModel() {
@@ -103,7 +105,7 @@ class HitchLogViewModel(
                                     is Response.Failure -> flowOf(ViewState.Error(recordResponse.error))
                                     is Response.Success -> {
                                         // Combine records with timer for live rest updates
-                                        combine(flowOf(recordResponse.data), _currentTime) { records, currentTime ->
+                                        combine(flowOf(recordResponse.data), _currentTime, raceRepository.observeMyRaces()) { records, currentTime, races ->
                                             // Records are in the chronicle's zone, so "now" must be too
                                             val currentTimeLocal = currentTime.toLocalDateTime(
                                                 logResponse.data.chronicleTimeZone
@@ -138,7 +140,11 @@ class HitchLogViewModel(
                                                         showUsed = currentShowUsed,
                                                         liveState = liveState
                                                     ),
-                                                    ladder = nextActionLadder(records)
+                                                    ladder = nextActionLadder(records),
+                                                    raceId = logResponse.data.raceId,
+                                                    raceParticipantNumber = if (logResponse.data.isRaceLog) {
+                                                        (races as? Response.Success)?.data?.firstOrNull { it.race.id == logResponse.data.raceId }?.participantNumber
+                                                    } else null,
                                                 )
                                             )
                                         }

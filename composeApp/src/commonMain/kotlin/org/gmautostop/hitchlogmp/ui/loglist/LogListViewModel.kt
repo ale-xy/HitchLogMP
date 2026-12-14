@@ -16,7 +16,9 @@ import org.gmautostop.hitchlogmp.data.FirestoreSyncTracker
 import org.gmautostop.hitchlogmp.dateFormat
 import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
+import org.gmautostop.hitchlogmp.domain.model.race.MyRace
 import org.gmautostop.hitchlogmp.domain.model.LogColor
+import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import org.gmautostop.hitchlogmp.domain.repository.Repository
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.gmautostop.hitchlogmp.toLocalDateTime
@@ -33,6 +35,7 @@ data class HitchLogUi(
     val startDate: Timestamp? = null,
     val creationTime: Timestamp? = null,
     val color: LogColor = LogColor.BLUE,
+    val raceNumber: Int? = null,
 )
 
 /**
@@ -67,7 +70,7 @@ data class LogListUiState(
 /**
  * Maps domain HitchLog to UI model with formatted dates.
  */
-fun HitchLog.toUi(): HitchLogUi {
+fun HitchLog.toUi(raceNumber: Int? = null): HitchLogUi {
     val timeZone = chronicleTimeZone
     val date = creationTime.toLocalDateTime(timeZone).date
     val startDateFormatted = startDate?.let {
@@ -81,6 +84,7 @@ fun HitchLog.toUi(): HitchLogUi {
         startDate = startDate,
         creationTime = creationTime,
         color = color,
+        raceNumber = raceNumber,
     )
 }
 
@@ -88,7 +92,8 @@ class LogListViewModel(
     repository: Repository,
     authService: AuthService,
     syncTracker: FirestoreSyncTracker,
-    private val sortPreferences: SortPreferences
+    private val sortPreferences: SortPreferences,
+    private val raceRepository: RaceRepository,
 ): ViewModel() {
     private val _logsState = MutableStateFlow<ViewState<List<HitchLogUi>>>(ViewState.Loading)
     private val _sortConfig = MutableStateFlow(sortPreferences.load())
@@ -123,14 +128,13 @@ class LogListViewModel(
         viewModelScope.launch {
             _logsState.value = ViewState.Loading
 
-            repository.getLogs().distinctUntilChanged()
-                .collect { response ->
-                    _logsState.value = when(response) {
-                        is Response.Loading -> ViewState.Loading
-                        is Response.Failure -> ViewState.Error(response.error)
-                        is Response.Success -> ViewState.Show(response.data.map { it.toUi() })
-                    }
-                }
+            combine(
+                repository.getLogs().distinctUntilChanged(),
+                raceRepository.observeMyRaceLogs().distinctUntilChanged(),
+                raceRepository.observeMyRaces().distinctUntilChanged(),
+            ) { personal, shared, myRaces ->
+                mapChronicles(personal, shared, myRaces)
+            }.collect { _logsState.value = it }
         }
     }
 
@@ -157,5 +161,19 @@ class LogListViewModel(
                 if (config.direction == SortDirection.DESCENDING) sorted.reversed() else sorted
             }
         }
+    }
+}
+
+internal fun mapChronicles(
+    personal: Response<List<HitchLog>>,
+    raceLogs: Response<List<HitchLog>>,
+    races: Response<List<MyRace>>,
+): ViewState<List<HitchLogUi>> = when (personal) {
+    is Response.Loading -> ViewState.Loading
+    is Response.Failure -> ViewState.Error(personal.error)
+    is Response.Success -> {
+        val raceNumberById = (races as? Response.Success)?.data.orEmpty().associate { it.race.id to it.race.number }
+        val allLogs = (personal.data + (raceLogs as? Response.Success)?.data.orEmpty()).distinctBy { it.id }
+        ViewState.Show(allLogs.map { it.toUi(raceNumberById[it.raceId]) })
     }
 }
