@@ -20,13 +20,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.gmautostop.hitchlogmp.ui.races.displayTitle
-import org.gmautostop.hitchlogmp.domain.model.race.MemberRole
+import org.gmautostop.hitchlogmp.domain.model.race.FINISH_CODE
+import org.gmautostop.hitchlogmp.ui.races.crewLabel
+import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.domain.logic.computeLiveRestMinutes
 import org.gmautostop.hitchlogmp.domain.logic.computeLiveState
 import org.gmautostop.hitchlogmp.domain.logic.computeRestDivisions
-import org.gmautostop.hitchlogmp.domain.logic.computeRestDivisionsLeft
-import org.gmautostop.hitchlogmp.domain.logic.computeRestLeft
 import org.gmautostop.hitchlogmp.domain.logic.formatMinutes
 import org.gmautostop.hitchlogmp.domain.logic.nextActionLadder
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
@@ -43,6 +43,12 @@ import org.gmautostop.hitchlogmp.ui.export.ExportStrings
 import org.gmautostop.hitchlogmp.ui.export.buildExportStrings
 import org.lighthousegames.logging.logging
 import kotlin.time.Clock
+
+private data class RaceChronicleInfo(
+    val race: Race?,
+    val crew: String?,
+    val totalCheckpoints: Int?,
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HitchLogViewModel(
@@ -111,18 +117,18 @@ class HitchLogViewModel(
                                             combine(
                                                 raceRepository.observeRace(log.raceId),
                                                 raceRepository.observeMyParticipant(log.raceId),
-                                            ) { race, participant ->
+                                                raceRepository.observeCheckpoints(log.raceId),
+                                            ) { race, participant, checkpoints ->
                                                 val crew = (participant as? Response.Success)?.data
                                                     ?.takeIf { it.id == log.participantId }
-                                                val names = crew?.members?.sortedBy { it.role != MemberRole.LEADER }
-                                                    ?.map { it.name.trim() }?.filter(String::isNotEmpty)?.joinToString(" + ")
-                                                val label = listOfNotNull(
-                                                    crew?.raceNumber?.let { "№ $it" },
-                                                    names?.takeIf(String::isNotEmpty),
-                                                ).joinToString(" · ")
-                                                (race as? Response.Success)?.data?.displayTitle() to label.ifEmpty { null }
+                                                RaceChronicleInfo(
+                                                    race = (race as? Response.Success)?.data,
+                                                    crew = crew?.crewLabel(),
+                                                    totalCheckpoints = (checkpoints as? Response.Success)?.data
+                                                        ?.count { it.code != FINISH_CODE },
+                                                )
                                             }
-                                        } else flowOf(null to null)
+                                        } else flowOf(null)
                                         combine(flowOf(recordResponse.data), _currentTime, raceInfo) { records, currentTime, info ->
                                             // Records are in the chronicle's zone, so "now" must be too
                                             val currentTimeLocal = currentTime.toLocalDateTime(
@@ -133,8 +139,17 @@ class HitchLogViewModel(
                                             // Calculate rest time (live if on rest, static otherwise)
                                             val restUsedMin = computeLiveRestMinutes(records, currentTimeLocal)
                                             val restUsedDivisions = computeRestDivisions(records)
-                                            val restLeftMin = computeRestLeft(records, totalRestMin = null)
-                                            val restLeftDivisions = computeRestDivisionsLeft(records, totalRestDivisions = null)
+                                            val legend = info?.race?.legend
+                                            val restLeftMinutes = legend?.restMinutes?.let {
+                                                formatMinutes((it - restUsedMin).coerceAtLeast(0))
+                                            }
+                                            val restLeftParts = legend?.restParts?.let {
+                                                (it - restUsedDivisions).coerceAtLeast(0)
+                                            }
+                                            val restLeftDisplay = when {
+                                                restLeftParts == null -> restLeftMinutes
+                                                else -> "${restLeftMinutes ?: "—"}/$restLeftParts"
+                                            }
                                             
                                             // Preserve current toggle state across record updates
                                             val currentShowUsed = (state.value as? ViewState.Show<HitchLogState>)
@@ -152,16 +167,19 @@ class HitchLogViewModel(
                                                     records = records,
                                                     summary = SummaryCardState(
                                                         lifts = records.count { it.type == HitchLogRecordType.LIFT },
-                                                        checkpoints = records.count { it.type == HitchLogRecordType.CHECKPOINT },
+                                                        checkpoints = if (log.isRaceLog) {
+                                                            records.count { it.type == HitchLogRecordType.CHECKPOINT }
+                                                        } else null,
+                                                        totalCheckpoints = info?.totalCheckpoints,
                                                         restUsedDisplay = "${formatMinutes(restUsedMin)}/$restUsedDivisions",
-                                                        restLeftDisplay = "${formatMinutes(restLeftMin)}/$restLeftDivisions",
+                                                        restLeftDisplay = restLeftDisplay,
                                                         showUsed = currentShowUsed,
                                                         liveState = liveState
                                                     ),
                                                     ladder = nextActionLadder(records),
                                                     raceId = logResponse.data.raceId,
-                                                    raceTitle = info.first,
-                                                    raceCrew = info.second,
+                                                    raceTitle = info?.race?.displayTitle(),
+                                                    raceCrew = info?.crew,
                                                 )
                                             )
                                         }

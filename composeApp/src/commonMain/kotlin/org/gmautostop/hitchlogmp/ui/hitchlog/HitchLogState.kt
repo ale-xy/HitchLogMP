@@ -8,11 +8,12 @@ import org.gmautostop.hitchlogmp.domain.model.LogColor
 
 data class SummaryCardState(
     val lifts: Int,
-    val checkpoints: Int,
+    val checkpoints: Int?,
     val restUsedDisplay: String,
-    val restLeftDisplay: String,
+    val restLeftDisplay: String?,
     val showUsed: Boolean = true,
-    val liveState: LiveState?
+    val liveState: LiveState?,
+    val totalCheckpoints: Int? = null,
 )
 
 data class HitchLogState(

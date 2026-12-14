@@ -77,16 +77,19 @@ internal fun SummaryCard(
                 value = "${summary.lifts}",
                 modifier = Modifier.weight(0.5f)
             )
-            HLStatCell(
-                icon = Icons.Filled.LocationOn,
-                value = "${summary.checkpoints}",
-                modifier = Modifier.weight(0.5f)
-            )
+            summary.checkpoints?.let { visited ->
+                HLStatCell(
+                    icon = Icons.Filled.LocationOn,
+                    value = summary.totalCheckpoints?.let { "$visited/$it" } ?: visited.toString(),
+                    modifier = Modifier.weight(0.5f)
+                )
+            }
+            val restLeft = summary.restLeftDisplay?.takeUnless { summary.showUsed }
             HLStatCell(
                 icon = Icons.Filled.Hotel,
-                value = if (summary.showUsed) summary.restUsedDisplay else summary.restLeftDisplay,
-                label = if (summary.showUsed) stringResource(Res.string.rest_used) else stringResource(Res.string.rest_left),
-                onClick = onToggleRest,
+                value = restLeft ?: summary.restUsedDisplay,
+                label = if (restLeft == null) stringResource(Res.string.rest_used) else stringResource(Res.string.rest_left),
+                onClick = onToggleRest.takeIf { summary.restLeftDisplay != null },
                 modifier = Modifier.weight(1f),
                 align = Alignment.End
             )

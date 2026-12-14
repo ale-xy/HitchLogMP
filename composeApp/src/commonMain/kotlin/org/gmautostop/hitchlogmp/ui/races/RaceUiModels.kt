@@ -185,3 +185,15 @@ private fun Instant.formatRaceDate(zone: TimeZone): String {
     val date = formatDateLocale(local.date, includeWeekday = false)
     return "${local.hour.toString().padStart(2, '0')}:${local.minute.toString().padStart(2, '0')}, $date"
 }
+
+
+internal fun Participant.crewLabel(): String? {
+    val names = members.sortedBy { it.role != MemberRole.LEADER }
+        .map { it.name.trim() }
+        .filter(String::isNotEmpty)
+        .joinToString(" + ")
+    return listOfNotNull(
+        raceNumber?.let { "№ $it" },
+        names.ifEmpty { null },
+    ).joinToString(" · ").ifEmpty { null }
+}

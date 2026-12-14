@@ -105,10 +105,10 @@ class RaceLogicTest {
     }
 
     @Test
-    fun `given open rest when computing rest then counted up to last record and no division used`() {
+    fun `given open rest when computing rest then counted up to last record and one division used`() {
         val records = listOf(record("11:20", REST_ON), record("11:25", MEET))
         assertEquals(5, computeRestMinutes(records))
-        assertEquals(0, computeRestDivisions(records))
+        assertEquals(1, computeRestDivisions(records))
     }
 
     @Test

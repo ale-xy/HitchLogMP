@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.ui.editlog
 
+import org.gmautostop.hitchlogmp.ui.races.crewLabel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
@@ -61,7 +62,7 @@ data class EditLogState(
     /** Open time zone picker, or null when it is closed. */
     val timeZonePicker: TimeZonePickerState? = null,
     val raceName: String? = null,
-    val raceCrewNumber: Int? = null,
+    val raceCrewLabel: String? = null,
 ) {
     val isRaceChronicle: Boolean get() = log?.isRaceLog == true
 }
@@ -179,10 +180,10 @@ class EditLogViewModel(
                                             isSaveEnabled = response.data.name.trim().isNotEmpty()
                                         )
                                     }
-                                    if (response.data.isRaceLog) watchRaceMetadata(response.data.raceId)
+                                    if (response.data.isRaceLog) watchRaceMetadata(response.data.raceId, response.data.participantId)
                                     else {
                                         raceMetadataJob?.cancel()
-                                        state.update { it.copy(raceName = null, raceCrewNumber = null) }
+                                        state.update { it.copy(raceName = null, raceCrewLabel = null) }
                                     }
                                 }
                                 is Response.Failure -> {
@@ -236,26 +237,27 @@ class EditLogViewModel(
         }
     }
 
-    private fun watchRaceMetadata(raceId: String) {
+    private fun watchRaceMetadata(raceId: String, participantId: String?) {
         raceMetadataJob?.cancel()
         raceMetadataJob = viewModelScope.launch {
             combine(raceRepository.observeRace(raceId), raceRepository.observeMyParticipant(raceId)) { race, participant -> race to participant }
                 .collect { (race, participant) ->
-                    if (race is Response.Success) {
-                        state.update {
-                            it.copy(
-                                raceName = race.data.name,
-                                raceCrewNumber = (participant as? Response.Success)?.data?.raceNumber,
-                            )
-                        }
+                    val crew = (participant as? Response.Success)?.data
+                        ?.takeIf { it.id == participantId }
+                    state.update {
+                        it.copy(
+                            raceName = (race as? Response.Success)?.data?.name,
+                            raceCrewLabel = crew?.crewLabel(),
+                        )
                     }
                 }
         }
     }
 
     private fun updateTeam(team: String) {
-        state.value.log?.let { log ->
-            state.update { it.copy(log = log.copy(team = team)) }
+        state.update { current ->
+            val log = current.log
+            if (log == null || log.isRaceLog) current else current.copy(log = log.copy(team = team))
         }
     }
 

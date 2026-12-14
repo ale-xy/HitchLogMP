@@ -67,7 +67,6 @@ import hitchlogmp.composeapp.generated.resources.export_title
 import hitchlogmp.composeapp.generated.resources.export_xlsx
 import hitchlogmp.composeapp.generated.resources.history_menu
 import hitchlogmp.composeapp.generated.resources.new_record
-import hitchlogmp.composeapp.generated.resources.race_chronicle_moscow_subtitle
 import hitchlogmp.composeapp.generated.resources.start
 import org.gmautostop.hitchlogmp.ui.components.asString
 import org.gmautostop.hitchlogmp.domain.AppError
@@ -222,7 +221,7 @@ private fun HitchLog(
         topBar = {
             HLTopBar(
                 title = raceTitle ?: state.logName,
-                subtitle = if (isRace) stringResource(Res.string.race_chronicle_moscow_subtitle) else state.teamId.takeIf { it.isNotEmpty() },
+                subtitle = state.teamId.takeIf { !isRace && it.isNotEmpty() },
                 onNavigateUp = navigateUp,
                 actions = {
                     // History icon
