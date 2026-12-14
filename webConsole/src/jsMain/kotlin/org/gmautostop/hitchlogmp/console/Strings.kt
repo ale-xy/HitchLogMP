@@ -113,21 +113,16 @@ object Strings {
     }
 
     // New race (design: NewRace, m-NewRace)
-    const val raceNumber = "Номер"
     const val raceName = "Название"
     const val raceKind = "Тип"
     const val raceKindLabel = "Тип гонки"
     const val kindSolo = "Одиночная"
     const val kindPair = "Парная"
-    const val raceDate = "Дата"
-    const val datePlaceholder = "дд.мм.гггг"
     const val cancel = "Отмена"
     const val create = "Создать"
 
     fun newRaceError(error: NewRaceError): String = when (error) {
-        NewRaceError.InvalidNumber -> "Номер — целое число больше нуля"
-        NewRaceError.NumberOrNameRequired -> "Укажите номер или название"
-        NewRaceError.InvalidDate -> "Дата в формате дд.мм.гггг"
+        NewRaceError.NameRequired -> "Укажите название гонки"
         is NewRaceError.Failed -> consoleError(error.error)
     }
 
@@ -150,11 +145,11 @@ object Strings {
     }
     fun statusAction(action: StatusAction): String = when (action) {
         StatusAction.PUBLISH -> "Опубликовать"
-        StatusAction.CLOSE -> "Закрыть гонку"
+        StatusAction.CLOSE -> "Завершить гонку"
     }
     fun statusDialogTitle(action: StatusAction): String = when (action) {
         StatusAction.PUBLISH -> "Опубликовать гонку?"
-        StatusAction.CLOSE -> "Закрыть гонку?"
+        StatusAction.CLOSE -> "Завершить гонку?"
     }
     const val publicPage = "Публичная страница"
     const val publicPageOn = "Включена"
@@ -238,11 +233,11 @@ object Strings {
     const val legendFieldMapUrlInvalid = "Проверьте ссылку"
     const val legendControlEndPreview = "Конец КВП"
     const val legendArbiter = "Арбитр"
-    const val legendArbiterText = "Текст арбитра"
-    const val legendArbiterTextHelper = "Контакты, примечания для участников"
+    const val addArbiterInSettings = "Добавь в настройках"
+    const val goToLegend = "К легенде"
     const val legendAdditional = "Дополнительная информация"
     const val legendFreeText = "Текст"
-    const val legendMap = "Карта"
+    const val legendMap = "Ссылка на карту"
     const val legendMapUrl = "Ссылка на карту"
     const val legendMapUrlHelper = "Ссылка на карту"
     const val legendNotManager = "Только для руководителей"
@@ -297,6 +292,8 @@ object Strings {
         ConsoleError.PermissionDenied -> "Нет прав на это действие"
         ConsoleError.NotFound -> "Гонка не найдена"
         ConsoleError.Unexpected -> "Произошла непредвиденная ошибка"
+        ConsoleError.AlreadyArbiter -> arbiterCannotBeParticipant
+        ConsoleError.AlreadyParticipant -> participantCannotBeArbiter
         is ConsoleError.Other -> "Не удалось выполнить: ${error.message}"
     }
 
@@ -337,8 +334,11 @@ object Strings {
     const val chronicleTypePaper = "Бумажная, оцифрована"
     const val stateFinish = "финиш"
     const val stateRetire = "сход"
+    const val previousCrew = "Предыдущий экипаж"
+    const val nextCrew = "Следующий экипаж"
+    const val noChronicleInList = "нет"
     const val noChronicleTitle = "Хроники нет"
-    const val noChronicleText = "Экипаж ещё не создал хронику гонки и не привязал существующую"
+    const val noChronicleText = "Экипаж ещё не создал хронику гонки"
     const val backToChronicles = "Все хроники"
     const val openChronicleFor = "Открыть хронику экипажа"
     const val viewChronicle = "Хроника"
@@ -418,6 +418,8 @@ object Strings {
     const val addFollower = "Ведомый"
     const val forTriple = "для тройки"
     const val removeSecondFollower = "Убрать второго ведомого"
+    const val arbiterCannotBeParticipant = "Это арбитр. Он не может быть участником"
+    const val participantCannotBeArbiter = "Это участник. Он не может быть арбитром"
     const val accountAlreadyLinkedToRace = "Аккаунт уже привязан к другому участнику этой гонки"
     const val accountCannotBeLinked = "К этому аккаунту нельзя привязать код участника"
     const val inviteCodeUnavailable = "Код участника не найден или экипаж уже удалён"
@@ -451,8 +453,8 @@ object Strings {
     fun listPublishedAt(time: String) = "Список опубликован $time"
     fun listChangedAt(time: String) = "$listChangedAfterPublish $time"
     fun participantCount(count: Int): String = if (count == 0) "Экипажей нет" else "$count экипаж${crewPlural(count)}"
-    fun participantsSubtitle(raceNumber: Int?, count: Int): String =
-        listOfNotNull(raceNumber?.toString(), participantCount(count)).joinToString(" · ")
+    fun participantsSubtitle(raceName: String?, count: Int): String =
+        listOfNotNull(raceName?.trim()?.takeIf(String::isNotBlank), participantCount(count)).joinToString(" · ")
     private fun crewPlural(count: Int) = when {
         count % 10 == 1 && count % 100 != 11 -> ""
         count % 10 in 2..4 && count % 100 !in 12..14 -> "а"

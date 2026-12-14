@@ -17,6 +17,10 @@ sealed class AppError {
     data object AlreadyExists : AppError() {
         override val displayMessage = "Already exists"
     }
+    data class RaceRoleConflict(val existingRole: Role) : AppError() {
+        enum class Role { ARBITER, PARTICIPANT }
+        override val displayMessage = "Account already has the race role $existingRole"
+    }
     data class NetworkError(val message: String) : AppError() {
         override val displayMessage get() = message
     }

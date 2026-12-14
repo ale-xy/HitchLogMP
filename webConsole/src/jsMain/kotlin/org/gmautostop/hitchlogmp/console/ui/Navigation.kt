@@ -35,6 +35,7 @@ external interface NavItemProps : Props {
     var selected: Boolean
     var route: ConsoleRoute
     var onNavigate: (() -> Unit)?
+    var opensInNewTab: Boolean?
 }
 
 /** Menu item (design: `.navlink`, `.navlink.on`). */
@@ -44,7 +45,14 @@ val NavItem = FC<NavItemProps> { props ->
         // The wrappers declare `selected` and `sx` on ListItemButtonBaseProps, which the props type lacks.
         asDynamic().selected = props.selected
         if (props.selected) ariaCurrent = AriaCurrent.page
-        onClick = { props.onNavigate?.invoke() ?: router.navigate(props.route) }
+        if (props.opensInNewTab == true) {
+            asDynamic().component = "a"
+            asDynamic().href = ConsoleRoute.toHash(props.route)
+            asDynamic().target = "_blank"
+            asDynamic().rel = "noopener noreferrer"
+        } else {
+            onClick = { props.onNavigate?.invoke() ?: router.navigate(props.route) }
+        }
         asDynamic().sx = js("({ minHeight: 48 })")
         if (props.selected) {
             val selectedStyle: dynamic = js("({})")
@@ -64,16 +72,6 @@ val NavItem = FC<NavItemProps> { props ->
     }
 }
 
-/** Main menu (design: Main — «Гонки»). */
-val RacesNavigation = FC {
-    NavItem {
-        icon = FlagIcon
-        label = Strings.racesTitle
-        selected = true
-        route = ConsoleRoute.Races
-    }
-}
-
 external interface RaceNavigationProps : Props {
     var raceId: String
     var number: Int?
@@ -81,6 +79,8 @@ external interface RaceNavigationProps : Props {
     /** «16.05.2026 · Черновик» */
     var caption: String
     var currentRoute: ConsoleRoute
+    var showChronicles: Boolean
+    var showPublicPage: Boolean
     var requestNavigation: ((ConsoleRoute, String) -> Unit)?
 }
 
@@ -96,7 +96,7 @@ val RaceNavigation = FC<RaceNavigationProps> { props ->
         route = ConsoleRoute.Races
         onNavigate = props.requestNavigation?.let { navigate -> { navigate(route, label) } }
     }
-    Box {
+    if (props.name.isNotBlank() || props.number != null || props.caption.isNotBlank()) Box {
         sx {
             display = Display.flex
             flexDirection = FlexDirection.column
@@ -127,17 +127,17 @@ val RaceNavigation = FC<RaceNavigationProps> { props ->
     }
     Divider { sx { marginBottom = 8.px } }
     NavItem {
-        icon = LegendIcon
-        label = Strings.legendTitle
-        selected = props.currentRoute is ConsoleRoute.Legend
-        route = ConsoleRoute.Legend(props.raceId)
-        onNavigate = props.requestNavigation?.let { navigate -> { navigate(route, label) } }
-    }
-    NavItem {
         icon = SettingsIcon
         label = Strings.settings
         selected = props.currentRoute is ConsoleRoute.RaceSettings
         route = ConsoleRoute.RaceSettings(props.raceId)
+        onNavigate = props.requestNavigation?.let { navigate -> { navigate(route, label) } }
+    }
+    NavItem {
+        icon = LegendIcon
+        label = Strings.legendTitle
+        selected = props.currentRoute is ConsoleRoute.Legend
+        route = ConsoleRoute.Legend(props.raceId)
         onNavigate = props.requestNavigation?.let { navigate -> { navigate(route, label) } }
     }
     NavItem {
@@ -147,12 +147,22 @@ val RaceNavigation = FC<RaceNavigationProps> { props ->
         route = ConsoleRoute.Participants(props.raceId)
         onNavigate = props.requestNavigation?.let { navigate -> { navigate(route, label) } }
     }
-    NavItem {
+    if (props.showChronicles) NavItem {
         icon = SettingsIcon
         label = Strings.chroniclesTitle
         selected = props.currentRoute is ConsoleRoute.ChronicleList || props.currentRoute is ConsoleRoute.Chronicle
         route = ConsoleRoute.ChronicleList(props.raceId)
         onNavigate = props.requestNavigation?.let { navigate -> { navigate(route, label) } }
+    }
+    if (props.showPublicPage) {
+        Divider { sx { marginTop = 16.px; marginBottom = 8.px } }
+        NavItem {
+            icon = PublicPageIcon
+            label = Strings.publicPage
+            selected = false
+            route = ConsoleRoute.PublicRace(props.raceId)
+            opensInNewTab = true
+        }
     }
 }
 

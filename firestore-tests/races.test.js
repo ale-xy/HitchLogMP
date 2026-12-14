@@ -371,6 +371,26 @@ describe("races: create, update, delete", () => {
     );
   });
 
+  test("a race profile cannot be added to both roles even in one write", async () => {
+    const db = as(ORG);
+    const addArbiter = (uid) => (batch, _, version) =>
+      batch.update(doc(db, racePath), { arbiters: [ARB, uid], snapshotVersion: version + 1 });
+    const addParticipant = (uid) => (batch) => {
+      batch.update(doc(db, participantPath), {
+        memberUids: [MEMBER, uid],
+        members: participantData([MEMBER, uid]).members,
+      });
+      batch.set(doc(db, memberPath(uid)), membershipData(uid));
+    };
+
+    await assertFails(linkBatch(db, proof(MEMBER), addArbiter(MEMBER)));
+    await assertFails(linkBatch(db, proof(ARB), addParticipant(ARB)));
+    await assertFails(linkBatch(db, proof(STRANGER), (batch, client, version) => {
+      addArbiter(STRANGER)(batch, client, version);
+      addParticipant(STRANGER)(batch);
+    }));
+  });
+
   test("a previous linkProof cannot be replayed to relink an arbiter", async () => {
     const db = as(ARB);
     const addStranger = (batch, db, version) => batch.update(doc(db, racePath), {
@@ -619,7 +639,11 @@ describe("races: read", () => {
     await assertFails(getDocs(collection(stranger, `${racePath}/checkpoints`)));
     await assertFails(getDocs(collection(stranger, `${racePath}/publicParticipants`)));
     // an unlinked member loses access together with the membership
-    await assertSucceeds(deleteDoc(doc(as(ARB), memberPath(MEMBER))));
+    const manager = as(ARB);
+    const unlink = writeBatch(manager);
+    unlink.update(doc(manager, participantPath), { memberUids: [] });
+    unlink.delete(doc(manager, memberPath(MEMBER)));
+    await assertSucceeds(unlink.commit());
     await assertFails(getDoc(doc(db, racePath)));
   });
 });
@@ -678,19 +702,24 @@ describe("race subcollections: write", () => {
     const db = as(ARB);
     await assertSucceeds(setDoc(doc(db, `${racePath}/participants/p2`), participantData([], { id: "p2" })));
     const p3 = participantData([STRANGER], { id: "p3" });
-    const createP3 = (extra = {}) => (batch) =>
+    const createP3 = (extra = {}) => (batch) => {
       batch.set(doc(db, `${racePath}/participants/p3`), { ...p3, ...extra });
+      batch.set(doc(db, memberPath(STRANGER)), membershipData(STRANGER, "p3"));
+    };
     await assertFails(setDoc(doc(db, `${racePath}/participants/p3`), p3));
     await assertFails(linkBatch(db, { uid: STRANGER, code: CODES[MEMBER] }, createP3()));
     // the proof is not stored in the participant document (crew members read it)
     await assertFails(linkBatch(db, proof(STRANGER), createP3({ linkProof: proof(STRANGER) })));
     await assertSucceeds(linkBatch(db, proof(STRANGER), createP3()));
     // second member of an existing crew
-    const addPartner = (uid) => (batch) =>
+    const addPartner = (uid) => (batch) => {
       batch.update(doc(db, participantPath), {
         memberUids: [MEMBER, uid],
         members: participantData([MEMBER, uid]).members,
       });
+      batch.set(doc(db, memberPath(uid)), membershipData(uid));
+      return batch;
+    };
     // the stale proof (STRANGER) does not prove PARTNER
     await assertFails(addPartner(PARTNER)(writeBatch(db)).commit());
     await assertFails(linkBatch(db, { uid: PARTNER, code: CODES[STRANGER] }, addPartner(PARTNER)));

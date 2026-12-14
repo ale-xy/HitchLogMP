@@ -150,6 +150,51 @@ class LinkAccountsEmulatorTest {
     }
 
     @Test
+    fun arbiterAndParticipantRolesAreMutuallyExclusive() = raceEmulatorTest {
+        val organizer = user("org", organizer = true)
+        val profile = user("profile")
+        val code = profile.code!!
+        val raceId = organizer.createRace()
+        val crew = organizer.createParticipant(raceId, pair(1))
+        val member = storedParticipant(raceId, crew)!!.memberId(0)
+
+        organizer.races.linkMemberByCode(raceId, crew, member, code).success()
+        assertEquals(
+            AppError.RaceRoleConflict(AppError.RaceRoleConflict.Role.PARTICIPANT),
+            organizer.races.addArbiterByCode(raceId, code).failure(),
+        )
+        organizer.races.unlinkMember(raceId, crew, member).success()
+        organizer.races.addArbiterByCode(raceId, code).success()
+        assertEquals(
+            AppError.RaceRoleConflict(AppError.RaceRoleConflict.Role.ARBITER),
+            organizer.races.linkMemberByCode(raceId, crew, member, code).failure(),
+        )
+    }
+
+    @Test
+    fun concurrentAssignmentsGrantOnlyOneRole() = raceEmulatorTest {
+        val organizer = user("org", organizer = true)
+        val referee = user("judge")
+        val profile = user("profile")
+        val code = profile.code!!
+        val raceId = organizer.createRace()
+        val crew = organizer.createParticipant(raceId, pair(1))
+        val member = storedParticipant(raceId, crew)!!.memberId(0)
+        organizer.addArbiter(raceId, referee)
+
+        coroutineScope {
+            val asArbiter = async {
+                organizer.races.addArbiterByCode(raceId, code).first { it !is Response.Loading }
+            }
+            val asParticipant = async {
+                referee.races.linkMemberByCode(raceId, crew, member, code).first { it !is Response.Loading }
+            }
+            assertEquals(1, listOf(asArbiter.await(), asParticipant.await()).count { it is Response.Success })
+        }
+        assertTrue((profile.uid in storedRace(raceId).arbiters) xor (storedMembership(raceId, profile.uid) != null))
+    }
+
+    @Test
     fun oneAccountCanBeInCrewsOfDifferentRaces() = raceEmulatorTest {
         val organizer = user("org", organizer = true)
         val racer = user("racer")

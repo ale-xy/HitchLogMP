@@ -573,7 +573,11 @@ private val MemberFormFields = FC<MemberFormFieldsProps> { props ->
                 if (m.found != null && anchor != null) AccountPreview {
                     this.anchor = anchor
                     this.name = m.found.displayName
-                    this.duplicate = m.alreadyLinked
+                    this.errorMessage = when {
+                        m.found.isArbiter -> Strings.arbiterCannotBeParticipant
+                        m.alreadyLinked -> Strings.alreadyLinked
+                        else -> null
+                    }
                     this.disabled = !m.canLink || props.saving || !props.accountEnabled
                     this.onLink = props.onLinkCode
                     this.onDismiss = { setAnchor(null); props.onCodeChange(m.code) }
@@ -836,7 +840,11 @@ private val MemberEditFormFields = FC<MemberEditFormFieldsProps> { props ->
                 if (m.found != null && anchor != null) AccountPreview {
                     this.anchor = anchor
                     this.name = m.found.displayName
-                    this.duplicate = m.alreadyLinked
+                    this.errorMessage = when {
+                        m.found.isArbiter -> Strings.arbiterCannotBeParticipant
+                        m.alreadyLinked -> Strings.alreadyLinked
+                        else -> null
+                    }
                     this.disabled = !m.canLink || props.saving || !props.accountEnabled
                     this.onLink = props.onLinkCode
                     this.onDismiss = { setAnchor(null); props.onCodeChange(m.code) }
@@ -885,7 +893,7 @@ private val LinkedAccount = FC<LinkedAccountProps> { props ->
 private external interface AccountPreviewProps : Props {
     var anchor: Element
     var name: String
-    var duplicate: Boolean
+    var errorMessage: String?
     var disabled: Boolean
     var onLink: () -> Unit
     var onDismiss: () -> Unit
@@ -911,7 +919,9 @@ private val AccountPreview = FC<AccountPreviewProps> { props ->
             Box {
                 sx { minWidth = 0.px; flexGrow = number(1.0); overflowWrap = "anywhere".unsafeCast<web.cssom.OverflowWrap>() }
                 Typography { +props.name }
-                if (props.duplicate) Typography { sx { color = Color("#B3261E"); fontSize = 12.px }; +Strings.alreadyLinked }
+                props.errorMessage?.let { message ->
+                    Typography { sx { color = Color("#B3261E"); fontSize = 12.px }; +message }
+                }
             }
             Button { variant = ButtonVariant.contained; disabled = props.disabled; onClick = { props.onLink() }; +Strings.link }
             IconButton { ariaLabel = Strings.close; onClick = { props.onDismiss() }; CloseIcon { size = 20.0 } }

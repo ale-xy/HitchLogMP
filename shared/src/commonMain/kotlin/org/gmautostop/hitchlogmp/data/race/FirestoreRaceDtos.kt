@@ -76,7 +76,7 @@ internal data class FirestoreLegend(
     val closures: List<String> = emptyList(),
     /** Note about closures. */
     val closuresNote: String = "",
-    /** Arbiter text shown in the legend (separate from [ArbiterInfo] for applications). */
+    /** Legacy text retained in stored legends. Arbiter details come from the race settings. */
     val arbiterText: String = "",
     val mapUrl: String? = null,
     val mapFile: String? = null,
@@ -117,7 +117,6 @@ internal data class FirestoreLegend(
 @Serializable
 internal data class FirestoreRace(
     val id: String = "",
-    val number: Int? = null,
     val name: String = "",
     val kind: String = RaceKind.PAIR.name,
     val status: String = RaceStatus.DRAFT.name,
@@ -140,7 +139,6 @@ internal data class FirestoreRace(
 ) {
     constructor(from: Race) : this(
         id = from.id,
-        number = from.number,
         name = from.name,
         kind = from.kind.name,
         status = from.status.name,
@@ -159,7 +157,6 @@ internal data class FirestoreRace(
     /** [documentId] wins over the stored id field. */
     fun toRace(documentId: String = id) = Race(
         id = documentId,
-        number = number,
         name = name,
         kind = parseEnum(kind, RaceKind.PAIR),
         status = parseEnum(status, RaceStatus.DRAFT),
@@ -331,7 +328,6 @@ internal data class FirestoreUserCode(
 /** Public fields of the race in `publicRaces/{raceId}` — exactly the keys the rules allow. */
 @Serializable
 internal data class FirestorePublicRaceInfo(
-    val number: Int? = null,
     val name: String = "",
     val kind: String = RaceKind.PAIR.name,
     val status: String = RaceStatus.DRAFT.name,
@@ -343,7 +339,6 @@ internal data class FirestorePublicRaceInfo(
     val arbiters: List<FirestoreArbiterInfo> = emptyList(),
 ) {
     constructor(from: PublicRaceInfo) : this(
-        number = from.number,
         name = from.name,
         kind = from.kind.name,
         status = from.status.name,
@@ -356,7 +351,6 @@ internal data class FirestorePublicRaceInfo(
     )
 
     fun toPublicRaceInfo() = PublicRaceInfo(
-        number = number,
         name = name,
         kind = parseEnum(kind, RaceKind.PAIR),
         status = parseEnum(status, RaceStatus.DRAFT),

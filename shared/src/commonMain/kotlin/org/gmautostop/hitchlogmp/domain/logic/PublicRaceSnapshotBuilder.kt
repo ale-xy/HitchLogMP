@@ -28,7 +28,6 @@ fun buildPublicRaceSnapshot(
     return PublicRaceSnapshot(
         raceId = race.id,
         race = PublicRaceInfo(
-            number = race.number,
             name = race.name,
             kind = race.kind,
             status = race.status,
@@ -37,7 +36,7 @@ fun buildPublicRaceSnapshot(
             controlEndsAt = race.controlEndsAt,
             participantsPublishedAt = race.participantsPublishedAt,
             legend = race.legend,
-            arbiters = race.arbiters.mapNotNull { race.arbiterInfo[it] },
+            arbiters = race.publicArbiters,
         ),
         checkpoints = sortCheckpoints(checkpoints),
         participants = if (race.participantsPublishedAt == null) emptyList() else sortPublicParticipants(publishedParticipants),

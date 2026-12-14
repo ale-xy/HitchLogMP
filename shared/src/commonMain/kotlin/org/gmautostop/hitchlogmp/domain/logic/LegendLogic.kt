@@ -139,15 +139,12 @@ fun generateLegendText(
         sb.append("\n")
     }
 
-    // Arbiter text from legend
-    if (legend.arbiterText.isNotBlank()) {
-        sb.append("Арбитр: ${legend.arbiterText}\n")
-    } else {
-        // Fallback to arbiterInfo from race
-        val arbiterNames = race.arbiters.mapNotNull { race.arbiterInfo[it]?.name }.filter { it.isNotBlank() }
-        if (arbiterNames.isNotEmpty()) {
-            sb.append("Арбитр: ${arbiterNames.joinToString(", ")}\n")
-        }
+    val arbiters = race.publicArbiters.mapNotNull { arbiter ->
+        listOfNotNull(arbiter.name.takeIf(String::isNotBlank), arbiter.contact?.takeIf(String::isNotBlank))
+            .joinToString(" — ").takeIf(String::isNotEmpty)
+    }
+    if (arbiters.isNotEmpty()) {
+        sb.append("Арбитр: ").append(arbiters.joinToString(", ")).append('\n')
     }
 
     // Free text
@@ -177,7 +174,6 @@ private fun formatSafetyDeadline(instant: Instant, zoneId: String): String {
 /** Race title helper: "185 соревнования Гильдии. Парные гонки" or similar. */
 fun Race.raceTitle(): String {
     val parts = mutableListOf<String>()
-    number?.let { parts.add("$it соревнования Гильдии") }
     val kindTitle = when (kind) {
         RaceKind.SOLO -> "Одиночные гонки"
         RaceKind.PAIR -> "Парные гонки"

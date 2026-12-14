@@ -5,6 +5,7 @@ import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class ChronicleSummaryTest {
     private fun record(type: HitchLogRecordType, hour: Int, minute: Int, deleted: Boolean = false, edited: Boolean = false) =
@@ -18,7 +19,7 @@ class ChronicleSummaryTest {
         )
         assertEquals(2, summary.recordCount)
         assertEquals(3, summary.editCount)
-        assertEquals("—", summary.state)
+        assertNull(summary.state)
     }
 
     @Test
@@ -34,6 +35,6 @@ class ChronicleSummaryTest {
 
     @Test
     fun `ignores deleted finish and retire records`() {
-        assertEquals("—", summarizeRecords(listOf(record(HitchLogRecordType.FINISH, 15, 48, deleted = true))).state)
+        assertNull(summarizeRecords(listOf(record(HitchLogRecordType.FINISH, 15, 48, deleted = true))).state)
     }
 }

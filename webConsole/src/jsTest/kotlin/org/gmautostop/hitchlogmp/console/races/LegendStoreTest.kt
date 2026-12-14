@@ -3,10 +3,12 @@ package org.gmautostop.hitchlogmp.console.races
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import org.gmautostop.hitchlogmp.console.Strings
 import org.gmautostop.hitchlogmp.console.routing.ConsoleRoute
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
 import org.gmautostop.hitchlogmp.domain.model.race.CrewMember
+import org.gmautostop.hitchlogmp.domain.model.race.FINISH_CODE
 import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
 import org.gmautostop.hitchlogmp.domain.model.race.Legend
 import org.gmautostop.hitchlogmp.domain.model.race.Participant
@@ -31,16 +33,19 @@ import kotlin.time.Duration.Companion.seconds
 
 class LegendStoreTest {
     private val now = Instant.parse("2026-05-01T00:00:00Z")
-    private val race = Race(id = "r1", number = 186, name = "Парные", createdBy = "u1", status = RaceStatus.DRAFT,
+    private val race = Race(id = "r1", name = "Парные №186", createdBy = "u1", status = RaceStatus.DRAFT,
         startAt = now, legend = Legend(startPlace = "Площадь"))
     private val repository = FakeRaceRepository()
     private val profiles = FakeProfileRepository()
     private val navigated = mutableListOf<ConsoleRoute>()
     private val time = MutableStateFlow(now - 1.seconds)
 
-    private fun kotlinx.coroutines.test.TestScope.store(uid: String = "u1"): LegendStore {
+    private fun kotlinx.coroutines.test.TestScope.store(
+        uid: String = "u1",
+        checkpoints: Response<List<Checkpoint>> = Response.Success(listOf(Checkpoint(id = "c1", code = "А", description = "КП"))),
+    ): LegendStore {
         repository.race.value = Response.Success(race)
-        repository.checkpoints.value = Response.Success(listOf(Checkpoint(id = "c1", code = "А", description = "КП")))
+        repository.checkpoints.value = checkpoints
         val clock = object : Clock {
             override fun now() = time.value
         }
@@ -71,6 +76,27 @@ class LegendStoreTest {
         assertEquals(2, repository.calls.count { it == "readParticipants:r1" })
         assertEquals("https://map.example", repository.updatedRaces.single().legend.mapUrl)
         assertEquals("Добавлено другим арбитром", repository.updatedRaces.single().legend.freeText)
+    }
+
+    @Test
+    fun savingBeforeSwitchingBlocksOpensApplicationWarning() = runTest(UnconfinedTestDispatcher()) {
+        val application = Participant(id = "crew", raceNumber = 7)
+        repository.participantReadResult = Response.Success(listOf(application))
+        val store = store()
+        store.editSection(LegendSection.MAP)
+        store.editDraft { copy(mapUrl = "https://map.example") }
+        store.markDirty(LegendSection.MAP)
+
+        store.requestEditSection(LegendSection.FINISH)
+        assertIs<LegendDialog.UnsavedBlock>(store.state.value.dialog)
+        store.saveSection()
+        assertEquals(LegendDialog.ConfirmChanges(listOf(application)), store.state.value.dialog)
+        assertTrue(repository.updatedRaces.isEmpty())
+
+        store.confirmLegendChanges()
+        assertEquals("https://map.example", repository.updatedRaces.single().legend.mapUrl)
+        assertEquals(LegendSection.FINISH, store.state.value.editingSection)
+        assertNull(store.state.value.dialog)
     }
 
     @Test
@@ -138,6 +164,35 @@ class LegendStoreTest {
         store.saveCheckpoints()
         assertEquals(listOf("1А", "1Б"), repository.savedCheckpoints.map { it.code })
         assertNull(store.state.value.dirty[LegendSection.CHECKPOINTS])
+    }
+
+    @Test
+    fun firstFinishEditUsesCheckpointSnapshotLoadedAfterRace() = runTest(UnconfinedTestDispatcher()) {
+        val editor = store(checkpoints = Response.Loading())
+        assertFalse(assertIs<LegendContent.Loaded>(editor.state.value.content).view.checkpointsLoaded)
+        editor.editSection(LegendSection.FINISH)
+        assertNull(editor.state.value.editingSection)
+
+        // A draft created in another section before the checkpoints arrive must be preserved.
+        editor.editSection(LegendSection.START)
+        editor.editDraft { copy(startPlace = "Черновик старта") }
+        editor.finishEditing(LegendSection.START)
+        val finish = Checkpoint(
+            id = "finish",
+            code = FINISH_CODE,
+            description = "Первая строка\nВторая строка",
+            coordinates = "59.95000, 30.33000",
+            finishMode = FinishMode.CHECKPOINT,
+        )
+        repository.checkpoints.value = Response.Success(listOf(finish))
+        editor.requestEditSection(LegendSection.FINISH)
+
+        assertEquals(LegendSection.FINISH, editor.state.value.editingSection)
+        val draft = requireNotNull(editor.state.value.draft)
+        assertEquals(finish.description, draft.finishDescription)
+        assertEquals(finish.coordinates, draft.finishCoordinates)
+        assertEquals(finish.finishMode, draft.finishMode)
+        assertEquals("Черновик старта", draft.startPlace)
     }
 
     @Test
@@ -306,7 +361,7 @@ class LegendStoreTest {
         store.markDirty(LegendSection.START)
         store.requestLeaveSection(LegendSection.START, LegendSection.MAP,
             onStay = { action = "stay" }, onDiscard = { action = "discard" }, onSave = { action = "save" })
-        assertEquals(LegendDialog.UnsavedBlock, store.state.value.dialog)
+        assertEquals(LegendDialog.UnsavedBlock(LegendSection.START, LegendSection.MAP), store.state.value.dialog)
         store.stayOnSection()
         assertEquals("stay", action)
         store.requestLeaveSection(LegendSection.START, LegendSection.MAP,
@@ -317,8 +372,11 @@ class LegendStoreTest {
 
         store.markDirty(LegendSection.MAP)
         store.requestLeaveSection(LegendSection.MAP, LegendSection.START,
-            onStay = {}, onDiscard = {}, onSave = { action = "save" })
-        store.saveSection(LegendSection.MAP)
+            onStay = {}, onDiscard = {}, onSave = {
+                assertNull(store.state.value.dialog)
+                action = "save"
+            })
+        store.saveSection()
         assertEquals("save", action)
         assertNull(store.state.value.dialog)
     }
@@ -331,7 +389,7 @@ class LegendStoreTest {
         store.markDirty(LegendSection.START)
 
         store.requestEditSection(LegendSection.FINISH)
-        assertEquals(LegendDialog.UnsavedBlock, store.state.value.dialog)
+        assertEquals(LegendDialog.UnsavedBlock(LegendSection.START, Strings.legendFinish), store.state.value.dialog)
         assertEquals(LegendSection.START, store.state.value.editingSection)
         store.discardSection(LegendSection.START)
         assertEquals(LegendSection.FINISH, store.state.value.editingSection)
@@ -369,7 +427,7 @@ class LegendStoreTest {
         store.editDraft { copy(startPlace = "Saved") }
         store.markDirty(LegendSection.START)
         store.requestNavigation(destination, "Настройки")
-        store.saveSection(LegendSection.START)
+        store.saveSection()
         assertEquals("Saved", repository.updatedRaces.last().legend.startPlace)
         assertEquals(listOf<ConsoleRoute>(destination), navigated)
     }

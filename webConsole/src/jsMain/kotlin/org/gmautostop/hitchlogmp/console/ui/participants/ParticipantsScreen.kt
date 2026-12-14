@@ -88,13 +88,15 @@ val ParticipantsScreen = FC<ParticipantsScreenProps> { props ->
         userLabel = props.userLabel
         onSignOut = props.onSignOut
         mobileTitle = Strings.participants
-        mobileSubtitle = view?.let { Strings.participantsSubtitle((race as? Response.Success<Race>)?.data?.number, it.rows.size) }
+        mobileSubtitle = view?.let { Strings.participantsSubtitle((race as? Response.Success)?.data?.name, it.rows.size) }
         navigationLabel = Strings.raceSectionsLabel
         mobileMenu = true
         navigation = (race as? Response.Success<Race>)?.data?.let { r ->
             RaceNavigation.create {
                 raceId = r.id
-                number = r.number
+                number = r.displayNumber
+                showChronicles = r.isArbiter(props.userId)
+                showPublicPage = r.publicPage
                 name = r.name.trim()
                 caption = listOfNotNull(r.startAt?.formatDate(r.zone()), Strings.phase(effectiveStatus(r, kotlin.time.Clock.System.now()))).joinToString(" · ")
                 currentRoute = ConsoleRoute.Participants(r.id)

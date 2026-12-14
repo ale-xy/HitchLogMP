@@ -313,12 +313,6 @@ private fun LegendContent(legend: LegendUi, showError: (String) -> Unit) {
                     if (legend.closuresNote != null) Text(legend.closuresNote, style = RaceText.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (legend.arbiterText != null) DetailCard {
-                DetailRowIcon(Icons.Default.SupportAgent, horizontalPadding = 16.dp, verticalPadding = 12.dp) {
-                    Text(stringResource(Res.string.race_arbiter_text_label), style = RaceText.detailLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(legend.arbiterText, style = RaceText.detailValue)
-                }
-            }
         }
         if (legend.arbiters.isNotEmpty()) ArbiterCard(legend.arbiters, showError)
         legend.additionalInfo?.let { additionalInfo ->

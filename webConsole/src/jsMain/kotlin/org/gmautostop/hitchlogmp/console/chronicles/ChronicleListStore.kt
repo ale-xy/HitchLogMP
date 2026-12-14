@@ -23,6 +23,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.gmautostop.hitchlogmp.dateFormat
 import org.gmautostop.hitchlogmp.domain.logic.effectiveStatus
+import org.gmautostop.hitchlogmp.domain.logic.sortParticipants
 import org.gmautostop.hitchlogmp.domain.model.race.RACE_TIME_ZONE
 import kotlin.time.Clock
 
@@ -39,7 +40,7 @@ class ChronicleListStore(
         when (raceResponse) {
             is Response.Loading -> flowOf(ChronicleListState.Loading)
             is Response.Failure -> flowOf(ChronicleListState.Error(raceResponse.error.toChronicleListError()))
-            is Response.Success -> if (uid !in raceResponse.data.arbiters) flowOf(ChronicleListState.NoAccess)
+            is Response.Success -> if (!raceResponse.data.isArbiter(uid)) flowOf(ChronicleListState.NoAccess(raceResponse.data.name, raceResponse.data.displayNumber, raceResponse.data.publicPage))
                 else combine(raceRepository.observeRaceLogs(raceId), raceRepository.observeParticipants(raceId)) { logs, participants -> logs to participants }
                     .flatMapLatest { (logsResponse, participantsResponse) ->
                         when {
@@ -55,12 +56,16 @@ class ChronicleListStore(
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeRows(logs: List<HitchLog>, participants: List<Participant>, race: Race): Flow<ChronicleListState> {
         val logsByParticipant = logs.filter { it.participantId != null }.groupBy { it.participantId }
-        val rows = participants.sortedWith(compareBy(nullsLast()) { it.raceNumber }).map { participant ->
+        val rows = sortParticipants(participants).map { participant ->
             val log = logsByParticipant[participant.id]?.minWithOrNull(compareBy<HitchLog> { it.creationTime.seconds }.thenBy { it.id })
             val names = participant.members.map { it.name.trim() }.filter { it.isNotEmpty() }.joinToString("\n").ifEmpty { "—" }
             val base = ChronicleListItem(
                 participantId = participant.id, raceNumber = participant.raceNumber, crewNames = names,
-                chronicleType = if (participant.chronicleMode == org.gmautostop.hitchlogmp.domain.model.race.ChronicleMode.PAPER) Strings.chronicleTypePaper else if (log == null) "—" else Strings.chronicleTypeApp,
+                chronicleType = when {
+                    log == null -> Strings.noChronicleInList
+                    participant.chronicleMode == org.gmautostop.hitchlogmp.domain.model.race.ChronicleMode.PAPER -> Strings.chronicleTypePaper
+                    else -> Strings.chronicleTypeApp
+                },
                 state = if (log == null) "—" else Strings.chronicleInfoRunning,
                 recordCount = if (log == null) "—" else "…", editCount = if (log == null) "—" else "…",
                 hasChronicle = log != null,
@@ -73,7 +78,11 @@ class ChronicleListStore(
                 val summary = if (records != null && history != null) summarizeRecords(records, history.count { (_, entry) -> entry.changeType != org.gmautostop.hitchlogmp.domain.model.ChangeType.CREATE }) else null
                 val loadFailed = recordsResponse is Response.Failure || historyResponse is Response.Failure
                 base.copy(
-                    state = if (loadFailed) Strings.chronicleLoadError else summary?.state ?: Strings.recordStateUnknown,
+                    state = when {
+                        loadFailed -> Strings.chronicleLoadError
+                        summary != null -> summary.state ?: Strings.noValue
+                        else -> Strings.recordStateUnknown
+                    },
                     recordCount = summary?.recordCount?.toString() ?: records?.count { !it.deleted }?.toString() ?: "—",
                     editCount = summary?.editCount?.toString() ?: "—",
                 )
@@ -81,8 +90,8 @@ class ChronicleListStore(
         }
         val date = race.startAt?.toLocalDateTime(runCatching { TimeZone.of(race.timeZone) }.getOrDefault(TimeZone.of(RACE_TIME_ZONE)))?.date?.let(dateFormat::format)
         val caption = listOfNotNull(date, Strings.phase(effectiveStatus(race, Clock.System.now()))).joinToString(" · ")
-        if (rows.isEmpty()) return flowOf(ChronicleListState.Empty(race.number, race.name, caption))
-        return combine(rows) { updated -> ChronicleListState.Loaded(updated.toList(), race.number, race.name, caption) }
+        if (rows.isEmpty()) return flowOf(ChronicleListState.Empty(race.displayNumber, race.name, caption, race.publicPage))
+        return combine(rows) { updated -> ChronicleListState.Loaded(updated.toList(), race.displayNumber, race.name, caption, race.publicPage) }
     }
 
     fun openChronicle(participantId: String) = navigate(ConsoleRoute.Chronicle(raceId, participantId))

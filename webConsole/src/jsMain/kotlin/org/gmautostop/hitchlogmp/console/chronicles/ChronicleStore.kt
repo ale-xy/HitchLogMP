@@ -25,6 +25,7 @@ import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.domain.model.race.Participant
 import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.logic.effectiveStatus
+import org.gmautostop.hitchlogmp.domain.logic.sortParticipants
 import org.gmautostop.hitchlogmp.domain.model.race.RACE_TIME_ZONE
 import org.gmautostop.hitchlogmp.console.Strings
 import org.gmautostop.hitchlogmp.dateFormat
@@ -49,25 +50,45 @@ class ChronicleStore(
         when (raceResponse) {
             is Response.Loading -> flowOf(ChronicleContent.Loading)
             is Response.Failure -> flowOf(ChronicleContent.Error(raceResponse.error.chronicleError()))
-            is Response.Success -> if (uid !in raceResponse.data.arbiters) flowOf(ChronicleContent.NoAccess)
+            is Response.Success -> if (!raceResponse.data.isArbiter(uid)) flowOf(ChronicleContent.NoAccess(raceResponse.data.name, raceResponse.data.displayNumber, raceResponse.data.publicPage))
             else combine(raceRepository.observeRaceLogs(raceId), raceRepository.observeParticipants(raceId)) { logs, participants -> logs to participants }
                 .flatMapLatest { (logsResponse, participantsResponse) ->
                     if (logsResponse !is Response.Success || participantsResponse !is Response.Success) {
                         val error = (logsResponse as? Response.Failure)?.error ?: (participantsResponse as? Response.Failure)?.error
                         flowOf(if (error != null) ChronicleContent.Error(error.chronicleError()) else ChronicleContent.Loading)
                     } else {
-                        val participants = participantsResponse.data
-                        val participant = participants.firstOrNull { it.id == participantId }
+                        val participants = sortParticipants(participantsResponse.data)
+                        val crewIndex = participants.indexOfFirst { it.id == participantId }
+                        val participant = participants.getOrNull(crewIndex)
+                        fun adjacentCrew(offset: Int): String? =
+                            if (crewIndex < 0 || participants.size < 2) null
+                            else participants[(crewIndex + offset).mod(participants.size)].id
+                        val previousCrewId = adjacentCrew(-1)
+                        val nextCrewId = adjacentCrew(1)
                         val crewName = participant?.members?.map { it.name.trim() }?.filter { it.isNotEmpty() }?.joinToString("\n").orEmpty()
                         val log = logsResponse.data.filter { it.participantId == participantId }
                             .minWithOrNull(compareBy<HitchLog> { it.creationTime.seconds }.thenBy { it.id })
-                        if (log == null) flowOf(ChronicleContent.NoLog(crewName, participant?.raceNumber, raceResponse.data.name, raceResponse.data.number, raceCaption(raceResponse.data)))
-                        else combine(repository.getLogRecords(log.id), repository.getLogHistory(log.id)) { records, history ->
+                        if (log == null) {
+                            flowOf(ChronicleContent.NoLog(
+                                crewName = crewName,
+                                raceNumber = participant?.raceNumber,
+                                raceName = raceResponse.data.name,
+                                raceNumberLabel = raceResponse.data.displayNumber,
+                                raceCaption = raceCaption(raceResponse.data),
+                                previousCrewId = previousCrewId,
+                                nextCrewId = nextCrewId,
+                                publicPage = raceResponse.data.publicPage,
+                            ))
+                        } else combine(repository.getLogRecords(log.id), repository.getLogHistory(log.id)) { records, history ->
                             when {
                                 records is Response.Loading || history is Response.Loading -> ChronicleContent.Loading
                                 records is Response.Failure -> ChronicleContent.Error(records.error.chronicleError())
                                 history is Response.Failure -> ChronicleContent.Error(history.error.chronicleError())
-                                else -> ChronicleContent.Loaded(buildView(log, participant, raceResponse.data, (records as Response.Success).data, (history as Response.Success).data))
+                                else -> ChronicleContent.Loaded(
+                                    buildView(log, participant, raceResponse.data, (records as Response.Success).data, (history as Response.Success).data),
+                                    previousCrewId = previousCrewId,
+                                    nextCrewId = nextCrewId,
+                                )
                             }
                         }
                     }
@@ -103,8 +124,8 @@ class ChronicleStore(
             entry.toEdit(zone)
         }
         return ChronicleView(participantId, participant?.raceNumber, participant?.members?.joinToString("\n") { it.name } ?: "—",
-            race.name, race.number, raceCaption(race), allRecords, allRecords.groupBy { it.time.date }.map { (date, dayRecords) -> ChronicleRecordDay(date, dayRecords) },
-            edits, edits.groupBy { it.date }.map { (date, dayEdits) -> ChronicleEditDay(date, dayEdits) }, summary.recordCount, summary.editCount, summary.state)
+            race.name, race.displayNumber, raceCaption(race), allRecords, allRecords.groupBy { it.time.date }.map { (date, dayRecords) -> ChronicleRecordDay(date, dayRecords) },
+            edits, edits.groupBy { it.date }.map { (date, dayEdits) -> ChronicleEditDay(date, dayEdits) }, summary.recordCount, summary.editCount, summary.state, race.publicPage)
     }
 
     private fun org.gmautostop.hitchlogmp.domain.model.LogHistoryEntry.toEdit(zone: TimeZone): ChronicleEdit {

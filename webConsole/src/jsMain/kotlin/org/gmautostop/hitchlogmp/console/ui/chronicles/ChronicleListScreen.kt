@@ -6,6 +6,7 @@ import mui.material.Box
 import mui.material.Button
 import mui.material.CircularProgress
 import mui.material.Paper
+import mui.material.PaperVariant
 import mui.material.Table
 import mui.material.TableBody
 import mui.material.TableCell
@@ -26,19 +27,23 @@ import org.gmautostop.hitchlogmp.console.ui.ContentLoader
 import org.gmautostop.hitchlogmp.console.ui.useIsDesktop
 import org.gmautostop.hitchlogmp.console.ui.useStateFlow
 import org.gmautostop.hitchlogmp.console.ui.RaceNavigation
-import org.gmautostop.hitchlogmp.console.ui.access.NoAccessScreen
+import org.gmautostop.hitchlogmp.console.ui.access.RaceAccessNotice
 import react.FC
 import react.Props
 import react.create
 import react.useEffect
 import react.useMemo
+import web.cssom.AlignItems
 import web.cssom.Color
 import web.cssom.Display
 import web.cssom.FlexDirection
-import web.cssom.FontWeight
 import web.cssom.integer
 import web.cssom.px
-import web.cssom.Width
+import web.cssom.JustifyContent
+import web.cssom.TextAlign
+import web.cssom.WhiteSpace
+import web.cssom.number
+import web.cssom.pct
 
 external interface ChronicleListScreenProps : ConsoleScreenProps { var raceId: String }
 
@@ -48,26 +53,41 @@ val ChronicleListScreen = FC<ChronicleListScreenProps> { props ->
     useEffect(scope) { try { kotlinx.coroutines.awaitCancellation() } finally { scope.cancel() } }
     val state = useStateFlow(store.state)
     val desktop = useIsDesktop()
-    if (state == ChronicleListState.NoAccess) {
-        NoAccessScreen { userLabel = props.userLabel; onSignOut = props.onSignOut; error = null; message = Strings.chroniclesOnlyArbiters }
-    } else ConsoleLayout {
+    val denied = state is ChronicleListState.NoAccess ||
+        (state as? ChronicleListState.Error)?.error == org.gmautostop.hitchlogmp.console.chronicles.ChronicleListError.PermissionDenied
+    ConsoleLayout {
         userLabel = props.userLabel
         onSignOut = props.onSignOut
-        mobileTitle = Strings.chroniclesTitle
-        mobileSubtitle = when (state) { is ChronicleListState.Loaded -> state.raceCaption; is ChronicleListState.Empty -> state.raceCaption; else -> null }
-        navigation = when (state) {
-            is ChronicleListState.Loaded -> RaceNavigation.create { currentRoute = ConsoleRoute.ChronicleList(props.raceId); raceId = props.raceId; number = state.raceNumber; name = state.raceName; caption = state.raceCaption }
-            is ChronicleListState.Empty -> RaceNavigation.create { currentRoute = ConsoleRoute.ChronicleList(props.raceId); raceId = props.raceId; number = state.raceNumber; name = state.raceName; caption = state.raceCaption }
-            else -> null
+        mobileTitle = if (denied) Strings.noAccessTitle else Strings.chroniclesTitle
+        val header = when (state) {
+            is ChronicleListState.Loaded -> Triple(state.raceNumber, state.raceName, state.raceCaption)
+            is ChronicleListState.Empty -> Triple(state.raceNumber, state.raceName, state.raceCaption)
+            is ChronicleListState.NoAccess -> Triple(state.raceNumberLabel, state.raceName, "")
+            else -> Triple(null, "", "")
+        }
+        mobileSubtitle = header.second.trim().takeIf(String::isNotBlank)
+        navigation = RaceNavigation.create {
+            currentRoute = ConsoleRoute.ChronicleList(props.raceId)
+            raceId = props.raceId
+            number = header.first
+            name = header.second
+            caption = header.third
+            showChronicles = state is ChronicleListState.Loaded || state is ChronicleListState.Empty
+            showPublicPage = when (state) {
+                is ChronicleListState.Loaded -> state.publicPage
+                is ChronicleListState.Empty -> state.publicPage
+                is ChronicleListState.NoAccess -> state.publicPage
+                else -> false
+            }
         }
         navigationLabel = Strings.raceSectionsLabel
         mobileMenu = true
-        if (desktop) Typography { variant = TypographyVariant.h5; sx { fontWeight = integer(400); marginBottom = 24.px }; +Strings.chroniclesTitle }
+        if (desktop && !denied) Typography { variant = TypographyVariant.h5; sx { fontWeight = integer(400); marginBottom = 24.px }; +Strings.chroniclesTitle }
         when (val value = state) {
             ChronicleListState.Loading -> ContentLoader()
             is ChronicleListState.Empty -> Empty()
-            ChronicleListState.NoAccess -> Unit
-            is ChronicleListState.Error -> Message { text = if (value.error == org.gmautostop.hitchlogmp.console.chronicles.ChronicleListError.PermissionDenied) Strings.chroniclesOnlyArbiters else Strings.chronicleLoadError }
+            is ChronicleListState.NoAccess -> RaceAccessNotice()
+            is ChronicleListState.Error -> if (denied) RaceAccessNotice() else Message { text = Strings.chronicleLoadError }
             is ChronicleListState.Loaded -> if (desktop) DesktopRows { items = value.items; this.store = store } else MobileRows { items = value.items; this.store = store }
         }
     }
@@ -102,7 +122,10 @@ private val DesktopRows = FC<RowsProps> { p ->
             }
             asDynamic().sx = js("({ cursor: 'pointer', '&:active': { backgroundColor: 'rgba(26,58,143,.14)' }, '&:focus-visible': { outline: '2px solid #1A3A8F', outlineOffset: '-2px' } })")
             TableCell { +(item.raceNumber?.toString() ?: "—") }
-            TableCell { +item.crewNames }
+            TableCell {
+                asDynamic().sx = js("({ whiteSpace: 'pre-line' })")
+                +item.crewNames
+            }
             TableCell { +item.chronicleType }
             TableCell { +item.state }
             TableCell { +item.recordCount }
@@ -111,16 +134,48 @@ private val DesktopRows = FC<RowsProps> { p ->
     }
 }
 
+/** Mobile crew cards follow the number and details columns in the race chronicle list design. */
 private val MobileRows = FC<RowsProps> { p ->
-    Box { sx { display = Display.flex; flexDirection = FlexDirection.column; gap = 8.px }
-        p.items.forEach { item -> Paper {
-            Button { onClick = { p.store.openChronicle(item.participantId) }; sx { justifyContent = "flex-start".unsafeCast<web.cssom.JustifyContent>(); width = "100%".unsafeCast<Width>(); padding = 16.px }
-                Box { sx { display = Display.flex; flexDirection = FlexDirection.column; alignItems = web.cssom.AlignItems.flexStart }
-                        Typography { sx { color = Color("#1A3A8F"); fontWeight = integer(500) }; +"№${item.raceNumber ?: "—"} · ${item.chronicleType}" }
-                    Typography { sx { whiteSpace = "pre-line".unsafeCast<web.cssom.WhiteSpace>() }; +item.crewNames }
-                    Typography { sx { color = "text.secondary".unsafeCast<Color>() }; +"${item.state} · ${item.recordCount} ${Strings.columnRecords.lowercase()} · ${item.editCount} ${Strings.columnEdits.lowercase()}" }
+    Box {
+        sx { display = Display.flex; flexDirection = FlexDirection.column; gap = 8.px }
+        p.items.forEach { item ->
+            Paper {
+                key = react.Key(item.participantId)
+                variant = PaperVariant.outlined
+                Button {
+                    onClick = { p.store.openChronicle(item.participantId) }
+                    sx {
+                        width = 100.pct
+                        padding = "12px 16px".unsafeCast<web.cssom.Padding>()
+                        gap = 12.px
+                        alignItems = AlignItems.flexStart
+                        justifyContent = JustifyContent.flexStart
+                        textAlign = TextAlign.left
+                        color = "text.primary".unsafeCast<Color>()
+                    }
+                    item.raceNumber?.let { number ->
+                        Typography {
+                            sx { minWidth = 40.px; fontSize = 17.px; fontWeight = integer(500) }
+                            +"№$number"
+                        }
+                    }
+                    Box {
+                        sx { minWidth = 0.px; flexGrow = number(1.0) }
+                        Typography {
+                            sx { whiteSpace = WhiteSpace.preLine; fontSize = 16.px }
+                            +item.crewNames
+                        }
+                        Typography {
+                            sx { marginTop = 4.px; color = "text.secondary".unsafeCast<Color>(); fontSize = 13.px }
+                            +(if (item.hasChronicle) "${item.chronicleType} · ${item.state}" else Strings.noChronicleTitle)
+                        }
+                        if (item.hasChronicle) Typography {
+                            sx { color = "text.secondary".unsafeCast<Color>(); fontSize = 13.px }
+                            +"${item.recordCount} ${Strings.columnRecords.lowercase()} · ${item.editCount} ${Strings.columnEdits.lowercase()}"
+                        }
+                    }
                 }
             }
-        } }
+        }
     }
 }

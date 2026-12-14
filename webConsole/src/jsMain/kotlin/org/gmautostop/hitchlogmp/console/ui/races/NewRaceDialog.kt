@@ -26,10 +26,8 @@ import org.gmautostop.hitchlogmp.domain.model.race.RaceKind
 import react.FC
 import react.Props
 import react.ReactNode
-import web.cssom.AlignItems
 import web.cssom.Display
 import web.cssom.FlexDirection
-import web.cssom.number
 import web.cssom.px
 
 /**
@@ -44,6 +42,8 @@ val NewRaceDialog = FC {
     Dialog {
         open = form != null
         fullScreen = !desktop
+        fullWidth = desktop
+        if (desktop) maxWidth = "sm"
         onClose = { _, _ -> store.closeNewRace() }
         asDynamic()["aria-labelledby"] = "new-race-title"
         if (form != null) {
@@ -53,7 +53,7 @@ val NewRaceDialog = FC {
                     +Strings.newRace
                 }
                 DialogContent {
-                    NewRaceFields { this.form = form; this.desktop = true }
+                    NewRaceFields { this.form = form }
                 }
                 DialogActions {
                     Button {
@@ -77,7 +77,7 @@ val NewRaceDialog = FC {
                 }
                 Box {
                     sx { padding = 16.px }
-                    NewRaceFields { this.form = form; this.desktop = false }
+                    NewRaceFields { this.form = form }
                 }
             }
         }
@@ -86,7 +86,6 @@ val NewRaceDialog = FC {
 
 private external interface NewRaceFieldsProps : Props {
     var form: NewRaceForm
-    var desktop: Boolean
 }
 
 private val NewRaceFields = FC<NewRaceFieldsProps> { props ->
@@ -100,57 +99,27 @@ private val NewRaceFields = FC<NewRaceFieldsProps> { props ->
             gap = 16.px
             paddingTop = 8.px
         }
-        Box {
-            sx { display = Display.flex; gap = if (props.desktop) 16.px else 12.px }
-            TextField {
-                label = ReactNode(Strings.raceNumber)
-                value = form.number
-                size = Size.small
-                autoFocus = true
-                disabled = form.inProgress
-                error = formError == NewRaceError.InvalidNumber || formError == NewRaceError.NumberOrNameRequired
-                sx { width = if (props.desktop) 120.px else 96.px; flexShrink = number(0.0) }
-                asDynamic().inputProps = js("({ inputMode: 'numeric' })")
-                onTextChange(store::onNumberChange)
-            }
-            TextField {
-                label = ReactNode(Strings.raceName)
-                value = form.name
-                size = Size.small
-                disabled = form.inProgress
-                error = formError == NewRaceError.NumberOrNameRequired
-                sx { flexGrow = number(1.0) }
-                onTextChange(store::onNameChange)
-            }
+        TextField {
+            label = ReactNode(Strings.raceName)
+            value = form.name
+            size = Size.small
+            autoFocus = true
+            fullWidth = true
+            disabled = form.inProgress
+            error = formError == NewRaceError.NameRequired
+            onTextChange(store::onNameChange)
         }
         Box {
-            sx {
-                display = Display.flex
-                gap = 16.px
-                if (props.desktop) alignItems = AlignItems.flexEnd else flexDirection = FlexDirection.column
-            }
-            Box {
-                FieldCaption { text = Strings.raceKind }
-                ToggleButtonGroup {
-                    exclusive = true
-                    value = form.kind
-                    disabled = form.inProgress
-                    size = Size.small
-                    ariaLabel = Strings.raceKindLabel
-                    onChange = { _, value -> (value as? RaceKind)?.let(store::onKindChange) }
-                    ToggleButton { value = RaceKind.SOLO; +Strings.kindSolo }
-                    ToggleButton { value = RaceKind.PAIR; +Strings.kindPair }
-                }
-            }
-            TextField {
-                label = ReactNode(Strings.raceDate)
-                placeholder = Strings.datePlaceholder
-                value = form.date
-                size = Size.small
+            FieldCaption { text = Strings.raceKind }
+            ToggleButtonGroup {
+                exclusive = true
+                value = form.kind
                 disabled = form.inProgress
-                error = formError == NewRaceError.InvalidDate
-                sx { flexGrow = number(1.0) }
-                onTextChange(store::onDateChange)
+                size = Size.small
+                ariaLabel = Strings.raceKindLabel
+                onChange = { _, value -> (value as? RaceKind)?.let(store::onKindChange) }
+                ToggleButton { value = RaceKind.SOLO; +Strings.kindSolo }
+                ToggleButton { value = RaceKind.PAIR; +Strings.kindPair }
             }
         }
         if (formError != null) {

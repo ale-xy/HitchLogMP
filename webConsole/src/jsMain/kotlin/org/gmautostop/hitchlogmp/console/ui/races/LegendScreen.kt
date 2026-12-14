@@ -19,6 +19,7 @@ import mui.material.Dialog
 import mui.material.DialogActions
 import mui.material.DialogContent
 import mui.material.DialogTitle
+import mui.material.Link
 import mui.material.DialogActions
 import mui.material.DialogContent
 import mui.material.Divider
@@ -168,7 +169,7 @@ private val CheckpointsSummary = FC<CheckpointsSummaryProps> { props ->
                     regular.forEach { cp ->
                         TableRow {
                             TableCell { sx { width = 64.px }; Box { sx { minWidth = 40.px; height = 32.px; padding = "0 8px".unsafeCast<web.cssom.Padding>(); display = Display.flex; alignItems = AlignItems.center; justifyContent = "center".unsafeCast<web.cssom.JustifyContent>(); backgroundColor = Color("#1A3A8F"); color = Color("#fff"); fontSize = 14.px; fontWeight = integer(700); borderRadius = 8.px }; +cp.code } }
-                            TableCell { +cp.description }
+                            TableCell { sx { whiteSpace = WhiteSpace.preWrap }; +cp.description }
                             TableCell { sx { width = 170.px; whiteSpace = WhiteSpace.nowrap; fontSize = 12.px; fontFamily = "monospace".unsafeCast<web.cssom.FontFamily>() }; +cp.coordinates }
                         }
                     }
@@ -183,7 +184,7 @@ private val CheckpointsSummary = FC<CheckpointsSummaryProps> { props ->
                     Box { sx { minWidth = 40.px; height = 32.px; padding = "0 8px".unsafeCast<web.cssom.Padding>(); display = Display.flex; alignItems = AlignItems.center; justifyContent = "center".unsafeCast<web.cssom.JustifyContent>(); backgroundColor = Color("#1A3A8F"); color = Color("#fff"); fontSize = 14.px; fontWeight = integer(700); borderRadius = 4.px; flexShrink = number(0.0) }; +cp.code }
                     Box {
                         sx { minWidth = 0.px; width = 0.px; flexGrow = number(1.0); display = Display.flex; flexDirection = FlexDirection.column; gap = 4.px }
-                        Typography { sx { fontSize = 15.px; lineHeight = number(1.4); overflowWrap = "anywhere".unsafeCast<web.cssom.OverflowWrap>() }; +cp.description }
+                        Typography { sx { fontSize = 15.px; lineHeight = number(1.4); overflowWrap = "anywhere".unsafeCast<web.cssom.OverflowWrap>(); whiteSpace = WhiteSpace.preWrap }; +cp.description }
                         cp.coordinates.takeIf { it.isNotBlank() }?.let { Typography { sx { fontSize = 13.px; fontFamily = "monospace".unsafeCast<web.cssom.FontFamily>(); overflowWrap = "anywhere".unsafeCast<web.cssom.OverflowWrap>(); color = rgb(0, 0, 0, 0.6) }; +it } }
                     }
                 }
@@ -197,7 +198,7 @@ private external interface CheckpointsSummaryProps : Props { var checkpoints: Li
 private val FinishSummary = FC<FinishSummaryProps> { props ->
     Box {
         sx { display = Display.flex; flexWrap = FlexWrap.wrap; gap = "8px 24px".unsafeCast<web.cssom.Gap>(); alignItems = AlignItems.baseline; padding = if (props.desktop) "16px 20px 20px".unsafeCast<web.cssom.Padding>() else "12px 16px 16px".unsafeCast<web.cssom.Padding>() }
-        Typography { sx { flex = (if (props.desktop) "1 1 480px" else "1 1 100%").unsafeCast<web.cssom.Flex>(); fontSize = 15.px }; +props.checkpoint.description }
+        Typography { sx { flex = (if (props.desktop) "1 1 480px" else "1 1 100%").unsafeCast<web.cssom.Flex>(); fontSize = 15.px; whiteSpace = WhiteSpace.preWrap }; +props.checkpoint.description }
         Typography { sx { fontSize = 12.px; fontFamily = "monospace".unsafeCast<web.cssom.FontFamily>() }; +props.checkpoint.coordinates }
         Chip { label = ReactNode(if (props.checkpoint.finishMode == FinishMode.CONDITION) Strings.legendFinishModeCondition else Strings.legendFinishModeCheckpoint); sx { backgroundColor = Color("#FFF0A0"); color = Color("#1A1400") } }
     }
@@ -221,6 +222,7 @@ private val RestSummary = FC<RestSummaryProps> { props ->
     val rest = when {
         legend.restMinutes != null && legend.restParts != null -> "${formatClock(legend.restMinutes!!)} / ${legend.restParts} частей"
         legend.restMinutes != null -> formatClock(legend.restMinutes!!)
+        legend.restParts == null && legend.controlTimeMinutes != null && legend.safetyDeadline != null -> "00:00/0"
         else -> "—"
     }
     val cells = mutableListOf(Strings.legendRestValue to rest)
@@ -260,13 +262,15 @@ val LegendScreen = FC<LegendScreenProps> { props ->
         userLabel = props.userLabel
         onSignOut = props.onSignOut
         mobileTitle = Strings.legendTitle
-        mobileSubtitle = view?.let { it.number?.toString() ?: it.name.ifBlank { null } }
+        mobileSubtitle = view?.name?.takeIf(String::isNotBlank)
         navigationLabel = Strings.raceSectionsLabel
         mobileMenu = true
         navigation = view?.let { v ->
             RaceNavigation.create {
                 raceId = v.raceId
                 number = v.number
+                showChronicles = v.isArbiter
+                showPublicPage = v.publicPage
                 name = v.name
                 caption = listOfNotNull(v.startDate, Strings.phase(v.phase)).joinToString(" · ")
                 currentRoute = ConsoleRoute.Legend(v.raceId)
@@ -275,7 +279,15 @@ val LegendScreen = FC<LegendScreenProps> { props ->
         }
 
         Box {
-            sx { display = Display.flex; alignItems = AlignItems.center; justifyContent = if (desktop) "space-between".unsafeCast<web.cssom.JustifyContent>() else "flex-start".unsafeCast<web.cssom.JustifyContent>(); flexWrap = FlexWrap.wrap; gap = 12.px; marginBottom = if (desktop) 24.px else 0.px }
+            sx {
+                display = Display.flex
+                alignItems = AlignItems.center
+                justifyContent = web.cssom.JustifyContent.flexEnd
+                flexWrap = FlexWrap.wrap
+                maxWidth = if (desktop) 1080.px else 100.pct
+                gap = 12.px
+                marginBottom = if (desktop) 24.px else 12.px
+            }
             if (desktop) Typography {
                 component = react.dom.html.ReactHTML.h1
                 sx { fontSize = 28.px; fontWeight = integer(400); flexGrow = number(1.0) }
@@ -343,7 +355,6 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
     val restParts = draft.restParts
     val controlTimeMinutes = draft.controlTimeMinutes
     val safetyDeadline = draft.safetyDeadline
-    val arbiterText = draft.arbiterText
     val freeText = draft.freeText
     val mapUrl = draft.mapUrl
 
@@ -463,7 +474,7 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
             repositoryError = props.state.error?.let(Strings::consoleError).takeIf { props.state.errorSection == LegendSection.FINISH }
             this.editing = editing == LegendSection.FINISH
             editLabel = if (finishCp == null) Strings.fill else Strings.edit
-            onEdit = if (canEditBeforeStart) ({ store.requestEditSection(LegendSection.FINISH) }) else null
+            onEdit = if (canEditBeforeStart && view.checkpointsLoaded) ({ store.requestEditSection(LegendSection.FINISH) }) else null
             if (!isManager && editing != null) {
                 Box {
                     sx { padding = 16.px; color = rgb(0, 0, 0, 0.5) }
@@ -593,40 +604,32 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
             } else RestSummary { this.legend = legend; this.timeZone = view.timeZone; this.desktop = props.desktop; this.raceKind = view.kind }
         }
 
-        // ----- Arbiter text in legend -----
         LegendSectionCard {
-            title = Strings.legendArbiter
-            validationError = props.state.validationError.takeIf { props.state.validationSection == LegendSection.ARBITER }
-            repositoryError = props.state.error?.let(Strings::consoleError).takeIf { props.state.errorSection == LegendSection.ARBITER }
-            this.editing = editing == LegendSection.ARBITER
-            editLabel = if (arbiterText.isBlank()) Strings.fill else Strings.edit
-            onEdit = if (canEditBeforeStart) ({ store.requestEditSection(LegendSection.ARBITER) }) else null
-            if (!isManager && editing != null) {
-                Box {
-                    sx { padding = 16.px; color = rgb(0, 0, 0, 0.5) }
-                    +Strings.legendNotManagerText
+            title = if (view.arbiters.size > 1) Strings.arbiters else Strings.legendArbiter
+            this.editing = false
+            if (isManager) headerAction = Link.create {
+                href = ConsoleRoute.toHash(ConsoleRoute.RaceSettings(view.raceId))
+                onClick = { event ->
+                    event.preventDefault()
+                    store.requestNavigation(ConsoleRoute.RaceSettings(view.raceId), Strings.settings)
                 }
-            } else if (editing == LegendSection.ARBITER) {
-                LegendSectionBody {
-                    desktop = props.desktop
-                    LegendEditField {
-                        label = Strings.legendArbiterText
-                        value = arbiterText
-                        onChange = { store.editDraft { copy(arbiterText = it) }; store.markDirty(LegendSection.ARBITER) }
-                        fullWidth = true
-                        multiline = true
-                        rows = 3
-                        helperText = Strings.legendArbiterTextHelper
-                    }
-                    LegendSectionActions {
-                        dirty = true
-                        onSave = { store.saveArbiterText(arbiterText) }
-                        onDiscard = {
-                            store.resetDraft(LegendSection.ARBITER)
+                asDynamic().underline = "always"
+                sx { fontSize = 13.px; fontWeight = integer(500); lineHeight = number(1.75) }
+                +Strings.addArbiterInSettings
+            }
+            SummaryBody {
+                if (view.arbiters.isEmpty()) +Strings.legendNotFilled
+                view.arbiters.forEachIndexed { index, arbiter ->
+                    Box {
+                        key = Key(index.toString())
+                        sx { paddingTop = if (index == 0) 0.px else 12.px }
+                        if (arbiter.name.isNotBlank()) Typography { +arbiter.name }
+                        arbiter.contact?.takeIf(String::isNotBlank)?.let { contact ->
+                            Typography { +contact }
                         }
                     }
                 }
-            } else if (legend.arbiterText.isNotBlank()) SummaryBody { +legend.arbiterText } else SummaryBody { +Strings.legendNotFilled }
+            }
         }
 
         // ----- Additional info -----
@@ -661,7 +664,12 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
                         }
                     }
                 }
-            } else if (freeText.isNotBlank()) SummaryBody { +freeText } else EmptyLegendSummary()
+            } else if (freeText.isNotBlank()) SummaryBody {
+                Box {
+                    sx { whiteSpace = "pre-wrap".unsafeCast<web.cssom.WhiteSpace>() }
+                    +freeText
+                }
+            } else EmptyLegendSummary()
         }
 
         // ----- Map -----
@@ -670,8 +678,8 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
             validationError = props.state.validationError.takeIf { props.state.validationSection == LegendSection.MAP }
             repositoryError = props.state.error?.let(Strings::consoleError).takeIf { props.state.errorSection == LegendSection.MAP }
             this.editing = editing == LegendSection.MAP
-            editLabel = null
-            onEdit = null
+            editLabel = if (mapUrl.isBlank()) Strings.fill else Strings.edit
+            onEdit = if (canEditBeforeStart) ({ store.requestEditSection(LegendSection.MAP) }) else null
             if (canEditBeforeStart && editing == LegendSection.MAP) {
                 LegendSectionBody {
                     desktop = props.desktop
@@ -690,21 +698,8 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
                         onDiscard = { store.resetDraft(LegendSection.MAP) }
                     }
                 }
-            } else if (!legend.mapUrl.isNullOrBlank()) {
-                LegendSectionBody { desktop = props.desktop
-                    Typography { sx { fontSize = 14.px }; +legend.mapUrl.orEmpty() }
-                    if (canEditBeforeStart) Button {
-                        variant = ButtonVariant.outlined
-                        onClick = { store.requestEditSection(LegendSection.MAP) }
-                        +Strings.edit
-                    }
-                }
-            } else if (canEditBeforeStart) LegendSectionBody { desktop = props.desktop
-                Button {
-                    variant = ButtonVariant.outlined
-                    onClick = { store.requestEditSection(LegendSection.MAP) }
-                    +Strings.fill
-                }
+            } else if (mapUrl.isNotBlank()) {
+                SummaryBody { +mapUrl }
             } else EmptyLegendSummary()
         }
 
@@ -741,6 +736,7 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
 private external interface LegendSectionCardProps : PropsWithChildren {
     var title: String
     var editLabel: String?
+    var headerAction: ReactNode?
     var onEdit: (() -> Unit)?
     var editing: Boolean
     var validationError: String?
@@ -767,6 +763,7 @@ private val LegendSectionCard = FC<LegendSectionCardProps> { props ->
                 sx { fontSize = 18.px; fontWeight = integer(500); lineHeight = number(1.4); flexGrow = number(1.0) }
                 +props.title
             }
+            props.headerAction?.let { +it }
             if (!props.editing && props.onEdit != null && props.editLabel != null) Button {
                 variant = if (props.onEdit != null) ButtonVariant.text else ButtonVariant.outlined
                 size = Size.small
@@ -774,11 +771,10 @@ private val LegendSectionCard = FC<LegendSectionCardProps> { props ->
                 +props.editLabel!!
             }
         }
-        Box {
-            sx { minHeight = if (props.editing) 52.px else 0.px; visibility = if (props.validationError != null) web.cssom.Visibility.visible else web.cssom.Visibility.hidden }
-            if (props.validationError != null) Alert {
+        props.validationError?.let { error ->
+            Alert {
                 severity = "error".unsafeCast<mui.system.Union>()
-                +props.validationError!!
+                +error
             }
         }
         +props.children
@@ -825,7 +821,7 @@ private val LegendSectionActions = FC<LegendSectionActionsProps> { props ->
     }
 }
 
-private external interface LegendEditFieldProps : Props {
+internal external interface LegendEditFieldProps : Props {
     var label: String
     var value: String
     var onChange: (String) -> Unit
@@ -847,7 +843,7 @@ private external interface LegendEditFieldProps : Props {
     var onBlur: (() -> Unit)?
 }
 
-private val LegendEditField = FC<LegendEditFieldProps> { props ->
+internal val LegendEditField = FC<LegendEditFieldProps> { props ->
     val (advanceDate, setAdvanceDate) = useState(false)
     val (pickerOpen, setPickerOpen) = useState(false)
     val calendarDraft = props.calendarDateDraft.orEmpty()
@@ -1377,7 +1373,7 @@ private val LegendDialogs = FC<LegendDialogsProps> { props ->
     val state = props.state
 
     // Unsaved changes dialog
-    (state.dialog as? LegendDialog.UnsavedBlock)?.let {
+    (state.dialog as? LegendDialog.UnsavedBlock)?.let { dialog ->
         Dialog {
             open = true
             onClose = { _, _ -> store.stayOnSection() }
@@ -1386,16 +1382,14 @@ private val LegendDialogs = FC<LegendDialogsProps> { props ->
             DialogTitle { +Strings.unsavedChangesTitle }
             DialogContent {
                 Box { sx { paddingTop = 16.px; paddingBottom = 16.px } }
-                val from = store.pendingFromSection?.let { LegendSection.displayName(it) } ?: ""
-                val to = store.pendingToSection?.let { LegendSection.displayName(it) } ?: ""
-                Typography { +Strings.unsavedChangesText(from, to) }
+                Typography { +Strings.unsavedChangesText(LegendSection.displayName(dialog.from), dialog.to) }
             }
             DialogActions {
                 Button { onClick = { store.stayOnSection() }; +Strings.stay }
-                Button { onClick = { store.discardSection(store.pendingFromSection ?: "") }; +Strings.discard }
+                Button { onClick = { store.discardSection(dialog.from) }; +Strings.discard }
                 Button {
                     variant = ButtonVariant.contained
-                    onClick = { store.saveSection(store.pendingFromSection ?: "") }
+                    onClick = { store.saveSection() }
                     +Strings.save
                 }
             }

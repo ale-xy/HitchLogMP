@@ -29,6 +29,7 @@ import org.gmautostop.hitchlogmp.domain.logic.parseCoordinates
 import org.gmautostop.hitchlogmp.domain.logic.sortCheckpointsForLegend
 import org.gmautostop.hitchlogmp.domain.logic.isHttpUrl
 import org.gmautostop.hitchlogmp.domain.logic.zone
+import org.gmautostop.hitchlogmp.domain.model.race.ArbiterInfo
 import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
 import org.gmautostop.hitchlogmp.domain.model.race.FINISH_CODE
 import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
@@ -44,12 +45,12 @@ import kotlin.time.Instant
 import kotlin.time.Duration.Companion.minutes
 
 /**
- * Legend editing screen. Sections: Start, Checkpoints, Finish, Closures, Rest/KVP/SB, Arbiter, Additional info, Map.
+ * Legend editing screen. Sections: Start, Checkpoints, Finish, Closures, Rest/KVP/SB, Additional info, Map. The arbiter section is read-only.
  * Each section can be dirty independently; leaving a dirty section shows a confirmation dialog.
  * LegendText dialog generates plain text from the structured legend.
  */
 sealed interface LegendDialog {
-    data object UnsavedBlock : LegendDialog
+    data class UnsavedBlock(val from: String, val to: String) : LegendDialog
     data class LegendText(val text: String) : LegendDialog
     data class ConfirmChanges(val participants: List<Participant>) : LegendDialog
 }
@@ -92,7 +93,6 @@ data class LegendDraft(
     val safetyDeadlineText: String,
     val restTimeText: String,
     val controlTimeHoursText: String,
-    val arbiterText: String,
     val freeText: String,
     val mapUrl: String,
     val finishDescription: String,
@@ -117,15 +117,19 @@ data class LegendView(
     val startDate: String?,
     val startAt: Instant?,
     val legend: Legend,
+    val arbiters: List<ArbiterInfo>,
     val checkpoints: List<Checkpoint>,
     /** Whether the user is a manager (creator or arbiter). */
     val isManager: Boolean,
     val hasStarted: Boolean,
+    val isArbiter: Boolean,
     /** Effective race phase for the header caption. */
     val phase: RacePhase,
     /** Race time zone (IANA ID). */
     val timeZone: String,
     val kind: org.gmautostop.hitchlogmp.domain.model.race.RaceKind,
+    val publicPage: Boolean = false,
+    val checkpointsLoaded: Boolean = true,
 )
 
 /** Section keys for dirty tracking. */
@@ -135,10 +139,9 @@ object LegendSection {
     const val FINISH = "finish"
     const val CLOSURES = "closures"
     const val REST = "rest"
-    const val ARBITER = "arbiter"
     const val ADDITIONAL = "additional"
     const val MAP = "map"
-    val all = listOf(START, CHECKPOINTS, FINISH, CLOSURES, REST, ARBITER, ADDITIONAL, MAP)
+    val all = listOf(START, CHECKPOINTS, FINISH, CLOSURES, REST, ADDITIONAL, MAP)
 
     /** Display name for each section, used in the unsaved changes dialog. */
     fun displayName(section: String): String = when (section) {
@@ -147,7 +150,6 @@ object LegendSection {
         FINISH -> Strings.legendFinish
         CLOSURES -> Strings.legendClosures
         REST -> Strings.legendRest
-        ARBITER -> Strings.legendArbiter
         ADDITIONAL -> Strings.legendAdditional
         MAP -> Strings.legendMap
         else -> section
@@ -174,7 +176,6 @@ class LegendStore(
     private var race: Race? = null
     /** Latest checkpoints as read, for the view. */
     private var checkpoints: List<Checkpoint>? = null
-    private var cachedDraft: LegendDraft? = null
     private var routeAfterSave: ConsoleRoute? = null
     private var editAfterSave: String? = null
     private var pendingSave: PendingSave? = null
@@ -193,24 +194,27 @@ class LegendStore(
                 val isManager = r.isManager(uid)
                 val loadedCheckpoints = (checkpointsResponse as? Response.Success<List<Checkpoint>>)?.data ?: emptyList()
                 val sortedCps = sortCheckpointsForLegend(loadedCheckpoints)
-                val draft = uiState.draft ?: cachedDraft ?: r.toLegendDraft(loadedCheckpoints).also { cachedDraft = it }
                 LegendContent.Loaded(LegendView(
                     raceId = r.id,
-                    number = r.number,
+                    number = r.displayNumber,
                     name = r.name.trim(),
                     startDate = r.startAt?.formatDate(r.zone()),
                     startAt = r.startAt,
                     legend = r.legend,
+                    arbiters = r.publicArbiters,
                     checkpoints = sortedCps,
                     isManager = isManager,
                     hasStarted = r.hasStarted(time),
+                    isArbiter = r.isArbiter(uid),
                     phase = effectiveStatus(r, time),
                     timeZone = r.timeZone,
                     kind = r.kind,
+                    publicPage = r.publicPage,
+                    checkpointsLoaded = checkpointsResponse is Response.Success,
                 ))
             }
         }
-        uiState.copy(content = content, draft = uiState.draft ?: cachedDraft ?: (raceResponse as? Response.Success<Race>)?.data?.toLegendDraft(checkpoints ?: emptyList()))
+        uiState.copy(content = content, draft = uiState.draft ?: (raceResponse as? Response.Success<Race>)?.data?.toLegendDraft(checkpoints.orEmpty()))
     }.stateIn(scope, SharingStarted.Eagerly, LegendState())
 
     fun dismissError() = ui.update { it.copy(error = null) }
@@ -234,7 +238,14 @@ class LegendStore(
     }
 
     fun editSection(section: String) {
-        if (canEdit(section)) ui.update { it.copy(editingSection = section, touchedFields = emptySet()) }
+        if (!canEdit(section)) return
+        ui.update { current ->
+            if (section == LegendSection.FINISH && checkpoints == null) return@update current
+            val draft = if (section == LegendSection.FINISH && current.dirty[section] != true) {
+                (current.draft ?: state.value.draft)?.withFinish(checkpoints.orEmpty())
+            } else current.draft
+            current.copy(draft = draft, editingSection = section, touchedFields = emptySet())
+        }
     }
 
     private fun Race.hasStarted(time: Instant) = startAt?.let { it <= time } == true
@@ -265,10 +276,8 @@ class LegendStore(
 
     fun editDraft(edit: LegendDraft.() -> LegendDraft) {
         ui.update { state ->
-            val draft = state.draft ?: cachedDraft ?: return@update state
-            draft.edit().also { cachedDraft = it }.let {
-                state.copy(draft = it, validationError = null, validationSection = null, validationField = null)
-            }
+            val draft = state.draft ?: this.state.value.draft ?: return@update state
+            state.copy(draft = draft.edit(), validationError = null, validationSection = null, validationField = null)
         }
     }
 
@@ -278,10 +287,9 @@ class LegendStore(
         editDraft { when (section) {
             LegendSection.START -> copy(startAt = base.startAt, startDateText = base.startDateText, startTimeText = base.startTimeText, startPlace = base.startPlace, startType = base.startType, startCoords = base.startCoords)
             LegendSection.CHECKPOINTS -> copy(checkpointDrafts = emptyMap(), addingCheckpoint = false, deletedCheckpointIds = emptySet())
-            LegendSection.FINISH -> copy(finishDescription = base.finishDescription, finishCoordinates = base.finishCoordinates, finishMode = base.finishMode)
+            LegendSection.FINISH -> withFinish(checkpoints.orEmpty())
             LegendSection.CLOSURES -> copy(closures = base.closures, closuresNote = base.closuresNote)
             LegendSection.REST -> copy(restMinutes = base.restMinutes, restTimeText = base.restTimeText, restParts = base.restParts, restPartsText = base.restPartsText, controlTimeMinutes = base.controlTimeMinutes, controlTimeHoursText = base.controlTimeHoursText, safetyDeadline = base.safetyDeadline, safetyDeadlineText = base.safetyDeadlineText)
-            LegendSection.ARBITER -> copy(arbiterText = base.arbiterText)
             LegendSection.ADDITIONAL -> copy(freeText = base.freeText)
             LegendSection.MAP -> copy(mapUrl = base.mapUrl)
             else -> this
@@ -388,7 +396,6 @@ class LegendStore(
             LegendSection.FINISH -> saveFinish(draft.finishDescription, draft.finishCoordinates, draft.finishMode)
             LegendSection.CLOSURES -> saveClosures(draft.closures, draft.closuresNote)
             LegendSection.REST -> saveRestFromDraft(draft)
-            LegendSection.ARBITER -> saveArbiterText(draft.arbiterText)
             LegendSection.ADDITIONAL -> saveAdditional(draft.freeText)
             LegendSection.MAP -> saveMap(draft.mapUrl)
             LegendSection.CHECKPOINTS -> saveCheckpoints()
@@ -396,7 +403,7 @@ class LegendStore(
     }
 
     fun saveStartFromDraft() {
-        val draft = state.value.draft ?: cachedDraft ?: return
+        val draft = state.value.draft ?: return
         saveStartFromDraft(draft)
     }
 
@@ -413,7 +420,7 @@ class LegendStore(
     }
 
     fun saveRestFromDraft() {
-        val draft = state.value.draft ?: cachedDraft ?: return
+        val draft = state.value.draft ?: return
         saveRestFromDraft(draft)
     }
 
@@ -482,16 +489,11 @@ class LegendStore(
             onDiscard() // No unsaved changes, just leave
             return
         }
-        ui.update { it.copy(dialog = LegendDialog.UnsavedBlock) }
-        // Store callbacks in a temporary way - we'll handle via the dialog actions
         pendingLeave = LeaveCallbacks(onStay, onDiscard, onSave)
-        pendingFromSection = fromSection
-        pendingToSection = toSection
+        ui.update { it.copy(dialog = LegendDialog.UnsavedBlock(fromSection, toSection)) }
     }
 
     internal var pendingLeave: LeaveCallbacks? = null
-    internal var pendingFromSection: String? = null
-    internal var pendingToSection: String? = null
 
     internal data class LeaveCallbacks(
         val onStay: () -> Unit,
@@ -515,17 +517,15 @@ class LegendStore(
     }
 
     /** Called when user saves the section before leaving. */
-    fun saveSection(section: String) {
-        val onLeave = pendingLeave?.onLeave
+    fun saveSection() {
+        val save = pendingLeave?.onLeave ?: return
         clearPending()
         closeDialog()
-        onLeave?.invoke()
+        save()
     }
 
     private fun clearPending() {
         pendingLeave = null
-        pendingFromSection = null
-        pendingToSection = null
     }
 
     /** Opens the LegendText dialog with the generated text. */
@@ -661,11 +661,6 @@ class LegendStore(
         }
     }
 
-    /** Saves the Arbiter text block. */
-    fun saveArbiterText(arbiterText: String) {
-        changeLegend(LegendSection.ARBITER) { copy(arbiterText = arbiterText.trim()) }
-    }
-
     /** Saves the Additional info block. */
     fun saveAdditional(freeText: String) {
         val section = LegendSection.ADDITIONAL
@@ -691,7 +686,6 @@ class LegendStore(
             if (section == LegendSection.START || section == LegendSection.REST) {
                 race?.let { current ->
                     val refreshed = change(current).toLegendDraft(checkpoints.orEmpty())
-                    cachedDraft = refreshed
                     ui.update { it.copy(draft = refreshed) }
                 }
             }
@@ -702,8 +696,16 @@ class LegendStore(
         }
     }
 
-    private fun Race.toLegendDraft(checkpoints: List<Checkpoint>): LegendDraft {
+    private fun LegendDraft.withFinish(checkpoints: List<Checkpoint>): LegendDraft {
         val finish = checkpoints.firstOrNull { it.code == FINISH_CODE }
+        return copy(
+            finishDescription = finish?.description.orEmpty(),
+            finishCoordinates = finish?.coordinates.orEmpty(),
+            finishMode = finish?.finishMode ?: FinishMode.CONDITION,
+        )
+    }
+
+    private fun Race.toLegendDraft(checkpoints: List<Checkpoint>): LegendDraft {
         return LegendDraft(
             startAt = startAt,
             startDateText = startAt?.let { it.toLocalDateTime(TimeZone.of(timeZone)).date.toString() }.orEmpty(),
@@ -721,13 +723,12 @@ class LegendStore(
             safetyDeadlineText = legend.safetyDeadline?.let { it.toLocalDateTime(TimeZone.of(timeZone)).toString().take(16) }.orEmpty(),
             restTimeText = legend.restMinutes?.let { "${it / 60}:${(it % 60).pad2()}" }.orEmpty(),
             controlTimeHoursText = legend.controlTimeMinutes?.let { "${it / 60}:${(it % 60).toString().padStart(2, '0')}" }.orEmpty(),
-            arbiterText = legend.arbiterText,
             freeText = legend.freeText,
             mapUrl = legend.mapUrl.orEmpty(),
-            finishDescription = finish?.description.orEmpty(),
-            finishCoordinates = finish?.coordinates.orEmpty(),
-            finishMode = finish?.finishMode ?: FinishMode.CONDITION,
-        )
+            finishDescription = "",
+            finishCoordinates = "",
+            finishMode = FinishMode.CONDITION,
+        ).withFinish(checkpoints)
     }
 
     private fun parseLocalDateTime(dateText: String, timeText: String, zone: TimeZone?): Instant? = try {

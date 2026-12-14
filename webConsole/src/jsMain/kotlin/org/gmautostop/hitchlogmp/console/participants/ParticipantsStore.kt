@@ -175,7 +175,7 @@ class ParticipantsStore(
                         current.copy(leader = current.leader.copy(searching = false))
                     } else current.copy(leader = current.leader.copy(
                         searching = false,
-                        found = owner?.let { FoundAccount(it.uid, it.displayName, "Email") },
+                        found = owner?.let { FoundAccount(it.uid, it.displayName, "Email", isArbiter = race?.isArbiter(it.uid) == true) },
                         notFound = owner == null,
                         alreadyLinked = alreadyLinked,
                         linking = false,
@@ -193,6 +193,13 @@ class ParticipantsStore(
             crew.id != editingId && crew.members.any { it.uid in accounts }
         }
 
+    private fun hasArbiterConflict(accounts: List<String>): Boolean {
+        val arbiters = race?.arbiters.orEmpty()
+        if (accounts.none { it in arbiters }) return false
+        ui.update { it.copy(error = ConsoleError.AlreadyArbiter) }
+        return true
+    }
+
     private fun CrewNewForm.selectedAccounts(): List<String> =
         listOfNotNull(leader, follower, secondFollower).mapNotNull { member ->
             if (member.linkRequested) member.found?.uid else null
@@ -203,6 +210,7 @@ class ParticipantsStore(
         val member = form.leader
         val account = member.found ?: return
         if (!member.canLink || form.chronicleMode == ChronicleMode.PAPER) return
+        if (hasArbiterConflict(listOf(account.uid))) return
         if (!accountsAvailable(form.selectedAccounts() + account.uid)) {
             editCrewNew { it.copy(leader = member.copy(found = null, alreadyLinked = true)) }
             return
@@ -218,6 +226,7 @@ class ParticipantsStore(
         val member = form.follower ?: return
         val account = member.found ?: return
         if (!member.canLink || form.chronicleMode == ChronicleMode.PAPER) return
+        if (hasArbiterConflict(listOf(account.uid))) return
         if (!accountsAvailable(form.selectedAccounts() + account.uid)) {
             editCrewNew { it.copy(follower = member.copy(found = null, alreadyLinked = true)) }
             return
@@ -267,7 +276,7 @@ class ParticipantsStore(
                         current.copy(follower = currentFollower?.copy(searching = false))
                     } else current.copy(follower = currentFollower.copy(
                         searching = false,
-                        found = owner?.let { FoundAccount(it.uid, it.displayName, "Email") },
+                        found = owner?.let { FoundAccount(it.uid, it.displayName, "Email", isArbiter = race?.isArbiter(it.uid) == true) },
                         notFound = owner == null,
                         alreadyLinked = alreadyLinked,
                         linking = false,
@@ -305,7 +314,7 @@ class ParticipantsStore(
                 if (form.chronicleMode == ChronicleMode.PAPER || member?.codeNormalized != normalized) {
                     form.copy(secondFollower = member?.copy(searching = false))
                 } else form.copy(
-                    secondFollower = member.copy(searching = false, linking = false, found = owner?.let { FoundAccount(it.uid, it.displayName, "Email") }, notFound = result is Response.Success && owner == null, alreadyLinked = linked),
+                    secondFollower = member.copy(searching = false, linking = false, found = owner?.let { FoundAccount(it.uid, it.displayName, "Email", isArbiter = race?.isArbiter(it.uid) == true) }, notFound = result is Response.Success && owner == null, alreadyLinked = linked),
                 )
             }
         }
@@ -315,6 +324,7 @@ class ParticipantsStore(
         val member = form.secondFollower ?: return
         val account = member.found ?: return
         if (!member.canLink || form.chronicleMode == ChronicleMode.PAPER) return
+        if (hasArbiterConflict(listOf(account.uid))) return
         if (!accountsAvailable(form.selectedAccounts() + account.uid)) {
             editCrewNew { it.copy(secondFollower = member.copy(found = null, alreadyLinked = true)) }
             return
@@ -329,6 +339,7 @@ class ParticipantsStore(
     fun confirmCrewNew() {
         val form = crewNewForm() ?: return
         if (!form.canSave) return
+        if (hasArbiterConflict(form.selectedAccounts())) return
         if (!accountsAvailable(form.selectedAccounts())) {
             ui.update { it.copy(error = ConsoleError.Other(Strings.accountAlreadyLinkedToRace)) }
             return
@@ -494,7 +505,7 @@ class ParticipantsStore(
                         current.copy(leader = current.leader.copy(searching = false))
                     } else current.copy(leader = current.leader.copy(
                         searching = false,
-                        found = owner?.let { FoundAccount(it.uid, it.displayName, "Email") },
+                        found = owner?.let { FoundAccount(it.uid, it.displayName, "Email", isArbiter = race?.isArbiter(it.uid) == true) },
                         notFound = owner == null,
                         alreadyLinked = alreadyLinked,
                     ))
@@ -515,6 +526,7 @@ class ParticipantsStore(
         val member = form.leader
         val account = member.found ?: return
         if (!member.canLink || form.chronicleMode == ChronicleMode.PAPER) return
+        if (hasArbiterConflict(listOf(account.uid))) return
         if (!accountsAvailable(form.selectedAccounts() + account.uid, form.participantId)) {
             editCrewAccounts { it.copy(leader = member.copy(found = null, alreadyLinked = true)) }
             return
@@ -572,7 +584,7 @@ class ParticipantsStore(
                         current.copy(follower = currentFollower?.copy(searching = false))
                     } else current.copy(follower = currentFollower.copy(
                         searching = false,
-                        found = owner?.let { FoundAccount(it.uid, it.displayName, "Email") },
+                        found = owner?.let { FoundAccount(it.uid, it.displayName, "Email", isArbiter = race?.isArbiter(it.uid) == true) },
                         notFound = owner == null,
                         alreadyLinked = alreadyLinked,
                     ))
@@ -588,6 +600,7 @@ class ParticipantsStore(
         val member = form.follower ?: return
         val account = member.found ?: return
         if (!member.canLink || form.chronicleMode == ChronicleMode.PAPER) return
+        if (hasArbiterConflict(listOf(account.uid))) return
         if (!accountsAvailable(form.selectedAccounts() + account.uid, form.participantId)) {
             editCrewAccounts { it.copy(follower = member.copy(found = null, alreadyLinked = true)) }
             return
@@ -638,7 +651,7 @@ class ParticipantsStore(
                 if (current.chronicleMode == ChronicleMode.PAPER || member?.codeNormalized != normalized) {
                     current.copy(secondFollower = member?.copy(searching = false))
                 } else current.copy(
-                    secondFollower = member.copy(searching = false, found = owner?.let { FoundAccount(it.uid, it.displayName, "Email") }, notFound = result is Response.Success && owner == null, alreadyLinked = linked),
+                    secondFollower = member.copy(searching = false, found = owner?.let { FoundAccount(it.uid, it.displayName, "Email", isArbiter = race?.isArbiter(it.uid) == true) }, notFound = result is Response.Success && owner == null, alreadyLinked = linked),
                 )
             }
         }
@@ -648,6 +661,7 @@ class ParticipantsStore(
         val member = form.secondFollower ?: return
         val account = member.found ?: return
         if (!member.canLink || form.chronicleMode == ChronicleMode.PAPER) return
+        if (hasArbiterConflict(listOf(account.uid))) return
         if (!accountsAvailable(form.selectedAccounts() + account.uid, form.participantId)) {
             editCrewAccounts { it.copy(secondFollower = member.copy(found = null, alreadyLinked = true)) }
             return
@@ -670,6 +684,7 @@ class ParticipantsStore(
     fun confirmCrewAccounts() {
         val form = crewAccountsForm() ?: return
         if (!form.canSave) return
+        if (hasArbiterConflict(form.selectedAccounts())) return
         if (!accountsAvailable(form.selectedAccounts(), form.participantId)) {
             ui.update { it.copy(error = ConsoleError.Other(Strings.accountAlreadyLinkedToRace)) }
             return

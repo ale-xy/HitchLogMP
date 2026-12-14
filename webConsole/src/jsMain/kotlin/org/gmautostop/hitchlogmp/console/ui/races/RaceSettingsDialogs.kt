@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.console.ui.races
 
+import mui.material.Alert
 import mui.material.Box
 import mui.material.Button
 import mui.material.ButtonColor
@@ -152,6 +153,12 @@ private val AddArbiterFields = FC<AddArbiterFieldsProps> { props ->
             flexDirection = FlexDirection.column
             gap = 16.px
             paddingTop = 8.px
+        }
+        form.error?.let { error ->
+            Alert {
+                severity = "error".unsafeCast<mui.system.Union>()
+                +Strings.consoleError(error)
+            }
         }
         Box {
             sx { display = Display.flex; gap = 8.px; alignItems = AlignItems.flexStart }

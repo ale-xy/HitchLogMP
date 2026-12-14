@@ -98,7 +98,7 @@ class RacesMappingTest {
 
     @Test fun unsupportedContactPreservesOriginalTextWithoutLink() {
         val text = "Спросить у арбитра 1234567"
-        val arbiter = detail(Race(arbiterInfo = mapOf("a" to ArbiterInfo("Аня", text)))).legend.arbiters.single()
+        val arbiter = detail(Race(arbiters = listOf("a"), arbiterInfo = mapOf("a" to ArbiterInfo("Аня", text)))).legend.arbiters.single()
         assertEquals(text, arbiter.contact)
         assertEquals(null, arbiter.uri)
     }

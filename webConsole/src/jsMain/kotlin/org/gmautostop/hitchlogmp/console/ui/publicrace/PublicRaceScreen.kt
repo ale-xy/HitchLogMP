@@ -21,7 +21,7 @@ import org.gmautostop.hitchlogmp.domain.model.race.PublicRaceSnapshot
 import org.gmautostop.hitchlogmp.domain.model.race.RaceKind
 import react.FC
 import react.Props
-import react.dom.html.ReactHTML.img
+import org.gmautostop.hitchlogmp.console.ui.LogoIcon
 import react.useEffect
 import web.cssom.AlignItems
 import web.cssom.Color
@@ -67,12 +67,7 @@ val PublicRaceScreen = FC<PublicRaceScreenProps> { props ->
 private val PublicBrand = FC<Props> {
     Box {
         sx { display = Display.flex; alignItems = AlignItems.center; gap = 8.px }
-        img {
-            src = "favicon.png"
-            alt = ""
-            width = 32.0
-            height = 32.0
-        }
+        LogoIcon { size = 32.0 }
         Typography { sx { fontSize = 14.px }; +Strings.publicBrand }
     }
 }
@@ -112,7 +107,7 @@ private val PublicRaceContent = FC<PublicRaceContentProps> { props ->
             Box { sx { maxWidth = 1080.px; marginLeft = "auto".unsafeCast<web.cssom.MarginLeft>(); marginRight = "auto".unsafeCast<web.cssom.MarginRight>() }; Box { sx { marginBottom = 20.px }; PublicBrand {} } }
             Box {
                 sx { maxWidth = 1080.px; marginLeft = "auto".unsafeCast<web.cssom.MarginLeft>(); marginRight = "auto".unsafeCast<web.cssom.MarginRight>(); display = Display.flex; alignItems = AlignItems.flexEnd; flexWrap = FlexWrap.wrap; gap = (if (desktop) "16px 32px" else "8px").unsafeCast<Gap>() }
-                race.number?.let { Typography { sx { color = Color("#FFCC00"); fontSize = (if (desktop) 88 else 48).px; lineHeight = number(0.9); fontWeight = integer(700) }; +it.toString() } }
+                race.displayNumber?.let { Typography { sx { color = Color("#FFCC00"); fontSize = (if (desktop) 88 else 48).px; lineHeight = number(0.9); fontWeight = integer(700) }; +it.toString() } }
                 Box {
                     sx { display = Display.flex; flexDirection = FlexDirection.column; gap = 6.px; flex = "1 1 300px".unsafeCast<Flex>() }
                     Typography { sx { fontSize = (if (desktop) 32 else 22).px; fontWeight = integer(500); lineHeight = number(1.2) }; +Strings.publicRaceHeading }
@@ -173,7 +168,16 @@ private val LegendCard = FC<LegendCardProps> { props ->
         }
         s.checkpoints.firstOrNull { it.code == "Ф" }?.let { cp -> LegendRow { label = Strings.legendFinish; value = cp.description; this.desktop = desktop } }
         if (legend.closures.isNotEmpty()) LegendRow { label = Strings.legendClosures; value = legend.closures.joinToString("\n") { "• $it" } + legend.closuresNote.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty(); this.desktop = desktop }
-        legend.restMinutes?.let { minutes -> LegendRow { label = Strings.legendRestValue; value = "${minutes / 60}:${(minutes % 60).toString().padStart(2, '0')}" + legend.restParts?.let { parts -> "/$parts" }.orEmpty(); this.desktop = desktop } }
+        val rest = legend.restMinutes
+        if (rest != null) LegendRow {
+            label = Strings.legendRestValue
+            value = "${rest / 60}:${(rest % 60).toString().padStart(2, '0')}" + legend.restParts?.let { "/$it" }.orEmpty()
+            this.desktop = desktop
+        } else if (legend.restParts == null && legend.controlTimeMinutes != null && legend.safetyDeadline != null) LegendRow {
+            label = Strings.legendRestValue
+            value = "00:00/0"
+            this.desktop = desktop
+        }
         legend.controlTimeMinutes?.let { minutes -> LegendRow { label = Strings.legendControlTimePair; value = if (minutes % 60 == 0) Strings.publicControlTimeHours.replace("%d", (minutes / 60).toString()) else "${minutes / 60}:${(minutes % 60).toString().padStart(2, '0')}"; this.desktop = desktop } }
         legend.safetyDeadline?.let { instant -> LegendRow { label = Strings.legendSafetyValue; value = "${formatTime(instant, zone)} ${formatDate(instant, zone)}"; this.desktop = desktop } }
         if (legend.mapFile != null || legend.mapUrl != null) Box { sx { padding = 14.px; backgroundColor = Color("#F8F9FF"); display = Display.flex; flexWrap = FlexWrap.wrap; alignItems = AlignItems.center; gap = 20.px }
@@ -235,7 +239,7 @@ external interface GroupCaptionProps : Props { var text: String }
 private val CheckpointRow = FC<CheckpointProps> { props ->
     Box { sx { display = Display.flex; alignItems = AlignItems.flexStart; gap = if (props.desktop) 14.px else 12.px; padding = (if (props.desktop) "8px 20px 8px 156px" else "6px 14px 6px 90px").unsafeCast<Padding>(); fontSize = (if (props.desktop) 15 else 14).px; lineHeight = number(1.45) }
         Box { sx { display = Display.inlineFlex; alignItems = AlignItems.center; justifyContent = JustifyContent.center; minWidth = (if (props.desktop) 40 else 38).px; height = (if (props.desktop) 32 else 30).px; padding = "0 6px".unsafeCast<Padding>(); borderRadius = 4.px; backgroundColor = Color("#1A3A8F"); color = Color("#fff"); fontWeight = integer(700); fontSize = (if (props.desktop) 14 else 13).px; flexShrink = number(0.0) }; +props.checkpoint.code }
-        Typography { +props.checkpoint.description }
+        Typography { sx { whiteSpace = web.cssom.WhiteSpace.preWrap }; +props.checkpoint.description }
     }
 }
 external interface CheckpointProps : Props { var checkpoint: Checkpoint; var desktop: Boolean }

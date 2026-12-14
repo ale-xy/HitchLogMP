@@ -18,7 +18,7 @@ class PublicRaceStoreTest {
 
     @Test
     fun snapshotLoadsFromThePublicRaceDocument() = runTest {
-        val snapshot = PublicRaceSnapshot("r1", PublicRaceInfo(number = 185), updatedAt = Instant.fromEpochSeconds(10))
+        val snapshot = PublicRaceSnapshot("r1", PublicRaceInfo(name = "Гонка №185"), updatedAt = Instant.fromEpochSeconds(10))
         repository.publicRace.value = Response.Success(snapshot)
 
         val state = store.observe("r1").first { it !is PublicRaceState.Loading }

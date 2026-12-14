@@ -45,7 +45,7 @@ class RaceChronicleUiTest {
     fun listCombinesPartnerRaceLogsAndAddsRaceTitleChip() {
         val personal = HitchLog(id = "personal", userId = "me")
         val raceLog = HitchLog(id = "race", userId = "partner", raceId = "r1")
-        val race = Race(id = "r1", number = 187)
+        val race = Race(id = "r1", name = "Гонка №187")
 
         val state = mapChronicles(
             personal = Response.Success(listOf(personal)),

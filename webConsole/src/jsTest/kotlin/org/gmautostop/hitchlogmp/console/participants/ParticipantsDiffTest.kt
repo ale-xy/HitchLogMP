@@ -27,7 +27,6 @@ class ParticipantsDiffTest {
     private fun makeRace(participantsPublishedAt: Instant? = null): Race {
         return Race(
             id = "race1",
-            number = 1,
             name = "Test Race",
             startAt = baseInstant + 1.days,
             createdBy = "user1",

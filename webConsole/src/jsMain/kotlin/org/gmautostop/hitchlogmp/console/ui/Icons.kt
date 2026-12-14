@@ -87,9 +87,10 @@ val GoogleIcon = FC<IconProps> { props ->
 }
 
 /** «Гонки» in the menu. */
-val FlagIcon = strokeIcon(20.0) { path { d = "M5 21V4M5 4h12l-2 4 2 4H5" } }
 
 /** «Все гонки» in the race menu. */
+val PreviousIcon = strokeIcon(22.0) { path { d = "M15 18l-6-6 6-6" } }
+val NextIcon = strokeIcon(22.0) { path { d = "M9 18l6-6-6-6" } }
 val BackIcon = strokeIcon(20.0) { path { d = "M19 12H5M11 6l-6 6 6 6" } }
 
 /** «Настройки» in the race menu. */
@@ -129,4 +130,9 @@ val CopyIcon = strokeIcon(18.0) {
 val PeopleIcon = strokeIcon(20.0) {
     circle { cx = 9.0; cy = 8.0; r = 3.5 }
     path { d = "M2 20c0-3.5 3-6 7-6s7 2.5 7 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2.5.6 4 2.8 4 6" }
+}
+
+val PublicPageIcon = strokeIcon(20.0) {
+    path { d = "M13 5h6v6m0-6-9 9" }
+    path { d = "M19 13v6H5V5h6" }
 }

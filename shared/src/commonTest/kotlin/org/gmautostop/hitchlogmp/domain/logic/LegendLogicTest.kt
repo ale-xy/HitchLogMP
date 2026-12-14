@@ -2,6 +2,7 @@ package org.gmautostop.hitchlogmp.domain.logic
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
 import org.gmautostop.hitchlogmp.domain.model.race.Legend
 import org.gmautostop.hitchlogmp.domain.model.race.Race
@@ -74,8 +75,7 @@ class LegendLogicTest {
     fun `generateLegendText - basic legend with start, checkpoints, finish, rest, KVP, SB, closures, arbiter`() {
         val race = Race(
             id = "race1",
-            number = 185,
-            name = "Парные гонки",
+            name = "185 соревнования Гильдии",
             kind = RaceKind.PAIR,
             status = RaceStatus.PUBLISHED,
             timeZone = "Europe/Moscow",
@@ -93,7 +93,6 @@ class LegendLogicTest {
                     "А-121 «Сортавала» от КАД до 27 км",
                 ),
                 closuresNote = "Все закрытия действуют только для проезда, пеший проход разрешён.",
-                arbiterText = "Алексей Кричун",
                 freeText = "Дополнительная информация",
                 mapUrl = "https://maps.example/race",
             ),
@@ -135,7 +134,6 @@ class LegendLogicTest {
     fun `generateLegendText - empty legend produces minimal text`() {
         val race = Race(
             id = "race1",
-            number = 1,
             name = "Тест",
             kind = RaceKind.SOLO,
             status = RaceStatus.DRAFT,
@@ -145,15 +143,13 @@ class LegendLogicTest {
 
         val text = generateLegendText(race, race.legend, emptyList())
 
-        // Race title includes the race name
-        assertEquals(true, text.contains("1 соревнования Гильдии. Тест. Одиночные гонки"))
+        assertEquals("Тест. Одиночные гонки", text)
     }
 
     @Test
     fun `generateLegendText - only rest minutes without parts`() {
         val race = Race(
             id = "race1",
-            number = 1,
             name = "Тест",
             kind = RaceKind.SOLO,
             status = RaceStatus.DRAFT,
@@ -169,7 +165,6 @@ class LegendLogicTest {
     fun `generateLegendText - only rest parts without minutes`() {
         val race = Race(
             id = "race1",
-            number = 1,
             name = "Тест",
             kind = RaceKind.SOLO,
             status = RaceStatus.DRAFT,
@@ -182,23 +177,23 @@ class LegendLogicTest {
     }
 
     @Test
-    fun `generateLegendText - no arbiterText falls back to arbiterInfo`() {
+    fun `generateLegendText uses names and contacts from settings`() {
         val race = Race(
             id = "race1",
-            number = 1,
             name = "Тест",
             kind = RaceKind.SOLO,
             status = RaceStatus.DRAFT,
             timeZone = "Europe/Moscow",
-            legend = Legend(),
+            legend = Legend(arbiterText = "Старый контакт"),
             arbiters = listOf("arb1", "arb2"),
             arbiterInfo = mapOf(
-                "arb1" to org.gmautostop.hitchlogmp.domain.model.race.ArbiterInfo(name = "Иван"),
+                "arb1" to org.gmautostop.hitchlogmp.domain.model.race.ArbiterInfo(name = "Иван", contact = "@ivan"),
                 "arb2" to org.gmautostop.hitchlogmp.domain.model.race.ArbiterInfo(name = "Петр"),
             ),
         )
 
         val text = generateLegendText(race, race.legend, emptyList())
-        assertEquals(true, text.contains("Арбитр: Иван, Петр"))
+        assertEquals(true, text.contains("Арбитр: Иван — @ivan, Петр"))
+        assertFalse(text.contains("Старый контакт"))
     }
 }
