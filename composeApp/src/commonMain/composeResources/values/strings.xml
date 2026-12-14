@@ -331,6 +331,7 @@
     <string name="profile_reissue_done">Новый код: %1$s. Старый больше не работает.</string>
     <string name="profile_reissue_failed">Не удалось перевыпустить код</string>
     <string name="profile_code_copied">Код скопирован</string>
+    <string name="profile_copy_code">Скопировать</string>
     <string name="profile_anonymous_code_hint">Код есть только у аккаунта с Google или email. Привяжи аккаунт — хроники сохранятся.</string>
     <string name="profile_anonymous_code_hint_web">Код есть только у аккаунта с email. Привяжи email — хроники сохранятся.</string>
     <string name="profile_link_google">Привязать Google</string>
