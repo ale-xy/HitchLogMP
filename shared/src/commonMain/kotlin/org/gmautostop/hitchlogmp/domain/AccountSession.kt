@@ -24,7 +24,7 @@ enum class LinkResult {
     /** An operation completed but with a recoverable error (e.g., email verification send failed). */
     ERROR,
 
-    /** The browser popup was closed without changing the session. */
+    /** The user cancelled without changing the session. */
     CANCELLED,
 }
 
@@ -41,12 +41,6 @@ interface AccountSession {
      * another account; other failures are thrown.
      */
     suspend fun linkAnonymousAccount(credential: AccountCredential): LinkResult
-
-    /** Browser Google popup linking, implemented by the Firebase JS target. */
-    suspend fun linkAnonymousWithGooglePopup(): LinkResult = LinkResult.ERROR
-
-    /** Browser Google popup sign-in, used only after the user confirms an account conflict. */
-    suspend fun signInWithGooglePopup() { error("Google popup sign-in is unavailable") }
 
     /**
      * Signs in to the existing account of [credential], leaving the anonymous one: its chronicles

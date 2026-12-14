@@ -30,22 +30,6 @@ class AuthService(
 
     private val log = logging("AuthService")
 
-    /** Opens the platform Google sign-in UI. On JS this uses Firebase's popup API. */
-    override suspend fun signInWithGooglePopup() = signInWithGooglePopup(auth)
-
-    /** Links Google to the current anonymous account using the browser popup on JS. */
-    override suspend fun linkAnonymousWithGooglePopup(): LinkResult {
-        val user = checkNotNull(auth.currentUser)
-        check(user.isAnonymous) { "Only an anonymous account can be converted" }
-        val result = linkAnonymousWithGooglePopup(auth)
-        if (result == LinkResult.LINKED) {
-            val linked = checkNotNull(auth.currentUser)
-            check(linked.uid == user.uid && !linked.isAnonymous)
-            publishLinkedUser(linked)
-        }
-        return result
-    }
-
     val currentUserId: String
         get() = auth.currentUser?.uid.toString()
 
@@ -155,7 +139,7 @@ class AuthService(
             LinkResult.LINKED
         }.await()
 
-    private suspend fun publishLinkedUser(linked: FirebaseUser?): Boolean {
+    internal suspend fun publishLinkedUser(linked: FirebaseUser?): Boolean {
         // Rules check the token's sign_in_provider: refresh it so writes see the regular account.
         // Token refresh failure doesn't mean the link failed — the account is already linked.
         val tokenRefreshed = try {
@@ -175,9 +159,6 @@ class AuthService(
         }
     }
 }
-
-internal expect suspend fun signInWithGooglePopup(auth: FirebaseAuth)
-internal expect suspend fun linkAnonymousWithGooglePopup(auth: FirebaseAuth): LinkResult
 
 private fun AccountCredential.toAuthCredential(): AuthCredential = when (this) {
     is AccountCredential.EmailPassword -> EmailAuthProvider.credential(email, password)

@@ -3,6 +3,7 @@ package org.gmautostop.hitchlogmp.console.session
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.gmautostop.hitchlogmp.data.AuthService
+import org.gmautostop.hitchlogmp.data.signInWithGooglePopup
 import org.gmautostop.hitchlogmp.data.toUser
 import org.gmautostop.hitchlogmp.domain.User
 

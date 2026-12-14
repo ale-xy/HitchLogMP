@@ -80,7 +80,25 @@ kotlin {
         }
     }
     
+    @OptIn(ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("mobile") {
+                withAndroidTarget()
+                withIos()
+            }
+        }
+    }
+
     sourceSets {
+        val mobileMain by getting {
+            dependencies {
+                implementation(libs.kmpauth.firebase)
+                implementation(libs.kmpauth.google)
+                implementation(libs.kmpauth.uihelper)
+            }
+        }
+
         all {
             languageSettings.optIn("kotlin.js.ExperimentalJsExport")
         }
@@ -119,9 +137,6 @@ kotlin {
             implementation(libs.gitlive.firebase.auth)
             implementation(libs.gitlive.firebase.firestore)
             implementation(libs.navigation.compose)
-            implementation(libs.kmpauth.firebase)
-            implementation(libs.kmpauth.google)
-            implementation(libs.kmpauth.uihelper)
 
             implementation(project.dependencies.platform(libs.koin.bom))
             implementation(libs.koin.core)

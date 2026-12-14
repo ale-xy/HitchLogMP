@@ -71,8 +71,6 @@ private fun downloadBlob(blob: Blob, fileName: String) {
     URL.revokeObjectURL(url)
 }
 
-actual fun isGoogleAuthUiSupported(): Boolean = false
-
 actual fun shareText(text: String): Boolean {
     if (js("typeof navigator.share") != "function") {
         window.navigator.asDynamic().clipboard?.writeText(text)
