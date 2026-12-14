@@ -30,9 +30,9 @@ object Strings {
 
     // Public race page (design: PublicMVP / m-PublicMVP)
     const val publicPageTitle = "Публичная страница гонки"
+    const val publicArbiterNotAssigned = "не назначен"
     const val publicBrand = "Гильдия мастеров автостопа"
     const val publicRaceHeading = "соревнования Гильдии"
-    const val publicStartPrefix = "старт"
     const val publicControlTimeHours = "%d часов"
     const val publicRaceNotFound = "Гонка не найдена"
     const val publicPageDisabled = "Публичная страница гонки выключена"
@@ -41,11 +41,6 @@ object Strings {
     const val publicSoloKind = "Одиночные гонки"
     const val publicPairKind = "Парные гонки"
     const val publicTeamKind = "Командные гонки"
-    const val publicOrderedGroup = "Группа %d — по порядку"
-    const val publicAnyOrderGroup = "Группа %d — в любом порядке"
-    const val publicMonths = "января,февраля,марта,апреля,мая,июня,июля,августа,сентября,октября,ноября,декабря"
-    const val publicCheckpointGroupHint = "Группы КП проходятся по порядку; внутри группы КП можно проходить в любом порядке"
-    const val publicFloatingCheckpoints = "КП в любом порядке"
     const val publicListNotPublished = "Список участников ещё не опубликован"
     const val publicMapLink = "Карта на Яндекс Картах"
     const val publicMapFile = "GPX для навигатора"
