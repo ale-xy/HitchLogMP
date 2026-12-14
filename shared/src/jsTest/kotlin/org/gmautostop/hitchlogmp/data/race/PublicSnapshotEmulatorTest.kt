@@ -1,10 +1,15 @@
 package org.gmautostop.hitchlogmp.data.race
 
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import org.gmautostop.hitchlogmp.domain.model.race.ArbiterInfo
 import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
 import org.gmautostop.hitchlogmp.domain.model.race.RaceStatus
 import org.gmautostop.hitchlogmp.domain.repository.Response
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -17,6 +22,51 @@ import kotlin.test.assertTrue
  * neither the race nor the snapshot.
  */
 class PublicSnapshotEmulatorTest {
+
+    @Test
+    fun parallelCheckpointWritesKeepBothChangesInThePublicSnapshot() = raceEmulatorTest {
+        val organizer = user("org", organizer = true)
+        val arbiter = user("arb")
+        val raceId = organizer.createRace(publicPage = true)
+        organizer.addArbiter(raceId, arbiter)
+
+        coroutineScope {
+            listOf(
+                async { organizer.races.saveCheckpoint(raceId, Checkpoint(code = "A", group = 1, description = "Тверь")).success() },
+                async { arbiter.races.saveCheckpoint(raceId, Checkpoint(code = "B", group = 2, description = "Тула")).success() },
+            ).awaitAll()
+        }
+
+        val snapshot = assertNotNull(storedPublicRace(raceId))
+        assertEquals(setOf("A", "B"), snapshot.checkpoints.map { it.code }.toSet())
+        assertEquals(3, admin.document("races/$raceId").get().data<FirestoreRace>().snapshotVersion)
+    }
+
+    @Test
+    fun expiredParticipantPublishLeaseCanBeTakenOverByAnotherManager() = raceEmulatorTest {
+        val organizer = user("org", organizer = true)
+        val arbiter = user("arb")
+        val raceId = organizer.createRace(publicPage = true)
+        organizer.addArbiter(raceId, arbiter)
+        val participantId = organizer.createParticipant(raceId, pair(1))
+
+        admin.document("races/$raceId").updateFields {
+            "participantsPublishOwner" to organizer.uid
+            "participantsPublishLeaseUntil" to (Clock.System.now() + 30.seconds).toFirestoreTimestamp()
+        }
+        assertTrue(arbiter.races.publishParticipants(raceId).failure().toString().contains("publishing"))
+        assertNull(storedPublicRace(raceId)!!.participants.firstOrNull { it.id == participantId })
+
+        admin.document("races/$raceId").updateFields {
+            "participantsPublishLeaseUntil" to (Clock.System.now() - 1.seconds).toFirestoreTimestamp()
+        }
+        arbiter.races.publishParticipants(raceId).success()
+
+        assertEquals(listOf(participantId), storedPublicRace(raceId)!!.participants.map { it.id })
+        val raceDto = admin.document("races/$raceId").get().data<FirestoreRace>()
+        assertNull(raceDto.participantsPublishOwner)
+        assertNull(raceDto.participantsPublishLeaseUntil)
+    }
 
     @Test
     fun turningPublicPageOnAndOffWritesAndDeletesTheSnapshot() = raceEmulatorTest {

@@ -132,6 +132,11 @@ internal data class FirestoreRace(
     val legend: FirestoreLegend = FirestoreLegend(),
     /** True while the race is being deleted; hides it from lists until cleanup finishes. */
     val deleting: Boolean = false,
+    /** Optimistic fence for writes that rebuild the public snapshot. Older documents read as 0. */
+    val snapshotVersion: Int = 0,
+    /** Lease owner while publicParticipants is replaced in multiple batches. */
+    val participantsPublishOwner: String? = null,
+    val participantsPublishLeaseUntil: Timestamp? = null,
 ) {
     constructor(from: Race) : this(
         id = from.id,
