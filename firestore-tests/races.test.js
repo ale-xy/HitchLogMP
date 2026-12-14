@@ -649,7 +649,23 @@ describe("race subcollections: write", () => {
 describe("race chronicles (logs)", () => {
   test("a linked member creates the crew's chronicle; others cannot", async () => {
     await seedBase();
-    await assertSucceeds(setDoc(doc(as(MEMBER), logPath), raceLogData(MEMBER, [MEMBER])));
+    const member = as(MEMBER);
+    const create = writeBatch(member);
+    create.set(doc(member, `races/${RACE}/participants/${PID}/raceChronicle/reservation`), { logId: LOG, participantId: PID });
+    create.set(doc(member, logPath), raceLogData(MEMBER, [MEMBER], { chronicleReservationId: PID }));
+    await assertSucceeds(create.commit());
+    const duplicate = writeBatch(member);
+    duplicate.set(doc(member, "races/race-1/participants/p1/raceChronicle/reservation"), { logId: "l2", participantId: PID });
+    duplicate.set(doc(member, "logs/l2"), raceLogData(MEMBER, [MEMBER], { id: "l2", chronicleReservationId: PID }));
+    await assertFails(duplicate.commit());
+    const release = writeBatch(member);
+    release.delete(doc(member, logPath));
+    release.delete(doc(member, `races/${RACE}/participants/${PID}/raceChronicle/reservation`));
+    await assertSucceeds(release.commit());
+    const recreate = writeBatch(member);
+    recreate.set(doc(member, `races/${RACE}/participants/${PID}/raceChronicle/reservation`), { logId: LOG, participantId: PID });
+    recreate.set(doc(member, logPath), raceLogData(MEMBER, [MEMBER], { chronicleReservationId: PID }));
+    await assertSucceeds(recreate.commit());
     // stranger claiming the crew
     await assertFails(
       setDoc(doc(as(STRANGER), "logs/l2"), raceLogData(STRANGER, [MEMBER], { id: "l2" })),
@@ -796,9 +812,13 @@ describe("race chronicles (logs)", () => {
     await assertFails(
       updateDoc(doc(as(MEMBER), "logs/p"), { raceId: RACE, participantId: PID, memberUids: [MEMBER, STRANGER] }),
     );
-    await assertSucceeds(
-      updateDoc(doc(as(MEMBER), "logs/p"), { raceId: RACE, participantId: PID, memberUids: [MEMBER] }),
-    );
+    const member = as(MEMBER);
+    const attach = writeBatch(member);
+    attach.set(doc(member, `races/${RACE}/participants/${PID}/raceChronicle/reservation`), { logId: "p", participantId: PID });
+    attach.update(doc(member, "logs/p"), {
+      raceId: RACE, participantId: PID, memberUids: [MEMBER], chronicleReservationId: PID,
+    });
+    await assertSucceeds(attach.commit());
     await assertSucceeds(getDoc(doc(as(ARB), "logs/p")));
   });
 

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +32,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.edit_chronicle
+import org.gmautostop.hitchlogmp.ui.components.UiText
+import org.gmautostop.hitchlogmp.ui.components.asString
 import org.gmautostop.hitchlogmp.domain.model.LogColor
 import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLTypography
@@ -93,6 +96,18 @@ fun ChronicleCard(
                     color = MaterialTheme.colorScheme.onSurface,
                     overflow = TextOverflow.Ellipsis
                 )
+                chronicle.raceTitle?.let { raceTitle ->
+                    Row(
+                        Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                            .padding(start = 6.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Text(raceTitle.asString(), style = HLTypography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                }
                 // Start date
                 if (chronicle.formattedStartDate != null) {
                     Text(
@@ -155,6 +170,26 @@ private fun ChronicleCardLongNamePreview() {
                 ),
                 onOpen = { },
                 onEdit = { }
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun RaceChronicleCardPreview() {
+    HLTheme {
+        Column(Modifier.padding(16.dp)) {
+            ChronicleCard(
+                chronicle = HitchLogUi(
+                    id = "race-log",
+                    name = "Санкт-Петербург — Казань",
+                    formattedDate = "12.05.2026",
+                    raceTitle = UiText.DynamicString("187 соревнования Гильдии"),
+                    color = LogColor.BLUE,
+                ),
+                onOpen = {},
+                onEdit = {},
             )
         }
     }

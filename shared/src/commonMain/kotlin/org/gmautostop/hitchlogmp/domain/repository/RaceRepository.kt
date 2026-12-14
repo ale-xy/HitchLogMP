@@ -131,10 +131,17 @@ interface RaceRepository {
     /** Members: race chronicles the user is a member of (also those created by the partner). */
     fun observeMyRaceLogs(): Flow<Response<List<HitchLog>>>
 
-    /** A linked member creates the crew's chronicle (zone = race zone). Returns the log id. */
+    /**
+     * A linked member creates the crew's chronicle (zone = race zone). Returns the log id after
+     * server acknowledgement; while offline the Firestore write remains queued and this operation
+     * stays in [Response.Loading] until it succeeds or the server rejects it.
+     */
     fun createRaceLog(race: Race, participant: Participant, name: String = race.name): Flow<Response<String>>
 
-    /** A linked member attaches their existing personal chronicle to the race (one way). */
+    /**
+     * A linked member attaches their existing personal chronicle to the race (one way). The flow
+     * stays Loading while an offline write is queued and emits Success/Failure after server ack.
+     */
     fun attachLogToRace(logId: String, race: Race, participant: Participant): Flow<Response<Unit>>
 
     /** Member or arbiter: copies the participant's current memberUids into the chronicle. */

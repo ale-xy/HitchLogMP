@@ -207,6 +207,26 @@ service cloud.firestore {
           && addedUidsProven(raceId, resource.data, request.resource.data, 'memberUids');
         allow delete: if isManagerOf(raceData(raceId));
 
+        // Create-only reservation written atomically with a new or attached race chronicle.
+        // `getAfter` on both documents makes competing offline batches race at the server.
+        match /raceChronicle/{reservationId} {
+          allow read: if signedIn() && request.auth.uid in get(participantPath(raceId, participantId)).data.memberUids;
+          allow create: if reservationId == 'reservation'
+            && resource == null
+            && signedIn()
+            && request.auth.uid in get(participantPath(raceId, participantId)).data.memberUids
+            && request.resource.data.keys().hasOnly(['logId', 'participantId'])
+            && request.resource.data.participantId == participantId
+            && getAfter(/databases/$(database)/documents/logs/$(request.resource.data.logId)).data.raceId == raceId
+            && getAfter(/databases/$(database)/documents/logs/$(request.resource.data.logId)).data.participantId == participantId
+            && getAfter(/databases/$(database)/documents/logs/$(request.resource.data.logId)).data.chronicleReservationId == participantId;
+          allow delete: if reservationId == 'reservation'
+            && signedIn()
+            && request.auth.uid in get(participantPath(raceId, participantId)).data.memberUids
+            && !existsAfter(/databases/$(database)/documents/logs/$(resource.data.logId));
+          allow update: if false;
+        }
+
         // Contacts (phone): only the race's managers.
         match /private/{docId} {
           allow read, write: if isManagerOf(raceData(raceId));
@@ -344,13 +364,24 @@ service cloud.firestore {
       return !isRaceLog(data) && data.get('memberUids', []) == [];
     }
 
+    function reservationPath(data) {
+      return /databases/$(database)/documents/races/$(data.raceId)/participants/$(data.participantId)/raceChronicle/reservation;
+    }
+
+    function validChronicleReservation(data, logId) {
+      return data.chronicleReservationId == data.participantId
+        && getAfter(reservationPath(data)).data.logId == logId
+        && getAfter(reservationPath(data)).data.participantId == data.participantId;
+    }
+
     // A race chronicle is created (or a personal one attached) by a linked member of the crew.
-    function validRaceLink(data) {
+    function validRaceLink(data, logId) {
       return isRaceLog(data)
         && data.participantId is string && data.participantId != ''
         && exists(participantPath(data.raceId, data.participantId))
         && memberUidsMatchParticipant(data)
-        && request.auth.uid in data.memberUids;
+        && request.auth.uid in data.memberUids
+        && validChronicleReservation(data, logId);
     }
 
     function logOf(logId) {
@@ -363,7 +394,7 @@ service cloud.firestore {
       allow read: if signedIn() && (resource == null || canReadLog(resource.data));
       allow create: if signedIn()
         && request.resource.data.userId == request.auth.uid
-        && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data));
+        && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data, logId));
       // userId (creator) never changes. raceId / participantId never change once set;
       // memberUids change only to the participant's current memberUids (sync after the arbiter
       // linked/unlinked an account) — by a member or by an arbiter (that field only).
@@ -373,7 +404,7 @@ service cloud.firestore {
           // personal chronicle stays personal, or is attached to a race
           (!isRaceLog(resource.data)
             && resource.data.userId == request.auth.uid
-            && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data)))
+            && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data, logId)))
           // race chronicle edited by a member
           || (isRaceLog(resource.data)
             && isCrewMember(resource.data)

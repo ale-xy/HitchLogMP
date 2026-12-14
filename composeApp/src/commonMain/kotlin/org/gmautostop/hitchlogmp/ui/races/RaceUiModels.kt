@@ -8,6 +8,10 @@ import org.gmautostop.hitchlogmp.domain.logic.groupInfo
 import org.gmautostop.hitchlogmp.domain.logic.groupMyRaces
 import org.gmautostop.hitchlogmp.domain.logic.sortCheckpointsForLegend
 import org.gmautostop.hitchlogmp.domain.logic.zone
+import org.gmautostop.hitchlogmp.domain.model.HitchLog
+import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
+import org.gmautostop.hitchlogmp.dateFormat
+import org.gmautostop.hitchlogmp.toLocalDateTime
 import org.gmautostop.hitchlogmp.domain.model.race.*
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.gmautostop.hitchlogmp.formatDateLocale
@@ -31,13 +35,22 @@ internal data class RaceCardUi(
 
 internal data class RaceDetailState(
     val header: RaceCardUi,
+    val race: Race?,
+    val participant: Participant?,
     val crew: List<CrewMemberUi>?,
     val legend: LegendUi,
     val participants: List<ParticipantUi>?,
     val tab: RaceTab = RaceTab.LEGEND,
+    val raceLog: HitchLog? = null,
+    val hasCheckedRaceLogs: Boolean = false,
+    val linkSheetVisible: Boolean = false,
+    val linkableLogs: List<LinkableChronicleUi> = emptyList(),
+    val selectedChronicleId: String? = null,
+    val isLinkingChronicle: Boolean = false,
 )
 
 internal data class CrewMemberUi(val name: String?, val role: StringResource)
+internal data class LinkableChronicleUi(val id: String, val name: String, val subtitle: String?)
 internal data class ParticipantUi(val raceNumber: Int?, val names: List<String>, val category: StringResource, val isMe: Boolean)
 internal data class ArbiterUi(val name: String, val contact: String?, val uri: String?)
 internal data class CheckpointGroupUi(val points: List<Checkpoint>, val isFloating: Boolean, val isFinish: Boolean)
@@ -70,14 +83,16 @@ internal fun mapMyRaces(response: Response<List<MyRace>>, now: Instant): ViewSta
     }
 }
 
-private fun Race.toCard(now: Instant, participantNumber: Int?) = RaceCardUi(
-    id = id,
-    title = number?.let { UiText.StringResourceRef(Res.string.race_competition_title, arrayOf(it.toString())) }
+internal fun Race.displayTitle() = number?.let { UiText.StringResourceRef(Res.string.race_competition_title, arrayOf(it.toString())) }
         ?: UiText.StringResourceRef(when (kind) {
             RaceKind.SOLO -> Res.string.race_kind_solo
             RaceKind.PAIR -> Res.string.race_kind_pair
             RaceKind.TEAM -> Res.string.race_kind_team
-        }),
+        })
+
+private fun Race.toCard(now: Instant, participantNumber: Int?) = RaceCardUi(
+    id = id,
+    title = displayTitle(),
     route = name.trim().takeIf(String::isNotBlank),
     phase = effectiveStatus(this, now),
     start = startAt?.formatRaceDate(zone()),
@@ -118,7 +133,7 @@ internal fun mapRaceDetail(
             ParticipantUi(entry.raceNumber, names, category, entry.id == me?.id)
         }
     }
-    return ViewState.Show(RaceDetailState(header, crew, race.data.toLegendUi(header.start, checkpoints.data), published))
+    return ViewState.Show(RaceDetailState(header, race.data, me, crew, race.data.toLegendUi(header.start, checkpoints.data), published))
 }
 
 private fun Race.toLegendUi(start: String?, checkpoints: List<Checkpoint>): LegendUi {
@@ -156,10 +171,29 @@ private fun Race.toLegendUi(start: String?, checkpoints: List<Checkpoint>): Lege
 
 internal fun additionalInformationText(legend: Legend): String? = legend.freeText.takeIf(String::isNotBlank)
 
+internal fun HitchLog.toLinkableChronicleUi(): LinkableChronicleUi = LinkableChronicleUi(
+    id = id,
+    name = name,
+    subtitle = team?.takeIf(String::isNotBlank)
+        ?: startDate?.let { dateFormat.format(it.toLocalDateTime(chronicleTimeZone).date) },
+)
+
 private fun minutesText(minutes: Int): String = "${minutes / 60}:${(minutes % 60).toString().padStart(2, '0')}"
 
 private fun Instant.formatRaceDate(zone: TimeZone): String {
     val local = toLocalDateTime(zone)
     val date = formatDateLocale(local.date, includeWeekday = false)
     return "${local.hour.toString().padStart(2, '0')}:${local.minute.toString().padStart(2, '0')}, $date"
+}
+
+
+internal fun Participant.crewLabel(): String? {
+    val names = members.sortedBy { it.role != MemberRole.LEADER }
+        .map { it.name.trim() }
+        .filter(String::isNotEmpty)
+        .joinToString(" + ")
+    return listOfNotNull(
+        raceNumber?.let { "№ $it" },
+        names.ifEmpty { null },
+    ).joinToString(" · ").ifEmpty { null }
 }
