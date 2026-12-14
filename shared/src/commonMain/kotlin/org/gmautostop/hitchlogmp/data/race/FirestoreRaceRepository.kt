@@ -83,6 +83,8 @@ internal class FirestoreRaceRepository(
     private fun raceRef(raceId: String) = racesRef.document(raceId)
     private fun checkpointsRef(raceId: String) = firestore.collection("races/$raceId/checkpoints")
     private fun participantsRef(raceId: String) = firestore.collection("races/$raceId/participants")
+    private fun chronicleReservationRef(raceId: String, participantId: String) =
+        firestore.document("races/$raceId/participants/$participantId/raceChronicle/reservation")
     private fun publicParticipantsRef(raceId: String) = firestore.collection("races/$raceId/publicParticipants")
     private fun contactRef(raceId: String, participantId: String) =
         firestore.document("races/$raceId/participants/$participantId/private/contact")
@@ -572,20 +574,31 @@ internal class FirestoreRaceRepository(
             timeZone = race.timeZone,
             participantId = participant.id,
             memberUids = participant.memberUids,
+            chronicleReservationId = participant.id,
         )
-        logsRef.document(id).set(log)
+        // A create-only reservation and log write are queued atomically. Firestore Rules use
+        // getAfter to ensure they arrive as one batch; competing devices cannot both reserve it.
+        firestore.batch()
+            .set(chronicleReservationRef(race.id, participant.id), mapOf("logId" to id, "participantId" to participant.id))
+            .set(logsRef.document(id), log)
+            .commit()
         id
     }
 
     override fun attachLogToRace(logId: String, race: Race, participant: Participant) = flows.repositoryFlow(isWrite = true) {
         val uid = flows.requireAuth()
         require(uid in participant.memberUids) { "Not a member of participant ${participant.id}" }
-        logsRef.document(logId).updateFields {
-            "raceId" to race.id
-            "participantId" to participant.id
-            "memberUids" to participant.memberUids
-            "timeZone" to race.timeZone
-        }
+        val logRef = logsRef.document(logId)
+        firestore.batch()
+            .set(chronicleReservationRef(race.id, participant.id), mapOf("logId" to logId, "participantId" to participant.id))
+            .update(logRef, mapOf(
+                "raceId" to race.id,
+                "participantId" to participant.id,
+                "memberUids" to participant.memberUids,
+                "timeZone" to race.timeZone,
+                "chronicleReservationId" to participant.id,
+            ))
+            .commit()
     }
 
     override fun syncRaceLogMembers(logId: String, raceId: String, participantId: String) =

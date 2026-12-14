@@ -25,11 +25,26 @@ class RaceChronicleEmulatorTest {
             .let { (it as Response.Success).data!! }
         val createdId = racer.races.createRaceLog(race, participant, "186 соревнования Гильдии").success()
         val created = admin.document("logs/$createdId").get().data<HitchLog>()
+        val reservation = admin.document("races/$raceId/participants/$participantId/raceChronicle/reservation")
+            .get().data<Map<String, String>>()
 
         assertEquals(raceId, created.raceId)
         assertEquals(participantId, created.participantId)
         assertEquals(listOf(racer.uid), created.memberUids)
         assertEquals("Europe/Moscow", created.timeZone)
+        assertEquals(mapOf("logId" to createdId, "participantId" to participantId), reservation)
+
+        val duplicate = racer.races.createRaceLog(race, participant, "Вторая хроника").first {
+            it !is Response.Loading
+        }
+        assertTrue(duplicate is Response.Failure, "A second chronicle reservation for one crew must fail")
+
+        racer.firestore.batch()
+            .delete(racer.firestore.document("logs/$createdId"))
+            .delete(racer.firestore.document("races/$raceId/participants/$participantId/raceChronicle/reservation"))
+            .commit()
+        val recreatedId = racer.races.createRaceLog(race, participant, "После удаления").success()
+        assertNotEquals(createdId, recreatedId)
 
         val personalId = "personal-${racer.uid}"
         admin.document("logs/$personalId").set(HitchLog(id = personalId, userId = racer.uid, name = "Личная хроника"))

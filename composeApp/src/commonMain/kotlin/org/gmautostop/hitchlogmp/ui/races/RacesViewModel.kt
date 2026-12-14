@@ -26,6 +26,7 @@ import org.gmautostop.hitchlogmp.ui.ViewState
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 private fun minuteTicks(now: () -> Instant = Clock.System::now) = flow {
     while (true) {
@@ -98,7 +99,9 @@ internal class RaceDetailViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), ViewState.Loading)
 
-    private var lastSyncAttempt: String? = null
+    // Only suppress overlapping writes. A failed sync must be eligible on the next state update.
+    private var syncingKey: String? = null
+    private var lastSyncAttempt: Pair<String, Instant>? = null
 
     init {
         viewModelScope.launch {
@@ -108,11 +111,39 @@ internal class RaceDetailViewModel(
                 val participant = detail.participant ?: return@collect
                 if (log.memberUids == participant.memberUids) return@collect
                 val syncKey = "${log.id}:${participant.memberUids.joinToString(",")}"
-                if (lastSyncAttempt == syncKey) return@collect
-                lastSyncAttempt = syncKey
-                when (val response = repository.syncRaceLogMembers(log.id, log.raceId, participant.id).first { it !is Response.Loading }) {
-                    is Response.Failure -> _events.send(RaceDetailEvent.OperationFailed(response.error))
-                    is Response.Success, is Response.Loading -> Unit
+                if (syncingKey == syncKey) return@collect
+                val now = Clock.System.now()
+                val previous = lastSyncAttempt
+                if (previous?.first == syncKey && now - previous.second < 30.seconds) return@collect
+                syncingKey = syncKey
+                lastSyncAttempt = syncKey to now
+                try {
+                    var failure: AppError? = null
+                    for (attempt in 0..2) {
+                        when (val response = repository.syncRaceLogMembers(log.id, log.raceId, participant.id).first { it !is Response.Loading }) {
+                            is Response.Failure -> {
+                                failure = response.error
+                                if (attempt < 2) {
+                                    delay((attempt + 1) * 2_000L)
+                                    val latest = (state.value as? ViewState.Show)?.value
+                                    val latestKey = latest?.raceLog?.let { currentLog ->
+                                        latest.participant?.let { currentParticipant ->
+                                            "${currentLog.id}:${currentParticipant.memberUids.joinToString(",")}"
+                                        }
+                                    }
+                                    if (latestKey != syncKey) break
+                                }
+                            }
+                            is Response.Success -> {
+                                failure = null
+                                break
+                            }
+                            is Response.Loading -> Unit
+                        }
+                    }
+                    failure?.let { _events.send(RaceDetailEvent.OperationFailed(it)) }
+                } finally {
+                    if (syncingKey == syncKey) syncingKey = null
                 }
             }
         }
@@ -125,11 +156,12 @@ internal class RaceDetailViewModel(
     fun selectChronicle(id: String) = selectedChronicleId.update { id }
 
     fun createRaceChronicle(name: String) {
+        if (linkingChronicle.value) return
         val current = (state.value as? ViewState.Show)?.value ?: return
         val race = current.race ?: return
         val participant = current.participant ?: return
+        setLinking(true)
         viewModelScope.launch {
-            setLinking(true)
             try {
                 when (val response = repository.createRaceLog(race, participant, name).first { it !is Response.Loading }) {
                     is Response.Success -> linkSheetVisible.value = false
@@ -143,12 +175,13 @@ internal class RaceDetailViewModel(
     }
 
     fun attachSelectedChronicle() {
+        if (linkingChronicle.value) return
         val current = (state.value as? ViewState.Show)?.value ?: return
         val race = current.race ?: return
         val participant = current.participant ?: return
         val logId = selectedChronicleId.value ?: return
+        setLinking(true)
         viewModelScope.launch {
-            setLinking(true)
             try {
                 when (val response = repository.attachLogToRace(logId, race, participant).first { it !is Response.Loading }) {
                     is Response.Success -> linkSheetVisible.value = false
