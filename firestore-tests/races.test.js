@@ -16,6 +16,7 @@ import {
   getDoc,
   getDocs,
   query,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
@@ -131,9 +132,9 @@ const proofPath = `${racePath}/private/linkProof`;
 
 // A link by invite code: the proof goes to the managers-only races/{id}/private/linkProof in the
 // same batch as the writes that add the uid (rules check it with getAfter).
-async function linkBatch(db, proofData, addWrites) {
+async function linkBatch(db, proofData, addWrites, createdAt = serverTimestamp()) {
   const batch = writeBatch(db);
-  if (proofData) batch.set(doc(db, proofPath), proofData);
+  if (proofData) batch.set(doc(db, proofPath), { ...proofData, createdAt });
   addWrites(batch, db);
   return batch.commit();
 }
@@ -298,6 +299,7 @@ describe("races: create, update, delete", () => {
     await assertFails(linkBatch(db, { uid: STRANGER, code: "ZZZZ2222" }, addArbiters([ARB, STRANGER])));
     // two at once
     await assertFails(linkBatch(db, proof(STRANGER), addArbiters([ARB, STRANGER, PARTNER])));
+    await assertFails(linkBatch(db, proof(STRANGER), addArbiters([ARB, STRANGER]), Timestamp.now()));
     // anonymous accounts have no code
     await assertFails(linkBatch(db, { uid: ANON, code: "ANON2345" }, addArbiters([ARB, ANON])));
     // the proof must not be stored in the race document (it is readable by participants/public)
@@ -314,6 +316,23 @@ describe("races: create, update, delete", () => {
     await assertSucceeds(
       updateDoc(doc(as(ORG), racePath), { arbiters: [STRANGER], arbiterInfo: { [STRANGER]: { name: "Имя" } } }),
     );
+  });
+
+  test("a previous linkProof cannot be replayed to relink an arbiter", async () => {
+    const db = as(ARB);
+    const addStranger = (batch) => batch.update(doc(db, racePath), {
+      arbiters: [ARB, STRANGER],
+      arbiterInfo: { [ARB]: { name: "Арбитр" }, [STRANGER]: { name: "Новое имя" } },
+    });
+    await assertSucceeds(linkBatch(db, proof(STRANGER), addStranger));
+    await assertSucceeds(updateDoc(doc(db, racePath), {
+      arbiters: [ARB],
+      arbiterInfo: { [ARB]: { name: "Арбитр" } },
+    }));
+    await assertFails(updateDoc(doc(db, racePath), {
+      arbiters: [ARB, STRANGER],
+      arbiterInfo: { [ARB]: { name: "Арбитр" }, [STRANGER]: { name: "Новое имя" } },
+    }));
   });
 
   test("the invite code of a link is seen only by managers", async () => {
@@ -404,6 +423,29 @@ describe("races: create, update, delete", () => {
     await assertSucceeds(setDoc(doc(db, memberPath(PARTNER)), membershipData(PARTNER, "p2")));
     await assertSucceeds(deleteDoc(doc(as(ORG), memberPath(PARTNER))));
     await assertFails(deleteDoc(doc(as(MEMBER), memberPath(MEMBER))));
+  });
+
+  test("a previous linkProof cannot be replayed to relink a crew account", async () => {
+    const db = as(ARB);
+    const addPartner = (batch) => {
+      batch.update(doc(db, participantPath), {
+        memberUids: [MEMBER, PARTNER],
+        members: participantData([MEMBER, PARTNER]).members,
+      });
+      batch.set(doc(db, memberPath(PARTNER)), membershipData(PARTNER));
+    };
+    await assertSucceeds(linkBatch(db, proof(PARTNER), addPartner));
+
+    const unlink = writeBatch(db);
+    unlink.update(doc(db, participantPath), {
+      memberUids: [MEMBER],
+      members: participantData([MEMBER]).members,
+    });
+    unlink.delete(doc(db, memberPath(PARTNER)));
+    await assertSucceeds(unlink.commit());
+
+    // The old proof still exists and its invite code is valid, but it was not written now.
+    await assertFails(linkBatch(db, null, addPartner));
   });
 
   test("status: DRAFT → PUBLISHED → CLOSED → PUBLISHED; never back to DRAFT", async () => {
@@ -798,7 +840,7 @@ describe("publicRaces (public page snapshot)", () => {
     for (const db of [unauth(), asAnon(), as(STRANGER)]) {
       const snap = await assertSucceeds(getDoc(doc(db, publicPath)));
       expect(snap.data().race.name).toBe("186 соревнования Гильдии");
-      await assertSucceeds(getDocs(collection(db, "publicRaces")));
+      await assertFails(getDocs(collection(db, "publicRaces")));
     }
   });
 
