@@ -14,6 +14,7 @@ import mui.material.ButtonColor
 import mui.material.ButtonVariant
 import mui.material.FormControlLabel
 import mui.material.IconButton
+import mui.material.Link
 import mui.material.Orientation
 import mui.material.Paper
 import mui.material.PaperVariant
@@ -233,6 +234,11 @@ private val SettingsSections = FC<SectionsProps> { props ->
                         disabled = busy
                         onChange = { _, checked -> store.setPublicPage(checked) }
                     }
+                }
+                if (view.publicPage) Link {
+                    href = ConsoleRoute.toHash(ConsoleRoute.PublicRace(view.raceId))
+                    underline = "hover".unsafeCast<mui.material.LinkUnderline>()
+                    +Strings.publicOpen
                 }
             }
         }

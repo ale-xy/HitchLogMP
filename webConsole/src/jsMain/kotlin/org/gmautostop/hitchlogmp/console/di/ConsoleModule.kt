@@ -8,6 +8,7 @@ import org.gmautostop.hitchlogmp.console.races.LegendStore
 import org.gmautostop.hitchlogmp.console.participants.ParticipantsStore
 import org.gmautostop.hitchlogmp.console.races.RaceListStore
 import org.gmautostop.hitchlogmp.console.races.RaceSettingsStore
+import org.gmautostop.hitchlogmp.console.publicrace.PublicRaceStore
 import org.gmautostop.hitchlogmp.console.routing.Router
 import org.gmautostop.hitchlogmp.console.session.ConsoleAuth
 import org.gmautostop.hitchlogmp.console.session.FirebaseConsoleAuth
@@ -43,6 +44,7 @@ val consoleModule = module {
     factory { (raceId: String, uid: String, scope: CoroutineScope) ->
         ParticipantsStore(raceId, uid, get(), get(), scope, navigate = get<Router>()::navigate)
     }
+    factory { PublicRaceStore(get()) }
     singleOf(::Router)
 }
 
@@ -64,3 +66,5 @@ fun legendStore(raceId: String, uid: String, scope: CoroutineScope): LegendStore
 /** Participants store of [raceId] for [uid], living in [scope] (the screen's). */
 fun participantsStore(raceId: String, uid: String, scope: CoroutineScope): ParticipantsStore =
     KoinPlatform.getKoin().get { parametersOf(raceId, uid, scope) }
+
+fun publicRaceStore(): PublicRaceStore = KoinPlatform.getKoin().get()

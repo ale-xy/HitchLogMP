@@ -39,6 +39,7 @@ kotlin {
             implementation(npm("dayjs", "1.11.21"))
 
             implementation(libs.gitlive.firebase.auth)
+            implementation(libs.gitlive.firebase.storage)
 
             // Time zone database for kotlinx-datetime (TimeZone.currentSystemDefault(), Europe/Moscow later)
             implementation(npm("@js-joda/timezone", "2.3.0"))
