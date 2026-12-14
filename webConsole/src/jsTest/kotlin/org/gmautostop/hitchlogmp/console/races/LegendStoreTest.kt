@@ -1,13 +1,15 @@
 package org.gmautostop.hitchlogmp.console.races
 
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.gmautostop.hitchlogmp.console.routing.ConsoleRoute
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
+import org.gmautostop.hitchlogmp.domain.model.race.CrewMember
 import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
 import org.gmautostop.hitchlogmp.domain.model.race.Legend
+import org.gmautostop.hitchlogmp.domain.model.race.Participant
 import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.model.race.RaceStatus
 import org.gmautostop.hitchlogmp.domain.repository.Response
@@ -24,6 +26,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 
 class LegendStoreTest {
     private val now = Instant.parse("2026-05-01T00:00:00Z")
@@ -32,11 +36,62 @@ class LegendStoreTest {
     private val repository = FakeRaceRepository()
     private val profiles = FakeProfileRepository()
     private val navigated = mutableListOf<ConsoleRoute>()
+    private val time = MutableStateFlow(now - 1.seconds)
 
     private fun kotlinx.coroutines.test.TestScope.store(uid: String = "u1"): LegendStore {
         repository.race.value = Response.Success(race)
         repository.checkpoints.value = Response.Success(listOf(Checkpoint(id = "c1", code = "А", description = "КП")))
-        return LegendStore("r1", uid, repository, profiles, backgroundScope, navigated::add, flowOf(now))
+        val clock = object : Clock {
+            override fun now() = time.value
+        }
+        return LegendStore("r1", uid, repository, profiles, backgroundScope, navigated::add, clock, time)
+    }
+
+    @Test
+    fun pendingApplicationsRequireConfirmationAndKeepTheDraftOnCancel() = runTest(UnconfinedTestDispatcher()) {
+        val application = Participant(id = "crew", raceNumber = 7, members = listOf(CrewMember(name = "Иван")))
+        repository.participantReadResult = Response.Success(listOf(application))
+        val store = store()
+        store.editSection(LegendSection.MAP)
+        store.editDraft { copy(mapUrl = "https://map.example") }
+        store.markDirty(LegendSection.MAP)
+        store.saveMap("https://map.example")
+
+        assertEquals(listOf(application), assertIs<LegendDialog.ConfirmChanges>(store.state.value.dialog).participants)
+        assertEquals(listOf("readParticipants:r1"), repository.calls)
+        assertTrue(repository.updatedRaces.isEmpty())
+        store.cancelLegendChanges()
+        assertEquals(LegendSection.MAP, store.state.value.editingSection)
+        assertEquals("https://map.example", store.state.value.draft?.mapUrl)
+        assertTrue(store.hasUnsaved())
+
+        store.saveMap("https://map.example")
+        repository.race.value = Response.Success(race.copy(legend = race.legend.copy(freeText = "Добавлено другим арбитром")))
+        store.confirmLegendChanges()
+        assertEquals(2, repository.calls.count { it == "readParticipants:r1" })
+        assertEquals("https://map.example", repository.updatedRaces.single().legend.mapUrl)
+        assertEquals("Добавлено другим арбитром", repository.updatedRaces.single().legend.freeText)
+    }
+
+    @Test
+    fun raceStartLocksPendingChangesAndAllowsAdditionalInformation() = runTest(UnconfinedTestDispatcher()) {
+        repository.participantReadResult = Response.Success(listOf(Participant(id = "crew")))
+        val store = store()
+        store.saveFinish("Финиш", "", FinishMode.CONDITION)
+        assertIs<LegendDialog.ConfirmChanges>(store.state.value.dialog)
+
+        time.value = now
+        assertTrue(assertIs<LegendContent.Loaded>(store.state.value.content).view.hasStarted)
+        store.confirmLegendChanges()
+        assertTrue(repository.savedCheckpoints.isEmpty())
+        store.saveStart(null, "Старт", "", "")
+        assertTrue(repository.updatedRaces.isEmpty())
+
+        store.saveAdditional("Информация для участников")
+        assertEquals(
+            listOf("readParticipants:r1", "updateLegendAdditional:r1:Информация для участников"),
+            repository.calls,
+        )
     }
 
     @Test
