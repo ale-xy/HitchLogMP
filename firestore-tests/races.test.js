@@ -82,6 +82,7 @@ const raceData = (overrides = {}) => ({
   createdBy: ORG,
   arbiters: [],
   arbiterInfo: {},
+  snapshotVersion: 0,
   publicPage: false,
   startAt: hoursFromNow(24),
   controlEndsAt: hoursFromNow(24 + 50),
@@ -129,12 +130,21 @@ const memberPath = (uid) => `${racePath}/members/${uid}`;
 const membershipData = (uid, participantId = PID) => ({ uid, raceId: RACE, participantId });
 const proofPath = `${racePath}/private/linkProof`;
 
+async function updateRaceWithFence(db, fields) {
+  const current = await getDoc(doc(db, racePath));
+  return updateDoc(doc(db, racePath), {
+    ...fields,
+    snapshotVersion: (current.data().snapshotVersion ?? 0) + 1,
+  });
+}
+
 // A link by invite code: the proof goes to the managers-only races/{id}/private/linkProof in the
 // same batch as the writes that add the uid (rules check it with getAfter).
 async function linkBatch(db, proofData, addWrites) {
   const batch = writeBatch(db);
   if (proofData) batch.set(doc(db, proofPath), proofData);
-  addWrites(batch, db);
+  const current = await getDoc(doc(db, racePath));
+  addWrites(batch, db, current.data().snapshotVersion ?? 0);
   return batch.commit();
 }
 
@@ -274,8 +284,8 @@ describe("races: create, update, delete", () => {
   });
 
   test("the creator and arbiters update the race; others cannot", async () => {
-    await assertSucceeds(updateDoc(doc(as(ORG), racePath), { name: "Новое имя" }));
-    await assertSucceeds(updateDoc(doc(as(ARB), racePath), { "legend.freeText": "Легенда" }));
+    await assertSucceeds(updateRaceWithFence(as(ORG), { name: "Новое имя" }));
+    await assertSucceeds(updateRaceWithFence(as(ARB), { "legend.freeText": "Легенда" }));
     await assertFails(updateDoc(doc(as(ORG2), racePath), { name: "чужое" }));
     await assertFails(updateDoc(doc(as(MEMBER), racePath), { name: "чужое" }));
     await assertFails(updateDoc(doc(as(STRANGER), racePath), { name: "чужое" }));
@@ -283,10 +293,22 @@ describe("races: create, update, delete", () => {
     await assertFails(updateDoc(doc(as(ORG), racePath), { startAt: "завтра" }));
   });
 
+  test("snapshot source changes require advancing the fence", async () => {
+    const db = as(ORG);
+    await assertFails(updateDoc(doc(db, racePath), { name: "stale client" }));
+    await assertSucceeds(updateRaceWithFence(db, { name: "fenced update" }));
+    await assertFails(setDoc(doc(db, `${racePath}/checkpoints/cp2`), { code: "2" }));
+    const current = await getDoc(doc(db, racePath));
+    const batch = writeBatch(db);
+    batch.update(doc(db, racePath), { snapshotVersion: current.data().snapshotVersion + 1 });
+    batch.set(doc(db, `${racePath}/checkpoints/cp2`), { code: "2" });
+    await assertSucceeds(batch.commit());
+  });
+
   test("arbiters are added one at a time by invite code (private linkProof)", async () => {
     const db = as(ARB);
-    const addArbiters = (arbiters, extra = {}) => (batch) =>
-      batch.update(doc(db, racePath), { arbiters, ...extra });
+    const addArbiters = (arbiters, extra = {}) => (batch, _db, version) =>
+      batch.update(doc(db, racePath), { arbiters, ...extra, snapshotVersion: version + 1 });
     // without proof
     await assertFails(updateDoc(doc(db, racePath), { arbiters: [ARB, STRANGER] }));
     await assertFails(linkBatch(db, null, addArbiters([ARB, STRANGER])));
@@ -312,7 +334,7 @@ describe("races: create, update, delete", () => {
     // removal needs no proof (the card goes together with the uid)
     await assertFails(updateDoc(doc(as(ORG), racePath), { arbiters: [STRANGER] }));
     await assertSucceeds(
-      updateDoc(doc(as(ORG), racePath), { arbiters: [STRANGER], arbiterInfo: { [STRANGER]: { name: "Имя" } } }),
+      updateRaceWithFence(as(ORG), { arbiters: [STRANGER], arbiterInfo: { [STRANGER]: { name: "Имя" } } }),
     );
   });
 
@@ -357,10 +379,10 @@ describe("races: create, update, delete", () => {
 
   test("arbiter cards (name, contact): managers write them, only for the race's arbiters", async () => {
     await assertSucceeds(
-      updateDoc(doc(as(ARB), racePath), { [`arbiterInfo.${ARB}`]: { name: "Арбитр", contact: "+7 911 000-00-00" } }),
+      updateRaceWithFence(as(ARB), { [`arbiterInfo.${ARB}`]: { name: "Арбитр", contact: "+7 911 000-00-00" } }),
     );
     await assertSucceeds(
-      updateDoc(doc(as(ORG), racePath), { [`arbiterInfo.${ARB}.contact`]: "https://t.me/arbiter" }),
+      updateRaceWithFence(as(ORG), { [`arbiterInfo.${ARB}.contact`]: "https://t.me/arbiter" }),
     );
     await assertFails(updateDoc(doc(as(ARB), racePath), { [`arbiterInfo.${STRANGER}`]: { name: "Не арбитр" } }));
     await assertFails(updateDoc(doc(as(ARB), racePath), { arbiterInfo: "строка" }));
@@ -369,7 +391,7 @@ describe("races: create, update, delete", () => {
     // visible to members; the public sees the cards in the publicRaces snapshot, not the race
     const seen = await assertSucceeds(getDoc(doc(as(MEMBER), racePath)));
     expect(seen.data().arbiterInfo[ARB].contact).toBe("https://t.me/arbiter");
-    await assertSucceeds(updateDoc(doc(as(ORG), racePath), { publicPage: true }));
+    await assertSucceeds(updateRaceWithFence(as(ORG), { publicPage: true }));
     await assertFails(getDoc(doc(unauth(), racePath)));
   });
 
@@ -410,11 +432,11 @@ describe("races: create, update, delete", () => {
     const db = as(ORG);
     await assertFails(updateDoc(doc(db, racePath), { status: "RUNNING" }));
     await assertFails(updateDoc(doc(db, racePath), { status: "CLOSED" }));
-    await assertSucceeds(updateDoc(doc(db, racePath), { status: "PUBLISHED" }));
+    await assertSucceeds(updateRaceWithFence(db, { status: "PUBLISHED" }));
     await assertFails(updateDoc(doc(db, racePath), { status: "DRAFT" }));
-    await assertSucceeds(updateDoc(doc(as(ARB), racePath), { status: "CLOSED" }));
+    await assertSucceeds(updateRaceWithFence(as(ARB), { status: "CLOSED" }));
     await assertFails(updateDoc(doc(db, racePath), { status: "DRAFT" }));
-    await assertSucceeds(updateDoc(doc(db, racePath), { status: "PUBLISHED" }));
+    await assertSucceeds(updateRaceWithFence(db, { status: "PUBLISHED" }));
   });
 
   test("only the creator deletes, and only a draft", async () => {
@@ -534,15 +556,48 @@ describe("race subcollections: write", () => {
   test("managers write checkpoints and the published list; members and others cannot", async () => {
     for (const uid of [ORG, ARB]) {
       const db = as(uid);
-      await assertSucceeds(setDoc(doc(db, `${racePath}/checkpoints/cp2`), { code: "2", group: 2, description: "КП", coordinates: "59.95, 30.33" }));
-      await assertSucceeds(deleteDoc(doc(db, `${racePath}/checkpoints/cp2`)));
-      await assertSucceeds(setDoc(doc(db, `${racePath}/publicParticipants/p2`), { raceNumber: 8 }));
+      let current = await getDoc(doc(db, racePath));
+      let batch = writeBatch(db);
+      batch.update(doc(db, racePath), { snapshotVersion: (current.data().snapshotVersion ?? 0) + 1 });
+      batch.set(doc(db, `${racePath}/checkpoints/cp2`), { code: "2", group: 2, description: "КП", coordinates: "59.95, 30.33" });
+      await assertSucceeds(batch.commit());
+      current = await getDoc(doc(db, racePath));
+      batch = writeBatch(db);
+      batch.update(doc(db, racePath), { snapshotVersion: (current.data().snapshotVersion ?? 0) + 1 });
+      batch.delete(doc(db, `${racePath}/checkpoints/cp2`));
+      await assertSucceeds(batch.commit());
+      await assertFails(setDoc(doc(db, `${racePath}/publicParticipants/p2`), { raceNumber: 8 }));
+      current = await getDoc(doc(db, racePath));
+      batch = writeBatch(db);
+      batch.update(doc(db, racePath), {
+        snapshotVersion: current.data().snapshotVersion + 1,
+        participantsPublishOwner: uid,
+        participantsPublishLeaseUntil: Timestamp.fromMillis(Date.now() + 110_000),
+      });
+      batch.set(doc(db, `${racePath}/publicParticipants/p2`), { raceNumber: 8 });
+      await assertSucceeds(batch.commit());
+      await assertSucceeds(updateRaceWithFence(db, {
+        participantsPublishOwner: null,
+        participantsPublishLeaseUntil: null,
+      }));
     }
     for (const uid of [MEMBER, ORG2, STRANGER]) {
       const db = as(uid);
       await assertFails(setDoc(doc(db, `${racePath}/checkpoints/cp2`), { code: "2" }));
       await assertFails(setDoc(doc(db, `${racePath}/publicParticipants/p2`), { raceNumber: 8 }));
     }
+  });
+
+  test("published-list writes are limited to the unexpired lease owner", async () => {
+    await updateRaceWithFence(as(ORG), {
+      participantsPublishOwner: ORG,
+      participantsPublishLeaseUntil: Timestamp.fromMillis(Date.now() + 110_000),
+    });
+    await assertFails(setDoc(doc(as(ARB), `${racePath}/publicParticipants/p2`), { raceNumber: 8 }));
+    await updateRaceWithFence(as(ORG), {
+      participantsPublishLeaseUntil: Timestamp.fromMillis(Date.now() - 1_000),
+    });
+    await assertFails(setDoc(doc(as(ORG), `${racePath}/publicParticipants/p2`), { raceNumber: 8 }));
   });
 
   test("participants: managers create and edit; accounts are linked by invite code only", async () => {
@@ -808,17 +863,22 @@ describe("publicRaces (public page snapshot)", () => {
     // publicPage switched on in the same batch
     const db = as(ORG);
     const batch = writeBatch(db);
-    batch.update(doc(db, racePath), { publicPage: true });
+    batch.update(doc(db, racePath), { publicPage: true, snapshotVersion: 1 });
     batch.set(doc(db, publicPath), snapshot());
     await assertSucceeds(batch.commit());
-    await assertSucceeds(setDoc(doc(as(ARB), publicPath), snapshot({ checkpoints: [] })));
+    await assertFails(setDoc(doc(as(ARB), publicPath), snapshot({ checkpoints: [] })));
+    let current = await getDoc(doc(db, racePath));
+    const snapshotUpdate = writeBatch(db);
+    snapshotUpdate.update(doc(db, racePath), { snapshotVersion: current.data().snapshotVersion + 1 });
+    snapshotUpdate.set(doc(db, publicPath), snapshot({ checkpoints: [] }));
+    await assertSucceeds(snapshotUpdate.commit());
     for (const uid of [MEMBER, ORG2, STRANGER]) {
       await assertFails(setDoc(doc(as(uid), publicPath), snapshot()));
       await assertFails(deleteDoc(doc(as(uid), publicPath)));
     }
     await assertFails(setDoc(doc(unauth(), publicPath), snapshot()));
     // publicPage off: no writes, but managers can delete the snapshot
-    await assertSucceeds(updateDoc(doc(as(ORG), racePath), { publicPage: false }));
+    await assertSucceeds(updateRaceWithFence(as(ORG), { publicPage: false }));
     await assertFails(setDoc(doc(as(ARB), publicPath), snapshot()));
     await assertSucceeds(deleteDoc(doc(as(ARB), publicPath)));
   });
@@ -829,6 +889,8 @@ describe("publicRaces (public page snapshot)", () => {
     for (const uid of [ORG, ARB]) {
       const db = as(uid);
       const batch = writeBatch(db);
+      const currentRace = await getDoc(doc(db, racePath));
+      batch.update(doc(db, racePath), { snapshotVersion: currentRace.data().snapshotVersion + 1 });
       const checkpoint = { id: "cp1", code: "1", group: 1, description: "Тосно", coordinates: "31.00000, 31.00000" };
       batch.set(doc(db, `${racePath}/checkpoints/cp1`), checkpoint);
       const baseRace = snapshot().race;
@@ -848,7 +910,7 @@ describe("publicRaces (public page snapshot)", () => {
     // the arbiter removes themselves: the snapshot without their card goes in the same batch
     const arb = as(ARB);
     let batch = writeBatch(arb);
-    batch.update(doc(arb, racePath), { arbiters: [], arbiterInfo: {} });
+    batch.update(doc(arb, racePath), { arbiters: [], arbiterInfo: {}, snapshotVersion: 1 });
     batch.set(doc(arb, publicPath), snapshot({ race: { ...snapshot().race, arbiters: [] } }));
     await assertSucceeds(batch.commit());
     // no longer a manager: cannot write it alone
@@ -856,7 +918,7 @@ describe("publicRaces (public page snapshot)", () => {
     // publicPage off and the snapshot deleted together
     const org = as(ORG);
     batch = writeBatch(org);
-    batch.update(doc(org, racePath), { publicPage: false });
+    batch.update(doc(org, racePath), { publicPage: false, snapshotVersion: 2 });
     batch.delete(doc(org, publicPath));
     await assertSucceeds(batch.commit());
     expect((await getDoc(doc(unauth(), publicPath))).exists()).toBe(false);
@@ -881,7 +943,10 @@ describe("publicRaces (public page snapshot)", () => {
       await assertFails(setDoc(doc(db, publicPath), snapshot(extra)));
     }
     const race = snapshot().race;
-    await assertSucceeds(setDoc(doc(db, publicPath), snapshot({ race: {
+    let current = await getDoc(doc(db, racePath));
+    let batch = writeBatch(db);
+    batch.update(doc(db, racePath), { snapshotVersion: current.data().snapshotVersion + 1 });
+    batch.set(doc(db, publicPath), snapshot({ race: {
       ...race,
       legend: {
         ...race.legend,
@@ -890,7 +955,8 @@ describe("publicRaces (public page snapshot)", () => {
         closuresNote: "Пеший проход разрешён",
         arbiterText: "Связь: example",
       },
-    } })));
+    } }));
+    await assertSucceeds(batch.commit());
     for (const extra of [{ memberUids: [MEMBER] }, { arbiterUids: [ARB] }, { createdBy: ORG }, { linkProof: proof(MEMBER) }]) {
       await assertFails(setDoc(doc(db, publicPath), snapshot({ race: { ...race, ...extra } })));
     }
@@ -904,6 +970,10 @@ describe("publicRaces (public page snapshot)", () => {
     const many = (n) => Array.from({ length: n }, (_, i) => ({ id: `x${i}`, code: `${i}` }));
     await assertFails(setDoc(doc(db, publicPath), snapshot({ checkpoints: many(101) })));
     await assertFails(setDoc(doc(db, publicPath), snapshot({ participants: many(301) })));
-    await assertSucceeds(setDoc(doc(db, publicPath), snapshot({ checkpoints: many(100) })));
+    current = await getDoc(doc(db, racePath));
+    batch = writeBatch(db);
+    batch.update(doc(db, racePath), { snapshotVersion: current.data().snapshotVersion + 1 });
+    batch.set(doc(db, publicPath), snapshot({ checkpoints: many(100) }));
+    await assertSucceeds(batch.commit());
   });
 });
