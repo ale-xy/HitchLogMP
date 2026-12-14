@@ -12,6 +12,8 @@ sealed interface ConsoleError {
     /** The race was deleted (or never existed). */
     data object NotFound : ConsoleError
 
+    data object Unexpected : ConsoleError
+
     data class Other(val message: String) : ConsoleError
 }
 

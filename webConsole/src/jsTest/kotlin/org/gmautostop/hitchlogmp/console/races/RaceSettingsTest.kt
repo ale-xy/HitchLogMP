@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.console.races
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -161,6 +162,27 @@ class RaceSettingsTest {
 
         store.dismissError()
         assertNull(store.state.value.error)
+    }
+
+    @Test
+    fun unexpectedDeleteFailureAllowsRetryWithoutNavigatingAway() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        repository.gate = gate
+        val store = store()
+        store.requestDelete()
+        store.confirmDelete()
+        gate.completeExceptionally(IllegalStateException("Unexpected repository failure"))
+
+        assertEquals(ConsoleError.Unexpected, store.state.value.error)
+        assertFalse(store.state.value.busy)
+        assertNull(store.state.value.dialog)
+        assertTrue(navigated.isEmpty())
+
+        repository.gate = null
+        store.requestDelete()
+        store.confirmDelete()
+        assertNull(store.state.value.error)
+        assertEquals(listOf<ConsoleRoute>(ConsoleRoute.Races), navigated)
     }
 
     @Test
