@@ -9,6 +9,7 @@ import org.gmautostop.hitchlogmp.domain.model.race.ParticipantContact
 import org.gmautostop.hitchlogmp.domain.model.race.PublicParticipant
 import org.gmautostop.hitchlogmp.domain.model.race.PublicRaceSnapshot
 import org.gmautostop.hitchlogmp.domain.model.race.Race
+import org.gmautostop.hitchlogmp.domain.model.race.MyRace
 import org.gmautostop.hitchlogmp.domain.model.race.RaceStatus
 
 /**
@@ -28,7 +29,7 @@ interface RaceRepository {
      * App «Мои гонки»: races where the user is linked to a participant (their memberships
      * `races/{id}/members/{uid}`, collection group query). Sorted by start, newest first.
      */
-    fun observeMyRaces(): Flow<Response<List<Race>>>
+    fun observeMyRaces(): Flow<Response<List<MyRace>>>
 
     fun observeRace(raceId: String): Flow<Response<Race>>
 
@@ -110,6 +111,7 @@ interface RaceRepository {
     /** Managers only. Null when no contact was saved. */
     fun observeParticipantContact(raceId: String, participantId: String): Flow<Response<ParticipantContact?>>
 
+    /** Updates only the phone. Account names are maintained by link/unlink transactions. */
     fun saveParticipantContact(raceId: String, participantId: String, contact: ParticipantContact): Flow<Response<Unit>>
 
     /** Readers of the race (managers, members; everyone if publicPage). By race number. */
@@ -129,10 +131,17 @@ interface RaceRepository {
     /** Members: race chronicles the user is a member of (also those created by the partner). */
     fun observeMyRaceLogs(): Flow<Response<List<HitchLog>>>
 
-    /** A linked member creates the crew's chronicle (zone = race zone). Returns the log id. */
+    /**
+     * A linked member creates the crew's chronicle (zone = race zone). Returns the log id after
+     * server acknowledgement; while offline the Firestore write remains queued and this operation
+     * stays in [Response.Loading] until it succeeds or the server rejects it.
+     */
     fun createRaceLog(race: Race, participant: Participant, name: String = race.name): Flow<Response<String>>
 
-    /** A linked member attaches their existing personal chronicle to the race (one way). */
+    /**
+     * A linked member attaches their existing personal chronicle to the race (one way). The flow
+     * stays Loading while an offline write is queued and emits Success/Failure after server ack.
+     */
     fun attachLogToRace(logId: String, race: Race, participant: Participant): Flow<Response<Unit>>
 
     /** Member or arbiter: copies the participant's current memberUids into the chronicle. */

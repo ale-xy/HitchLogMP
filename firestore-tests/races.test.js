@@ -397,6 +397,9 @@ describe("races: create, update, delete", () => {
     await assertFails(linkBatch(as(PARTNER), proof(PARTNER), (batch, d) => batch.set(doc(d, memberPath(PARTNER)), membershipData(PARTNER))));
     await assertFails(linkBatch(as(ORG2), proof(PARTNER), (batch, d) => batch.set(doc(d, memberPath(PARTNER)), membershipData(PARTNER))));
     await assertSucceeds(linkBatch(db, proof(PARTNER), addMembership(PARTNER)));
+    await assertSucceeds(updateDoc(doc(db, memberPath(PARTNER)), { raceNumber: 7 }));
+    await assertFails(updateDoc(doc(db, memberPath(PARTNER)), { raceNumber: -1 }));
+    await assertFails(updateDoc(doc(db, memberPath(PARTNER)), { raceNumber: 8 }));
     // moving to another crew needs no new proof; unlinking deletes the membership
     await assertSucceeds(setDoc(doc(db, memberPath(PARTNER)), membershipData(PARTNER, "p2")));
     await assertSucceeds(deleteDoc(doc(as(ORG), memberPath(PARTNER))));
@@ -531,7 +534,7 @@ describe("race subcollections: write", () => {
   test("managers write checkpoints and the published list; members and others cannot", async () => {
     for (const uid of [ORG, ARB]) {
       const db = as(uid);
-      await assertSucceeds(setDoc(doc(db, `${racePath}/checkpoints/cp2`), { code: "2" }));
+      await assertSucceeds(setDoc(doc(db, `${racePath}/checkpoints/cp2`), { code: "2", group: 2, description: "КП", coordinates: "59.95, 30.33" }));
       await assertSucceeds(deleteDoc(doc(db, `${racePath}/checkpoints/cp2`)));
       await assertSucceeds(setDoc(doc(db, `${racePath}/publicParticipants/p2`), { raceNumber: 8 }));
     }
@@ -572,6 +575,21 @@ describe("race subcollections: write", () => {
     await assertFails(updateDoc(doc(as(ORG2), participantPath), { raceNumber: 1 }));
   });
 
+  test("linked account names stay private to race managers, including after phone changes", async () => {
+    const names = { [MEMBER]: "Account Name" };
+    for (const uid of [ORG, ARB]) {
+      const ref = doc(as(uid), contactPath);
+      await assertSucceeds(setDoc(ref, { phone: "+123456789", accountNames: names }));
+      await assertSucceeds(updateDoc(ref, { phone: null }));
+      expect((await assertSucceeds(getDoc(ref))).data()).toEqual({ phone: null, accountNames: names });
+    }
+    for (const uid of [MEMBER, PARTNER, ORG2, STRANGER, ANON]) {
+      const ref = doc(as(uid), contactPath);
+      await assertFails(getDoc(ref));
+      await assertFails(updateDoc(ref, { accountNames: {} }));
+    }
+  });
+
   test("contact phone: only the race's managers read and write", async () => {
     for (const uid of [ORG, ARB]) {
       const db = as(uid);
@@ -589,7 +607,23 @@ describe("race subcollections: write", () => {
 describe("race chronicles (logs)", () => {
   test("a linked member creates the crew's chronicle; others cannot", async () => {
     await seedBase();
-    await assertSucceeds(setDoc(doc(as(MEMBER), logPath), raceLogData(MEMBER, [MEMBER])));
+    const member = as(MEMBER);
+    const create = writeBatch(member);
+    create.set(doc(member, `races/${RACE}/participants/${PID}/raceChronicle/reservation`), { logId: LOG, participantId: PID });
+    create.set(doc(member, logPath), raceLogData(MEMBER, [MEMBER], { chronicleReservationId: PID }));
+    await assertSucceeds(create.commit());
+    const duplicate = writeBatch(member);
+    duplicate.set(doc(member, "races/race-1/participants/p1/raceChronicle/reservation"), { logId: "l2", participantId: PID });
+    duplicate.set(doc(member, "logs/l2"), raceLogData(MEMBER, [MEMBER], { id: "l2", chronicleReservationId: PID }));
+    await assertFails(duplicate.commit());
+    const release = writeBatch(member);
+    release.delete(doc(member, logPath));
+    release.delete(doc(member, `races/${RACE}/participants/${PID}/raceChronicle/reservation`));
+    await assertSucceeds(release.commit());
+    const recreate = writeBatch(member);
+    recreate.set(doc(member, `races/${RACE}/participants/${PID}/raceChronicle/reservation`), { logId: LOG, participantId: PID });
+    recreate.set(doc(member, logPath), raceLogData(MEMBER, [MEMBER], { chronicleReservationId: PID }));
+    await assertSucceeds(recreate.commit());
     // stranger claiming the crew
     await assertFails(
       setDoc(doc(as(STRANGER), "logs/l2"), raceLogData(STRANGER, [MEMBER], { id: "l2" })),
@@ -736,9 +770,13 @@ describe("race chronicles (logs)", () => {
     await assertFails(
       updateDoc(doc(as(MEMBER), "logs/p"), { raceId: RACE, participantId: PID, memberUids: [MEMBER, STRANGER] }),
     );
-    await assertSucceeds(
-      updateDoc(doc(as(MEMBER), "logs/p"), { raceId: RACE, participantId: PID, memberUids: [MEMBER] }),
-    );
+    const member = as(MEMBER);
+    const attach = writeBatch(member);
+    attach.set(doc(member, `races/${RACE}/participants/${PID}/raceChronicle/reservation`), { logId: "p", participantId: PID });
+    attach.update(doc(member, "logs/p"), {
+      raceId: RACE, participantId: PID, memberUids: [MEMBER], chronicleReservationId: PID,
+    });
+    await assertSucceeds(attach.commit());
     await assertSucceeds(getDoc(doc(as(ARB), "logs/p")));
   });
 
@@ -768,7 +806,7 @@ describe("publicRaces (public page snapshot)", () => {
       legend: { freeText: "Легенда", restMinutes: 540, restParts: 9, controlTimeMinutes: 2400 },
       arbiters: [{ name: "Арбитр", contact: "@arbiter в Telegram" }],
     },
-    checkpoints: [{ id: "cp1", code: "1", group: 1, description: "Тосно" }],
+    checkpoints: [{ id: "cp1", code: "1", group: 1, description: "Тосно", coordinates: "59.95, 30.33" }],
     participants: [{ id: PID, raceNumber: 7, leaderName: "Иван", followerNames: [], category: "MIXED" }],
     updatedAt: Timestamp.now(),
     ...overrides,
@@ -803,6 +841,25 @@ describe("publicRaces (public page snapshot)", () => {
     await assertSucceeds(updateDoc(doc(as(ORG), racePath), { publicPage: false }));
     await assertFails(setDoc(doc(as(ARB), publicPath), snapshot()));
     await assertSucceeds(deleteDoc(doc(as(ARB), publicPath)));
+  });
+
+  test("organizer and arbiter save canonical checkpoint coordinates with the public snapshot", async () => {
+    await seedBase({ race: { publicPage: true } });
+    await seed({ [publicPath]: snapshot() });
+    for (const uid of [ORG, ARB]) {
+      const db = as(uid);
+      const batch = writeBatch(db);
+      const checkpoint = { id: "cp1", code: "1", group: 1, description: "Тосно", coordinates: "31.00000, 31.00000" };
+      batch.set(doc(db, `${racePath}/checkpoints/cp1`), checkpoint);
+      const baseRace = snapshot().race;
+      batch.set(doc(db, publicPath), snapshot({
+        race: { ...baseRace, legend: { ...baseRace.legend, startType: "Беговой", startCoords: "59.95000, 30.33000", closuresNote: "", arbiterText: "Контакты" } },
+        checkpoints: [{ id: "cp1", code: "1", group: 1, description: "Тосно", coordinates: "31.00000, 31.00000" }],
+      }));
+      await assertSucceeds(batch.commit());
+      expect((await getDoc(doc(db, `${racePath}/checkpoints/cp1`))).data().coordinates).toBe("31.00000, 31.00000");
+      expect((await getDoc(doc(unauth(), publicPath))).data().checkpoints[0].coordinates).toBe("31.00000, 31.00000");
+    }
   });
 
   test("a change and the snapshot are written in one batch (arbiter removes themselves, page off)", async () => {
@@ -844,6 +901,16 @@ describe("publicRaces (public page snapshot)", () => {
       await assertFails(setDoc(doc(db, publicPath), snapshot(extra)));
     }
     const race = snapshot().race;
+    await assertSucceeds(setDoc(doc(db, publicPath), snapshot({ race: {
+      ...race,
+      legend: {
+        ...race.legend,
+        startType: "Беговой",
+        startCoords: "59.95, 30.33",
+        closuresNote: "Пеший проход разрешён",
+        arbiterText: "Связь: example",
+      },
+    } })));
     for (const extra of [{ memberUids: [MEMBER] }, { arbiterUids: [ARB] }, { createdBy: ORG }, { linkProof: proof(MEMBER) }]) {
       await assertFails(setDoc(doc(db, publicPath), snapshot({ race: { ...race, ...extra } })));
     }

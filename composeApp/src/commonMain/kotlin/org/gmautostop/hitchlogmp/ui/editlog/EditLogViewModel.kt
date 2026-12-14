@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.ui.editlog
 
+import org.gmautostop.hitchlogmp.ui.races.crewLabel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
@@ -8,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -27,6 +29,7 @@ import org.gmautostop.hitchlogmp.domain.logic.timeZoneOrDevice
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.LogColor
 import org.gmautostop.hitchlogmp.domain.repository.Repository
+import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.gmautostop.hitchlogmp.ui.timezone.TimeZoneNames
 import org.gmautostop.hitchlogmp.ui.timezone.QuickChoice
@@ -58,7 +61,11 @@ data class EditLogState(
     val isDeviceTimeZone: Boolean = false,
     /** Open time zone picker, or null when it is closed. */
     val timeZonePicker: TimeZonePickerState? = null,
-)
+    val raceName: String? = null,
+    val raceCrewLabel: String? = null,
+) {
+    val isRaceChronicle: Boolean get() = log?.isRaceLog == true
+}
 
 /**
  * @param query Search text
@@ -104,6 +111,7 @@ sealed interface EditLogEvent {
 class EditLogViewModel(
     private val logId: String,
     private val repository: Repository,
+    private val raceRepository: RaceRepository,
     private val authService: AuthService,
     private val timeZoneNames: TimeZoneNames,
     /**
@@ -121,6 +129,7 @@ class EditLogViewModel(
     val events: Flow<EditLogEvent> = _events.receiveAsFlow()
 
     private var watchJob: Job? = null
+    private var raceMetadataJob: Job? = null
 
     /** All picker options, built when the picker opens (zone names take a few hundred platform calls). */
     private var timeZoneOptions: List<TimeZoneOption> = emptyList()
@@ -148,7 +157,7 @@ class EditLogViewModel(
                 logId.isEmpty() -> {
                     state.update { 
                         it.copy(
-                            // New chronicles get the device zone; Moscow for races comes with stage 2
+                            // Personal chronicles use the device zone; race chronicles are created by RaceRepository in the race zone.
                             log = HitchLog(userId = userId, timeZone = deviceTimeZoneId()),
                             isLoading = false,
                             isNewMode = true
@@ -170,6 +179,11 @@ class EditLogViewModel(
                                             isNewMode = false,
                                             isSaveEnabled = response.data.name.trim().isNotEmpty()
                                         )
+                                    }
+                                    if (response.data.isRaceLog) watchRaceMetadata(response.data.raceId, response.data.participantId)
+                                    else {
+                                        raceMetadataJob?.cancel()
+                                        state.update { it.copy(raceName = null, raceCrewLabel = null) }
                                     }
                                 }
                                 is Response.Failure -> {
@@ -223,9 +237,27 @@ class EditLogViewModel(
         }
     }
 
+    private fun watchRaceMetadata(raceId: String, participantId: String?) {
+        raceMetadataJob?.cancel()
+        raceMetadataJob = viewModelScope.launch {
+            combine(raceRepository.observeRace(raceId), raceRepository.observeMyParticipant(raceId)) { race, participant -> race to participant }
+                .collect { (race, participant) ->
+                    val crew = (participant as? Response.Success)?.data
+                        ?.takeIf { it.id == participantId }
+                    state.update {
+                        it.copy(
+                            raceName = (race as? Response.Success)?.data?.name,
+                            raceCrewLabel = crew?.crewLabel(),
+                        )
+                    }
+                }
+        }
+    }
+
     private fun updateTeam(team: String) {
-        state.value.log?.let { log ->
-            state.update { it.copy(log = log.copy(team = team)) }
+        state.update { current ->
+            val log = current.log
+            if (log == null || log.isRaceLog) current else current.copy(log = log.copy(team = team))
         }
     }
 
@@ -243,6 +275,7 @@ class EditLogViewModel(
 
     private fun openTimeZonePicker() {
         val log = state.value.log ?: return
+        if (log.isRaceLog) return
         val selectedId = log.chronicleTimeZone.id
         val deviceId = TimeZone.currentSystemDefault().id
         val openedAt = Clock.System.now()
@@ -297,6 +330,7 @@ class EditLogViewModel(
      */
     private fun selectTimeZone(timeZoneId: String) {
         state.value.log?.let { log ->
+            if (log.isRaceLog) return
             state.update {
                 it.copy(
                     // The device zone is stored by name; an unnamed system zone (JS without zone data) is not

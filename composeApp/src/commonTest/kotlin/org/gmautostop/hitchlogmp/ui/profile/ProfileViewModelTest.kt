@@ -7,10 +7,12 @@ import hitchlogmp.composeapp.generated.resources.profile_reissue_done
 import hitchlogmp.composeapp.generated.resources.profile_reissue_failed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -103,9 +105,13 @@ class ProfileViewModelTest {
     fun anonymousAccountHasNoCode() = runTest {
         session.user.value = anonymous
         val vm = viewModel()
+        val events = mutableListOf<ProfileEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect { events += it } }
 
         assertEquals(ProfileAccount(isAnonymous = true), vm.state.value.account)
         assertEquals(0, profiles.ensureCalls)
+        vm.onAction(ProfileAction.OnCopyCodeClick)
+        assertTrue(events.isEmpty())
     }
 
     @Test
@@ -130,6 +136,45 @@ class ProfileViewModelTest {
 
         vm.onAction(ProfileAction.OnShareClick)
         assertEquals(listOf<ProfileEvent>(ProfileEvent.ShareCode("K7QF-2MXA")), events)
+    }
+
+    @Test
+    fun copySendsTheCurrentlyActiveFormattedCode() = runTest {
+        session.user.value = regular
+        val vm = viewModel()
+        val events = mutableListOf<ProfileEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect { events += it } }
+
+        vm.onAction(ProfileAction.OnCopyCodeClick)
+        assertEquals(listOf<ProfileEvent>(ProfileEvent.CopyCode("K7QF-2MXA")), events)
+    }
+
+    @Test
+    fun copyDoesNothingWithoutAReadyCode() = runTest {
+        session.user.value = regular
+        profiles.ensureResult = Response.Failure(AppError.NetworkError("offline"))
+        val vm = viewModel()
+        val events = mutableListOf<ProfileEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect { events += it } }
+
+        vm.onAction(ProfileAction.OnCopyCodeClick)
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun copyDoesNothingWhileCodeIsBeingReissued() = runTest {
+        session.user.value = regular
+        profiles.reissueGate = CompletableDeferred()
+        val vm = viewModel()
+        val events = mutableListOf<ProfileEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect { events += it } }
+
+        vm.onAction(ProfileAction.OnReissueConfirm)
+        assertTrue(vm.state.value.isReissuing)
+        vm.onAction(ProfileAction.OnCopyCodeClick)
+        assertTrue(events.isEmpty())
+
+        profiles.reissueGate!!.complete(Unit)
     }
 
     @Test
@@ -370,6 +415,7 @@ class ProfileViewModelTest {
         var reissueResult: Response<String> = Response.Success("P3WD8HZN")
         var ensureCalls = 0
         var reissueCalls = 0
+        var reissueGate: CompletableDeferred<Unit>? = null
         val savedNames = mutableListOf<String>()
 
         override fun observeProfile(): Flow<Response<UserProfile?>> = profile.map { Response.Success(it) }
@@ -387,7 +433,11 @@ class ProfileViewModelTest {
 
         override fun reissueInviteCode(): Flow<Response<String>> {
             reissueCalls++
-            return flowOf(Response.Loading(), reissueResult)
+            return flow {
+                emit(Response.Loading())
+                reissueGate?.await()
+                emit(reissueResult)
+            }
         }
 
         override fun findUserByCode(code: String): Flow<Response<InviteCodeOwner?>> = flowOf(Response.Success(null))

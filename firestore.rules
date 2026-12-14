@@ -14,7 +14,7 @@ rules_version = '2';
 //   races/{raceId}                               createdBy, arbiters[uid], arbiterInfo{uid: {name, contact}},
 //                                                status, publicPage, startAt, controlEndsAt,
 //                                                legend{...}, ... — managers and members only
-//   races/{raceId}/members/{uid}                 uid, raceId, participantId — membership of a linked
+//   races/{raceId}/members/{uid}                 uid, raceId, participantId, optional raceNumber
 //                                                account; read by that uid and managers
 //   races/{raceId}/private/linkProof             uid, code — proof of the last link by invite code,
 //                                                managers only
@@ -154,18 +154,29 @@ service cloud.firestore {
       // Membership of a linked account (the uid is the document id). Created by managers only with
       // the invite-code proof for this uid; read by the member and managers.
       match /members/{memberUid} {
+        function validRaceNumber(data) {
+          return !('raceNumber' in data) || data.raceNumber == null || (data.raceNumber is int && data.raceNumber > 0);
+        }
+        function raceNumberMatchesParticipant(data) {
+          let participant = getAfter(/databases/$(database)/documents/races/$(raceId)/participants/$(data.participantId));
+          return !('raceNumber' in data) || (participant != null && data.raceNumber == participant.data.get('raceNumber', null));
+        }
         allow read: if (signedIn() && request.auth.uid == memberUid) || isManagerOf(raceData(raceId));
         allow create: if isManagerOf(raceData(raceId))
-          && request.resource.data.keys().hasOnly(['uid', 'raceId', 'participantId'])
+          && request.resource.data.keys().hasOnly(['uid', 'raceId', 'participantId', 'raceNumber'])
           && request.resource.data.uid == memberUid
           && request.resource.data.raceId == raceId
           && request.resource.data.participantId is string
+          && validRaceNumber(request.resource.data)
+          && raceNumberMatchesParticipant(request.resource.data)
           && linkProofProves(raceId, [memberUid].toSet());
         allow update: if isManagerOf(raceData(raceId))
-          && request.resource.data.keys().hasOnly(['uid', 'raceId', 'participantId'])
+          && request.resource.data.keys().hasOnly(['uid', 'raceId', 'participantId', 'raceNumber'])
           && request.resource.data.uid == memberUid
           && request.resource.data.raceId == raceId
-          && request.resource.data.participantId is string;
+          && request.resource.data.participantId is string
+          && validRaceNumber(request.resource.data)
+          && raceNumberMatchesParticipant(request.resource.data);
         allow delete: if isManagerOf(raceData(raceId));
       }
 
@@ -194,6 +205,26 @@ service cloud.firestore {
           && addedUidsProven(raceId, resource.data, request.resource.data, 'memberUids');
         allow delete: if isManagerOf(raceData(raceId));
 
+        // Create-only reservation written atomically with a new or attached race chronicle.
+        // `getAfter` on both documents makes competing offline batches race at the server.
+        match /raceChronicle/{reservationId} {
+          allow read: if signedIn() && request.auth.uid in get(participantPath(raceId, participantId)).data.memberUids;
+          allow create: if reservationId == 'reservation'
+            && resource == null
+            && signedIn()
+            && request.auth.uid in get(participantPath(raceId, participantId)).data.memberUids
+            && request.resource.data.keys().hasOnly(['logId', 'participantId'])
+            && request.resource.data.participantId == participantId
+            && getAfter(/databases/$(database)/documents/logs/$(request.resource.data.logId)).data.raceId == raceId
+            && getAfter(/databases/$(database)/documents/logs/$(request.resource.data.logId)).data.participantId == participantId
+            && getAfter(/databases/$(database)/documents/logs/$(request.resource.data.logId)).data.chronicleReservationId == participantId;
+          allow delete: if reservationId == 'reservation'
+            && signedIn()
+            && request.auth.uid in get(participantPath(raceId, participantId)).data.memberUids
+            && !existsAfter(/databases/$(database)/documents/logs/$(resource.data.logId));
+          allow update: if false;
+        }
+
         // Contacts (phone): only the race's managers.
         match /private/{docId} {
           allow read, write: if isManagerOf(raceData(raceId));
@@ -218,8 +249,9 @@ service cloud.firestore {
         && data.race.keys().hasOnly(['number', 'name', 'kind', 'status', 'timeZone', 'startAt',
              'controlEndsAt', 'participantsPublishedAt', 'legend', 'arbiters'])
         && (!('legend' in data.race) || (data.race.legend is map
-          && data.race.legend.keys().hasOnly(['freeText', 'startPlace', 'restMinutes', 'restParts',
-               'controlTimeMinutes', 'safetyDeadline', 'closures', 'mapUrl', 'mapFile'])))
+          && data.race.legend.keys().hasOnly(['freeText', 'startPlace', 'startType', 'startCoords',
+               'restMinutes', 'restParts', 'controlTimeMinutes', 'safetyDeadline', 'closures',
+               'closuresNote', 'arbiterText', 'mapUrl', 'mapFile'])))
         && (!('arbiters' in data.race) || (data.race.arbiters is list && data.race.arbiters.size() <= 20))
         && data.checkpoints is list && data.checkpoints.size() <= 100
         && data.participants is list && data.participants.size() <= 300;
@@ -330,13 +362,24 @@ service cloud.firestore {
       return !isRaceLog(data) && data.get('memberUids', []) == [];
     }
 
+    function reservationPath(data) {
+      return /databases/$(database)/documents/races/$(data.raceId)/participants/$(data.participantId)/raceChronicle/reservation;
+    }
+
+    function validChronicleReservation(data, logId) {
+      return data.chronicleReservationId == data.participantId
+        && getAfter(reservationPath(data)).data.logId == logId
+        && getAfter(reservationPath(data)).data.participantId == data.participantId;
+    }
+
     // A race chronicle is created (or a personal one attached) by a linked member of the crew.
-    function validRaceLink(data) {
+    function validRaceLink(data, logId) {
       return isRaceLog(data)
         && data.participantId is string && data.participantId != ''
         && exists(participantPath(data.raceId, data.participantId))
         && memberUidsMatchParticipant(data)
-        && request.auth.uid in data.memberUids;
+        && request.auth.uid in data.memberUids
+        && validChronicleReservation(data, logId);
     }
 
     function logOf(logId) {
@@ -349,7 +392,7 @@ service cloud.firestore {
       allow read: if signedIn() && (resource == null || canReadLog(resource.data));
       allow create: if signedIn()
         && request.resource.data.userId == request.auth.uid
-        && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data));
+        && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data, logId));
       // userId (creator) never changes. raceId / participantId never change once set;
       // memberUids change only to the participant's current memberUids (sync after the arbiter
       // linked/unlinked an account) — by a member or by an arbiter (that field only).
@@ -359,7 +402,7 @@ service cloud.firestore {
           // personal chronicle stays personal, or is attached to a race
           (!isRaceLog(resource.data)
             && resource.data.userId == request.auth.uid
-            && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data)))
+            && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data, logId)))
           // race chronicle edited by a member
           || (isRaceLog(resource.data)
             && isCrewMember(resource.data)

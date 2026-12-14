@@ -21,7 +21,8 @@ import platform.Foundation.writeToFile
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIDevice
-import platform.UIKit.UIUserInterfaceIdiom
+import platform.UIKit.UIUserInterfaceIdiomPad
+import platform.UIKit.popoverPresentationController
 import platform.UIKit.UIViewController
 
 class IOSPlatform: Platform {
@@ -30,7 +31,7 @@ class IOSPlatform: Platform {
 
 actual fun getPlatform(): Platform = IOSPlatform()
 
-actual fun formatDateLocale(date: LocalDate): String {
+actual fun formatDateLocale(date: LocalDate, includeWeekday: Boolean): String {
     val components = NSDateComponents().apply {
         year = date.year.toLong()
         month = date.month.number.toLong()
@@ -38,7 +39,9 @@ actual fun formatDateLocale(date: LocalDate): String {
     }
     val nsDate = NSCalendar.currentCalendar.dateFromComponents(components)
         ?: return "${date.day}.${date.month.number}.${date.year}"
-    return NSDateFormatter().apply { dateFormat = "d MMMM yyyy, EEEE" }.stringFromDate(nsDate)
+    return NSDateFormatter().apply {
+        dateFormat = if (includeWeekday) "d MMMM yyyy, EEEE" else "d MMMM yyyy"
+    }.stringFromDate(nsDate)
 }
 
 @OptIn(ExperimentalForeignApi::class)
@@ -67,11 +70,11 @@ actual fun shareFileBytes(content: ByteArray, mimeType: String, fileName: String
 private fun presentActivityVC(activityVC: UIActivityViewController) {
     val rootVC = UIApplication.sharedApplication.keyWindow?.rootViewController() ?: return
     // iPad requires popoverPresentationController.sourceView / sourceRect
-    if (UIDevice.currentDevice.userInterfaceIdiom() == UIUserInterfaceIdiom.Pad) {
+    if (UIDevice.currentDevice.userInterfaceIdiom() == UIUserInterfaceIdiomPad) {
         val popover = activityVC.popoverPresentationController
         popover?.sourceView = rootVC.view
         popover?.sourceRect = rootVC.view.bounds
-        popover?.permittedArrowDirections = 0 // no arrow
+        popover?.permittedArrowDirections = 0uL // no arrow
     }
     rootVC.presentViewController(activityVC, animated = true, completion = null)
 }

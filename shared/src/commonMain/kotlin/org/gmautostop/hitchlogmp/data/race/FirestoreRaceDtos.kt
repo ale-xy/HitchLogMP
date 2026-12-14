@@ -63,22 +63,34 @@ internal data class FirestoreArbiterInfo(
 internal data class FirestoreLegend(
     val freeText: String = "",
     val startPlace: String = "",
+    /** Start type (dropdown, currently only "Беговой"). */
+    val startType: String = "",
+    /** Start coordinates (latitude, longitude). */
+    val startCoords: String = "",
     val restMinutes: Int? = null,
     val restParts: Int? = null,
     val controlTimeMinutes: Int? = null,
     val safetyDeadline: Timestamp? = null,
     val closures: List<String> = emptyList(),
+    /** Note about closures. */
+    val closuresNote: String = "",
+    /** Arbiter text shown in the legend (separate from [ArbiterInfo] for applications). */
+    val arbiterText: String = "",
     val mapUrl: String? = null,
     val mapFile: String? = null,
 ) {
     constructor(from: Legend) : this(
         freeText = from.freeText,
         startPlace = from.startPlace,
+        startType = from.startType,
+        startCoords = from.startCoords,
         restMinutes = from.restMinutes,
         restParts = from.restParts,
         controlTimeMinutes = from.controlTimeMinutes,
         safetyDeadline = from.safetyDeadline?.toFirestoreTimestamp(),
         closures = from.closures,
+        closuresNote = from.closuresNote,
+        arbiterText = from.arbiterText,
         mapUrl = from.mapUrl,
         mapFile = from.mapFile,
     )
@@ -86,11 +98,15 @@ internal data class FirestoreLegend(
     fun toLegend() = Legend(
         freeText = freeText,
         startPlace = startPlace,
+        startType = startType,
+        startCoords = startCoords,
         restMinutes = restMinutes,
         restParts = restParts,
         controlTimeMinutes = controlTimeMinutes,
         safetyDeadline = safetyDeadline?.toKotlinInstant(),
         closures = closures,
+        closuresNote = closuresNote,
+        arbiterText = arbiterText,
         mapUrl = mapUrl,
         mapFile = mapFile,
     )
@@ -159,6 +175,7 @@ internal data class FirestoreCheckpoint(
     val code: String = "",
     val group: Int? = null,
     val description: String = "",
+    val coordinates: String = "",
     val finishMode: String? = null,
 ) {
     constructor(from: Checkpoint) : this(
@@ -166,6 +183,7 @@ internal data class FirestoreCheckpoint(
         code = from.code,
         group = from.group,
         description = from.description,
+        coordinates = from.coordinates,
         finishMode = from.finishMode?.name,
     )
 
@@ -174,6 +192,7 @@ internal data class FirestoreCheckpoint(
         code = code,
         group = group,
         description = description,
+        coordinates = coordinates,
         finishMode = finishMode?.let { parseEnum(it, FinishMode.CHECKPOINT) },
     )
 }
@@ -226,23 +245,39 @@ internal data class FirestoreParticipant(
     )
 }
 
-/** `races/{raceId}/members/{uid}` — exactly these fields (rules). */
+/** `races/{raceId}/members/{uid}` — `raceNumber` is an optional cached number (rules). */
 @Serializable
 internal data class FirestoreRaceMember(
     val uid: String = "",
     val raceId: String = "",
     val participantId: String = "",
+    val raceNumber: Int? = null,
 ) {
-    fun toMembership() = RaceMembership(uid = uid, raceId = raceId, participantId = participantId)
+    fun toMembership() = RaceMembership(uid = uid, raceId = raceId, participantId = participantId, raceNumber = raceNumber)
 }
 
 @Serializable
 internal data class FirestoreParticipantContact(
     val phone: String? = null,
+    val accountNames: Map<String, String> = emptyMap(),
 ) {
-    constructor(from: ParticipantContact) : this(phone = from.phone?.trim()?.takeIf { it.isNotEmpty() })
+    constructor(from: ParticipantContact) : this(
+        phone = from.phone?.trim()?.takeIf { it.isNotEmpty() },
+        accountNames = from.accountNames,
+    )
 
-    fun toContact() = ParticipantContact(phone = phone)
+    fun toContact() = ParticipantContact(phone = phone, accountNames = accountNames)
+
+    fun withPhone(value: String?) = copy(phone = value?.trim()?.takeIf { it.isNotEmpty() })
+
+    fun withLinkedAccounts(uids: List<String>, owner: InviteCodeOwner? = null): FirestoreParticipantContact {
+        val names = accountNames.filterKeys { it in uids }.toMutableMap()
+        if (owner != null && owner.uid in uids) {
+            val name = owner.displayName.trim()
+            if (name.isEmpty()) names.remove(owner.uid) else names[owner.uid] = name
+        }
+        return copy(accountNames = names)
+    }
 }
 
 @Serializable

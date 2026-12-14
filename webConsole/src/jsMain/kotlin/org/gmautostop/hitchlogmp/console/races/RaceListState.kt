@@ -1,6 +1,7 @@
 package org.gmautostop.hitchlogmp.console.races
 
 import org.gmautostop.hitchlogmp.domain.logic.effectiveStatus
+import org.gmautostop.hitchlogmp.domain.logic.zone
 import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.model.race.RacePhase
 import org.gmautostop.hitchlogmp.domain.repository.Response

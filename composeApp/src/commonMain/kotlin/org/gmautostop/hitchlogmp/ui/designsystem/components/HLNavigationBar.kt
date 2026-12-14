@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
 import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.nav_chronicles
@@ -43,6 +44,7 @@ fun HLNavigationBar(
     current: HLSection,
     onSelect: (HLSection) -> Unit,
     modifier: Modifier = Modifier,
+    labelTextStyle: TextStyle = HLTypography.labelSmall,
 ) {
     val sectionsLabel = stringResource(Res.string.nav_sections)
     NavigationBar(
@@ -58,7 +60,7 @@ fun HLNavigationBar(
                 label = {
                     Text(
                         text = stringResource(section.label),
-                        style = HLTypography.labelSmall,
+                        style = labelTextStyle,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     )
                 },

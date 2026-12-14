@@ -1,0 +1,70 @@
+package org.gmautostop.hitchlogmp.console.chronicles
+
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import org.gmautostop.hitchlogmp.domain.model.ChangeType
+import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
+
+sealed interface ChronicleError {
+    data object PermissionDenied : ChronicleError
+    data object NotAuthenticated : ChronicleError
+    data class Other(val message: String) : ChronicleError
+}
+
+sealed interface ChronicleContent {
+    data object Loading : ChronicleContent
+    data object NoAccess : ChronicleContent
+    data class Error(val error: ChronicleError) : ChronicleContent
+    data class NoLog(val crewName: String, val raceNumber: Int?, val raceName: String, val raceNumberLabel: Int?, val raceCaption: String) : ChronicleContent
+    data class Loaded(val view: ChronicleView) : ChronicleContent
+}
+
+enum class ChronicleViewMode { CHRONICLE, EDITS }
+
+data class ChronicleView(
+    val participantId: String,
+    val raceNumber: Int?,
+    val crewName: String,
+    val raceName: String,
+    val raceNumberLabel: Int?,
+    val raceCaption: String,
+    val records: List<ChronicleRecord>,
+    val recordDays: List<ChronicleRecordDay>,
+    val edits: List<ChronicleEdit>,
+    val editDays: List<ChronicleEditDay>,
+    val activeRecordCount: Int,
+    val editCount: Int,
+    val state: String,
+)
+
+data class ChronicleRecordDay(val date: LocalDate, val records: List<ChronicleRecord>)
+data class ChronicleEditDay(val date: LocalDate, val edits: List<ChronicleEdit>)
+
+data class ChronicleRecord(
+    val id: String,
+    val time: LocalDateTime,
+    val type: HitchLogRecordType,
+    val text: String,
+    val deleted: Boolean,
+    val edits: List<ChronicleEdit>,
+)
+
+data class ChronicleEdit(
+    val id: String,
+    val date: LocalDate,
+    val time: String,
+    val change: ChangeType,
+    val type: HitchLogRecordType,
+    val recordTime: String,
+    val beforeTime: String?,
+    val afterTime: String?,
+    val beforeText: String?,
+    val afterText: String?,
+    val lateByMinutes: Long? = null,
+)
+
+data class ChronicleState(
+    val content: ChronicleContent = ChronicleContent.Loading,
+    val viewMode: ChronicleViewMode = ChronicleViewMode.CHRONICLE,
+    val showEdits: Boolean = true,
+)

@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.console.ui.races
 
+import org.gmautostop.hitchlogmp.console.routing.ConsoleRoute
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.awaitCancellation
@@ -23,7 +24,6 @@ import mui.material.Stepper
 import mui.material.Switch
 import mui.material.TextField
 import mui.material.Typography
-import mui.material.styles.TypographyVariant
 import mui.system.sx
 import org.gmautostop.hitchlogmp.console.Strings
 import org.gmautostop.hitchlogmp.console.di.raceSettingsStore
@@ -96,14 +96,14 @@ val RaceSettingsScreen = FC<RaceSettingsScreenProps> { props ->
                 number = v.number
                 name = v.name
                 caption = listOfNotNull(v.startDate, Strings.phase(v.phase)).joinToString(" · ")
+                currentRoute = ConsoleRoute.RaceSettings(v.raceId)
             }
         }
 
         if (desktop) {
             Typography {
-                variant = TypographyVariant.h5
                 component = react.dom.html.ReactHTML.h1
-                sx { fontWeight = integer(400); marginBottom = 24.px }
+                sx { fontSize = 28.px; fontWeight = integer(400); marginBottom = 24.px }
                 +Strings.settingsTitle
             }
         }

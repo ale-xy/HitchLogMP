@@ -117,13 +117,13 @@ val RaceSettingsDialogs = FC<RaceSettingsDialogsProps> { props ->
                     Button {
                         disabled = !form.canAdd
                         onClick = { store.addArbiter() }
-                        +Strings.add
+                        +Strings.addArbiterAction
                     }
                 }
             } else {
                 MobileDialogBar {
                     title = Strings.addArbiter
-                    actionLabel = Strings.add
+                    actionLabel = Strings.addArbiterAction
                     actionEnabled = form.canAdd
                     onClose = { store.closeDialog() }
                     onAction = { store.addArbiter() }

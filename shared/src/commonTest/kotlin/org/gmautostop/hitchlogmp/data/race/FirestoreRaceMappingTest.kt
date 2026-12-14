@@ -7,6 +7,7 @@ import org.gmautostop.hitchlogmp.domain.model.race.CrewCategory
 import org.gmautostop.hitchlogmp.domain.model.race.CrewMember
 import org.gmautostop.hitchlogmp.domain.model.race.FINISH_CODE
 import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
+import org.gmautostop.hitchlogmp.domain.model.race.InviteCodeOwner
 import org.gmautostop.hitchlogmp.domain.model.race.Legend
 import org.gmautostop.hitchlogmp.domain.model.race.MemberRole
 import org.gmautostop.hitchlogmp.domain.model.race.Participant
@@ -111,8 +112,24 @@ class FirestoreRaceMappingTest {
     }
 
     @Test
+    fun `private account snapshots follow links and survive phone updates`() {
+        val original = FirestoreParticipantContact(phone = "+1234")
+        val linked = original.withLinkedAccounts(listOf("a"), InviteCodeOwner("a", "Account A"))
+            .withLinkedAccounts(listOf("a", "b"), InviteCodeOwner("b", "Account B"))
+        assertEquals("+1234", linked.phone)
+        assertEquals(mapOf("a" to "Account A", "b" to "Account B"), linked.toContact().accountNames)
+        val cleared = linked.withPhone(" +5678 ").withPhone(null)
+        assertNull(cleared.phone)
+        assertEquals(linked.accountNames, cleared.accountNames)
+        val replaced = cleared.withLinkedAccounts(listOf("c", "b"), InviteCodeOwner("c", "Account C"))
+        assertEquals(mapOf("c" to "Account C", "b" to "Account B"), replaced.accountNames)
+        assertEquals(mapOf("c" to "Account C"), replaced.withLinkedAccounts(listOf("c")).accountNames)
+        assertTrue(replaced.withLinkedAccounts(emptyList()).accountNames.isEmpty())
+    }
+
+    @Test
     fun `checkpoints round-trip and sort - ordered by group, floating, finish last`() {
-        val finish = Checkpoint("f", FINISH_CODE, null, "Финиш", FinishMode.CONDITION)
+        val finish = Checkpoint("f", FINISH_CODE, null, "Финиш", FinishMode.CONDITION, "59.95, 30.33")
         assertEquals(finish, FirestoreCheckpoint(finish).toCheckpoint())
         val list = listOf(
             finish,
@@ -149,6 +166,10 @@ class FirestoreRaceMappingTest {
         assertEquals(
             org.gmautostop.hitchlogmp.domain.model.race.RaceMembership("u1", "r1", "p1"),
             FirestoreRaceMember(uid = "u1", raceId = "r1", participantId = "p1").toMembership(),
+        )
+        assertEquals(
+            org.gmautostop.hitchlogmp.domain.model.race.RaceMembership("u1", "r1", "p1", raceNumber = 7),
+            FirestoreRaceMember(uid = "u1", raceId = "r1", participantId = "p1", raceNumber = 7).toMembership(),
         )
     }
 

@@ -1,5 +1,8 @@
 package org.gmautostop.hitchlogmp.ui.editlog
 
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.ui.unit.sp
+import hitchlogmp.composeapp.generated.resources.race_chronicle_team_locked
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +23,7 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.Button
@@ -63,6 +67,8 @@ import hitchlogmp.composeapp.generated.resources.edit_chronicle_title
 import hitchlogmp.composeapp.generated.resources.new_chronicle
 import hitchlogmp.composeapp.generated.resources.save
 import hitchlogmp.composeapp.generated.resources.team_label
+import hitchlogmp.composeapp.generated.resources.race_chronicle_edit_race
+import hitchlogmp.composeapp.generated.resources.race_chronicle_zone_moscow
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.LogColor
@@ -116,6 +122,9 @@ fun EditLogScreen(
             showDeleteDialog = state.showDeleteDialog,
             timeZoneLabel = state.timeZoneLabel,
             isDeviceTimeZone = state.isDeviceTimeZone,
+            isRaceChronicle = state.isRaceChronicle,
+            raceName = state.raceName,
+            raceCrewLabel = state.raceCrewLabel,
             timeZonePicker = state.timeZonePicker,
             onAction = onAction,
             onNavigateBack = onNavigateBack
@@ -131,6 +140,9 @@ private fun EditLogContent(
     showDeleteDialog: Boolean,
     timeZoneLabel: String,
     isDeviceTimeZone: Boolean,
+    isRaceChronicle: Boolean,
+    raceName: String?,
+    raceCrewLabel: String?,
     timeZonePicker: TimeZonePickerState?,
     onAction: (EditLogAction) -> Unit,
     onNavigateBack: () -> Unit
@@ -179,16 +191,19 @@ private fun EditLogContent(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
 
-            // Team field row
-            LabeledFieldRow(
-                icon = Icons.Default.Group,
-                label = stringResource(Res.string.team_label),
-                value = log.team ?: "",
-                onValueChange = { onAction(EditLogAction.OnTeamChange(it)) },
-                singleLine = true,
-                isFocused = teamFocused,
-                fieldModifier = Modifier.onFocusChanged { teamFocused = it.isFocused }
-            )
+            if (isRaceChronicle) {
+                LockedTeamRow(raceCrewLabel)
+            } else {
+                LabeledFieldRow(
+                    icon = Icons.Default.Group,
+                    label = stringResource(Res.string.team_label),
+                    value = log.team ?: "",
+                    onValueChange = { onAction(EditLogAction.OnTeamChange(it)) },
+                    singleLine = true,
+                    isFocused = teamFocused,
+                    fieldModifier = Modifier.onFocusChanged { teamFocused = it.isFocused }
+                )
+            }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
 
@@ -200,12 +215,18 @@ private fun EditLogContent(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
 
+            if (isRaceChronicle) {
+                RaceChronicleSettingsRow(raceName.orEmpty())
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+            }
+
             // Time zone row — opens the picker
             TimeZoneRow(
-                label = timeZoneLabel,
+                label = if (isRaceChronicle) stringResource(Res.string.race_chronicle_zone_moscow) else timeZoneLabel,
                 isDeviceZone = isDeviceTimeZone,
                 isActive = timeZonePicker != null,
-                onClick = { onAction(EditLogAction.OnTimeZoneClick) }
+                onClick = { if (!isRaceChronicle) onAction(EditLogAction.OnTimeZoneClick) },
+                isLocked = isRaceChronicle,
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
@@ -272,6 +293,59 @@ private fun EditLogContent(
             onSelect = { onAction(EditLogAction.OnTimeZoneSelected(it)) },
             onDismiss = { onAction(EditLogAction.OnDismissTimeZonePicker) }
         )
+    }
+}
+
+@Composable
+private fun LockedTeamRow(crewLabel: String?) {
+    val variant = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.Group, contentDescription = null, tint = variant, modifier = Modifier.size(24.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(Res.string.team_label), style = TextStyle(fontSize = 14.sp, color = variant))
+            Text(
+                crewLabel ?: "—",
+                modifier = Modifier.padding(top = 4.dp),
+                style = TextStyle(fontSize = 18.sp, lineHeight = 25.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.Outlined.Lock,
+                contentDescription = stringResource(Res.string.race_chronicle_team_locked),
+                tint = variant,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RaceChronicleSettingsRow(name: String) {
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+            .padding(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(Icons.Default.Flag, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp).padding(top = 2.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(Res.string.race_chronicle_edit_race),
+                style = TextStyle(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant),
+            )
+            Text(
+                name,
+                modifier = Modifier.padding(top = 4.dp),
+                style = TextStyle(fontSize = 18.sp, lineHeight = 25.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
     }
 }
 

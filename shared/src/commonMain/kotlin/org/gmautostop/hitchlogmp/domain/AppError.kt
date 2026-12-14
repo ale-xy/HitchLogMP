@@ -13,6 +13,10 @@ sealed class AppError {
     data object AccountRequired : AppError() {
         override val displayMessage = "Account required"
     }
+    /** A unique constraint was violated (e.g., duplicate crew number). */
+    data object AlreadyExists : AppError() {
+        override val displayMessage = "Already exists"
+    }
     data class NetworkError(val message: String) : AppError() {
         override val displayMessage get() = message
     }

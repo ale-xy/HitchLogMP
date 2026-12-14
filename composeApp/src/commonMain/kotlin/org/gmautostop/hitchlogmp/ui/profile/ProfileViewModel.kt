@@ -65,6 +65,7 @@ data class ProfileState(
 
 sealed interface ProfileAction {
     data object OnShareClick : ProfileAction
+    data object OnCopyCodeClick : ProfileAction
     data object OnRetryCode : ProfileAction
     data object OnReissueClick : ProfileAction
     data object OnReissueDismiss : ProfileAction
@@ -89,6 +90,8 @@ sealed interface ProfileAction {
 sealed interface ProfileEvent {
     /** Opens the system share sheet with the code. */
     data class ShareCode(val code: String) : ProfileEvent
+    /** Copies the currently active participant code. */
+    data class CopyCode(val code: String) : ProfileEvent
     data class ShowMessage(val message: UiText) : ProfileEvent
     /** The screen host signs out (resets sync state, navigates to Auth). */
     data object SignOut : ProfileEvent
@@ -145,6 +148,9 @@ class ProfileViewModel(
         when (action) {
             ProfileAction.OnShareClick -> (state.value.raceCode as? ViewState.Show)?.let { code ->
                 send(ProfileEvent.ShareCode(code.value))
+            }
+            ProfileAction.OnCopyCodeClick -> (state.value.raceCode as? ViewState.Show)?.let { code ->
+                if (!state.value.isReissuing) send(ProfileEvent.CopyCode(code.value))
             }
             ProfileAction.OnRetryCode -> codeRequests.update { it + 1 }
             ProfileAction.OnReissueClick -> state.update { it.copy(showReissueDialog = true) }

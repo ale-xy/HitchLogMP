@@ -8,7 +8,7 @@ enum class FinishMode { CHECKPOINT, CONDITION }
 /**
  * Checkpoint of the legend (`races/{raceId}/checkpoints/{cpId}`).
  * [group] — number for ordered checkpoints ("1", "1А" → 1), null for floating ones ("А") and the finish.
- * Coordinates come with GPX/KML import (task 2.10).
+ * Coordinates can be entered manually or imported from GPX/KML (task 2.10).
  */
 data class Checkpoint(
     val id: String = "",
@@ -17,6 +17,8 @@ data class Checkpoint(
     val description: String = "",
     /** Only for the finish ([FINISH_CODE]). */
     val finishMode: FinishMode? = null,
+    /** Coordinates entered in the console or imported from a map. */
+    val coordinates: String = "",
 )
 
 enum class MemberRole { LEADER, FOLLOWER }
@@ -76,6 +78,8 @@ fun crewCategory(sexes: List<Sex>): CrewCategory = when {
 /** Contacts of a crew (`participants/{id}/private/contact`): only the race's managers. */
 data class ParticipantContact(
     val phone: String? = null,
+    /** Manager-only snapshots at link time, keyed by account UID. Never published. */
+    val accountNames: Map<String, String> = emptyMap(),
 )
 
 /** Published participant (`races/{raceId}/publicParticipants/{participantId}`): no uids, no contacts. */

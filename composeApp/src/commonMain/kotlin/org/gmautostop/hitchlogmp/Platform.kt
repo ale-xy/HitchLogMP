@@ -9,7 +9,7 @@ interface Platform {
 
 expect fun getPlatform(): Platform
 
-expect fun formatDateLocale(date: LocalDate): String
+expect fun formatDateLocale(date: LocalDate, includeWeekday: Boolean = true): String
 
 expect fun shareFile(content: String, mimeType: String, fileName: String)
 
