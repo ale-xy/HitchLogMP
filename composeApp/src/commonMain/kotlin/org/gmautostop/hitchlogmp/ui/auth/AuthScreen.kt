@@ -33,7 +33,6 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mmk.kmpauth.firebase.google.GoogleButtonUiContainerFirebase
 import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.anonymous_login_confirm
 import hitchlogmp.composeapp.generated.resources.anonymous_login_warning_message
@@ -52,7 +51,6 @@ import hitchlogmp.composeapp.generated.resources.cancel
 import hitchlogmp.composeapp.generated.resources.gma_logo
 import hitchlogmp.composeapp.generated.resources.ic_google
 import kotlinx.coroutines.launch
-import org.gmautostop.hitchlogmp.isGoogleAuthUiSupported
 import org.gmautostop.hitchlogmp.ui.ObserveAsEvents
 import org.gmautostop.hitchlogmp.ui.components.asStringSuspend
 import org.gmautostop.hitchlogmp.ui.designsystem.components.ButtonVariant
@@ -172,54 +170,10 @@ fun AuthScreen(
                         )
                     }
                     
-                    // Google button (outlined, use KMPAuth) - only on supported platforms
-                    if (isGoogleAuthUiSupported()) {
-                        GoogleButtonUiContainerFirebase(
-                            modifier = Modifier.fillMaxWidth(),
-                            linkAccount = true,
-                            onResult = { result ->
-                                val firebaseUser = if (result.isSuccess) result.getOrNull() else null
-                                onAction(AuthAction.OnGoogleLoginResult(firebaseUser))
-                                
-                                // Handle error case
-                                if (result.isFailure) {
-                                    val error = result.exceptionOrNull()
-                                    onAction(AuthAction.OnGoogleLoginResult(null))
-                                }
-                            }
-                        ) {
-                            HLButton(
-                                onClick = {
-                                    onAction(AuthAction.OnGoogleLoginClick)
-                                    this.onClick()
-                                },
-                                variant = ButtonVariant.Outlined,
-                                enabled = !state.isGoogleLoading && !state.isAppleLoading && !state.isAnonymousLoading,
-                                leadingIcon = {
-                        if (state.isGoogleLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.5.dp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                                    } else {
-                                        Image(
-                                            painter = painterResource(Res.drawable.ic_google),
-                                            contentDescription = stringResource(Res.string.auth_google_icon_desc),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.auth_google_login),
-                                    style = HLTypography.bodyLarge
-                                )
-                            }
-                        }
+                    PlatformGoogleLogin(onAction) { onClick ->
+                        GoogleLoginButton(state, onClick)
                     }
-                    
+
                     // Apple button (outlined, placeholder)
 //                    HLButton(
 //                        onClick = { onAction(AuthAction.OnAppleLoginClick) },
@@ -334,6 +288,36 @@ private fun AuthScreenPreview(
         AuthScreen(
             state = state,
             onAction = {}
+        )
+    }
+}
+
+@Composable
+private fun GoogleLoginButton(state: AuthState, onClick: () -> Unit) {
+    HLButton(
+        onClick = onClick,
+        variant = ButtonVariant.Outlined,
+        enabled = !state.isGoogleLoading && !state.isAppleLoading && !state.isAnonymousLoading,
+        leadingIcon = {
+            if (state.isGoogleLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.5.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                Image(
+                    painter = painterResource(Res.drawable.ic_google),
+                    contentDescription = stringResource(Res.string.auth_google_icon_desc),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = stringResource(Res.string.auth_google_login),
+            style = HLTypography.bodyLarge
         )
     }
 }

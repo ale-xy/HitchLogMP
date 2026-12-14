@@ -86,8 +86,6 @@ private fun ByteArray.toNSData(): NSData {
     }
 }
 
-actual fun isGoogleAuthUiSupported(): Boolean = true
-
 actual fun shareText(text: String): Boolean {
     val rootVC = UIApplication.sharedApplication.keyWindow?.rootViewController() ?: return false
     val activityVC = UIActivityViewController(listOf(text), null)

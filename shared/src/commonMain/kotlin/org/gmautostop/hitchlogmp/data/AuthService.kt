@@ -126,16 +126,7 @@ class AuthService(
                 log.i { "Link: credential already in use (${credential})" }
                 return@async LinkResult.ALREADY_IN_USE
             }
-            // Rules check the token's sign_in_provider: refresh it so writes see the regular account.
-            // Token refresh failure doesn't mean the link failed — the account is already linked.
-            val tokenRefreshed = try {
-                linked?.getIdToken(true)
-                true
-            } catch (e: Exception) {
-                log.w(err = e) { "Token refresh after link failed; account is linked but token stale" }
-                false
-            }
-            linkedUsers.emit(linked?.toUser())
+            val tokenRefreshed = publishLinkedUser(linked)
             if (credential is AccountCredential.EmailPassword) {
                 // Email verification is best-effort; failure doesn't affect link success.
                 try {
@@ -147,6 +138,20 @@ class AuthService(
             log.d { "Anonymous account linked: uid=${linked?.uid}, providers=${linked?.toUser()?.providerIds}, tokenRefreshed=$tokenRefreshed" }
             LinkResult.LINKED
         }.await()
+
+    internal suspend fun publishLinkedUser(linked: FirebaseUser?): Boolean {
+        // Rules check the token's sign_in_provider: refresh it so writes see the regular account.
+        // Token refresh failure doesn't mean the link failed — the account is already linked.
+        val tokenRefreshed = try {
+            linked?.getIdToken(true)
+            true
+        } catch (e: Exception) {
+            log.w(err = e) { "Token refresh after link failed; account is linked but token stale" }
+            false
+        }
+        linkedUsers.emit(linked?.toUser())
+        return tokenRefreshed
+    }
 
     override suspend fun signInWith(credential: AccountCredential) {
         launchWithAwait {

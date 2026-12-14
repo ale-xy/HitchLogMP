@@ -229,7 +229,7 @@ class ProfileViewModelTest {
         val events = mutableListOf<ProfileEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect { events += it } }
 
-        vm.onAction(ProfileAction.OnGoogleLinkResult(idToken = "id", accessToken = "access"))
+        vm.onAction(googleLink("access"))
 
         assertEquals(listOf<AccountCredential>(AccountCredential.Google("id", "access")), session.linked)
         assertEquals(LinkDialog.None, vm.state.value.linkDialog)
@@ -244,7 +244,7 @@ class ProfileViewModelTest {
         session.linkResult = LinkResult.ALREADY_IN_USE
         val vm = viewModel()
 
-        vm.onAction(ProfileAction.OnGoogleLinkResult(idToken = "id", accessToken = null))
+        vm.onAction(googleLink(null))
 
         assertEquals(LinkDialog.Conflict(isGoogle = true), vm.state.value.linkDialog)
         assertTrue(vm.state.value.account!!.isAnonymous)
@@ -258,7 +258,7 @@ class ProfileViewModelTest {
         session.user.value = anonymous
         session.linkResult = LinkResult.ALREADY_IN_USE
         val vm = viewModel()
-        vm.onAction(ProfileAction.OnGoogleLinkResult(idToken = "id", accessToken = "a"))
+        vm.onAction(googleLink("a"))
         vm.onAction(ProfileAction.OnLinkSignInExisting)
 
         assertEquals(listOf<AccountCredential>(AccountCredential.Google("id", "a")), session.signedIn)
@@ -270,7 +270,7 @@ class ProfileViewModelTest {
         session.user.value = anonymous
         session.linkError = RuntimeException("A network error occurred")
         val vm = viewModel()
-        vm.onAction(ProfileAction.OnGoogleLinkResult(idToken = "id", accessToken = null))
+        vm.onAction(googleLink(null))
         assertEquals(LinkDialog.Error(isNetwork = true), vm.state.value.linkDialog)
 
         session.linkError = null
@@ -285,17 +285,30 @@ class ProfileViewModelTest {
         session.user.value = anonymous
         session.linkError = IllegalStateException("boom")
         val vm = viewModel()
-        vm.onAction(ProfileAction.OnGoogleLinkResult(idToken = "id", accessToken = null))
+        vm.onAction(googleLink(null))
         assertEquals(LinkDialog.Error(isNetwork = false), vm.state.value.linkDialog)
     }
 
     @Test
-    fun cancelledGoogleSignInChangesNothing() = runTest {
+    fun cancelledGoogleLinkKeepsUidAndAllowsRetry() = runTest {
         session.user.value = anonymous
         val vm = viewModel()
-        vm.onAction(ProfileAction.OnGoogleLinkResult(idToken = null, accessToken = null))
+        vm.onAction(ProfileAction.OnGoogleLink(link = { LinkResult.CANCELLED }, signIn = { error("Unexpected sign-in") }))
         assertEquals(LinkDialog.None, vm.state.value.linkDialog)
-        assertTrue(session.linked.isEmpty())
+        assertEquals("anon", session.user.value?.id)
+        assertTrue(session.signedIn.isEmpty())
+
+        vm.onAction(googleLink(null))
+        assertEquals("anon", session.user.value?.id)
+        assertFalse(session.user.value!!.isAnonymous)
+    }
+
+    private fun googleLink(accessToken: String?): ProfileAction.OnGoogleLink {
+        val credential = AccountCredential.Google("id", accessToken)
+        return ProfileAction.OnGoogleLink(
+            link = { session.linkAnonymousAccount(credential) },
+            signIn = { session.signInWith(credential) },
+        )
     }
 
     @Test

@@ -3,6 +3,7 @@ package org.gmautostop.hitchlogmp.ui.profile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -20,7 +21,6 @@ import hitchlogmp.composeapp.generated.resources.profile_linked
 import hitchlogmp.composeapp.generated.resources.profile_name_saved
 import hitchlogmp.composeapp.generated.resources.profile_reissue_done
 import hitchlogmp.composeapp.generated.resources.profile_reissue_failed
-import org.gmautostop.hitchlogmp.domain.AccountCredential
 import org.gmautostop.hitchlogmp.domain.AccountSession
 import org.gmautostop.hitchlogmp.domain.LinkResult
 import org.gmautostop.hitchlogmp.domain.User
@@ -80,8 +80,10 @@ sealed interface ProfileAction {
     data class OnNameChange(val value: String) : ProfileAction
     data object OnNameDismiss : ProfileAction
     data object OnNameSave : ProfileAction
-    /** Result of Google Sign-In: null token — cancelled or failed. */
-    data class OnGoogleLinkResult(val idToken: String?, val accessToken: String?) : ProfileAction
+    class OnGoogleLink(
+        val link: suspend () -> LinkResult,
+        val signIn: suspend () -> Unit,
+    ) : ProfileAction
     data object OnLogoutClick : ProfileAction
     data object OnLogoutDismiss : ProfileAction
     data object OnLogoutConfirm : ProfileAction
@@ -110,8 +112,7 @@ class ProfileViewModel(
     val state: StateFlow<ProfileState>
         field = MutableStateFlow(ProfileState())
 
-    /** Google credential of the running / failed / conflicting link attempt (for retry and sign-in). */
-    private var pendingGoogle: AccountCredential.Google? = null
+    private var pendingGoogle: ProfileAction.OnGoogleLink? = null
 
     /** Which Google operation failed last: "link" or "signIn". Used by OnLinkRetry to repeat the right one. */
     private var failedGoogleOp: String? = null
@@ -156,17 +157,16 @@ class ProfileViewModel(
             ProfileAction.OnReissueClick -> state.update { it.copy(showReissueDialog = true) }
             ProfileAction.OnReissueDismiss -> state.update { it.copy(showReissueDialog = false) }
             ProfileAction.OnReissueConfirm -> reissue()
-            is ProfileAction.OnGoogleLinkResult -> {
-                val idToken = action.idToken
-                // Cancelled or failed in the system dialog: nothing changed, back to the profile.
-                if (idToken != null) linkGoogle(AccountCredential.Google(idToken, action.accessToken))
+            is ProfileAction.OnGoogleLink -> linkGoogle(action)
+            ProfileAction.OnLinkDialogCancel -> {
+                pendingGoogle = null
+                failedGoogleOp = null
+                state.update { it.copy(linkDialog = LinkDialog.None) }
             }
-            ProfileAction.OnLinkDialogCancel -> state.update { it.copy(linkDialog = LinkDialog.None) }
-            ProfileAction.OnLinkRetry -> pendingGoogle?.let {
-                when (failedGoogleOp) {
-                    "signIn" -> signInExistingGoogle()
-                    else -> linkGoogle(it) // default to link
-                }
+            ProfileAction.OnLinkRetry -> when (failedGoogleOp) {
+                "signIn" -> signInExistingGoogle()
+                "link" -> pendingGoogle?.let(::linkGoogle)
+                else -> Unit
             }
             ProfileAction.OnLinkSignInExisting -> signInExistingGoogle()
             is ProfileAction.OnEmailLinked -> state.update { it.copy(linkedEmailBanner = action.email) }
@@ -244,13 +244,19 @@ class ProfileViewModel(
         }
     }
 
-    private fun linkGoogle(credential: AccountCredential.Google) {
-        pendingGoogle = credential
+    private fun linkGoogle(request: ProfileAction.OnGoogleLink) {
+        if (state.value.linkDialog == LinkDialog.Progress) return
+        pendingGoogle = request
         failedGoogleOp = "link"
         state.update { it.copy(linkDialog = LinkDialog.Progress) }
-        viewModelScope.launch {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val dialog = try {
-                when (accountSession.linkAnonymousAccount(credential)) {
+                when (request.link()) {
+                    LinkResult.CANCELLED -> {
+                        pendingGoogle = null
+                        failedGoogleOp = null
+                        LinkDialog.None
+                    }
                     LinkResult.LINKED -> {
                         pendingGoogle = null
                         failedGoogleOp = null
@@ -270,12 +276,13 @@ class ProfileViewModel(
     }
 
     private fun signInExistingGoogle() {
-        val credential = pendingGoogle ?: return
+        if (failedGoogleOp == null || state.value.linkDialog == LinkDialog.Progress) return
+        val request = pendingGoogle ?: return
         failedGoogleOp = "signIn"
         state.update { it.copy(linkDialog = LinkDialog.Progress) }
-        viewModelScope.launch {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val dialog = try {
-                accountSession.signInWith(credential)
+                request.signIn()
                 pendingGoogle = null
                 failedGoogleOp = null
                 LinkDialog.None

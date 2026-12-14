@@ -2,14 +2,12 @@ package org.gmautostop.hitchlogmp.ui.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dev.gitlive.firebase.auth.FirebaseUser
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 import org.gmautostop.hitchlogmp.data.AuthService
 import org.gmautostop.hitchlogmp.domain.User
 import org.gmautostop.hitchlogmp.ui.components.UiText
@@ -28,7 +26,9 @@ data class AuthState(
 sealed interface AuthAction {
     data object OnEmailLoginClick : AuthAction
     data object OnGoogleLoginClick : AuthAction
-    data class OnGoogleLoginResult(val firebaseUser: FirebaseUser?) : AuthAction
+    data object OnGoogleLoginSuccess : AuthAction
+    data object OnGoogleLoginCancelled : AuthAction
+    data class OnGoogleLoginError(val message: UiText) : AuthAction
     data object OnAppleLoginClick : AuthAction
     data object OnAnonymousLoginClick : AuthAction
     data object OnDismissAnonymousWarningDialog : AuthAction
@@ -73,9 +73,9 @@ class AuthViewModel(
             is AuthAction.OnGoogleLoginClick -> {
                 _state.update { it.copy(isGoogleLoading = true) }
             }
-            is AuthAction.OnGoogleLoginResult -> {
-                handleGoogleLoginResult(action.firebaseUser)
-            }
+            AuthAction.OnGoogleLoginSuccess -> finishGoogleLogin(AuthEvent.NavigateToLogList)
+            AuthAction.OnGoogleLoginCancelled -> finishGoogleLogin(null)
+            is AuthAction.OnGoogleLoginError -> finishGoogleLogin(AuthEvent.ShowError(action.message))
             is AuthAction.OnAppleLoginClick -> {
                 // TODO: Implement Apple login
 //                _state.update { it.copy(isAppleLoading = true) }
@@ -93,31 +93,9 @@ class AuthViewModel(
         }
     }
 
-    private fun handleGoogleLoginResult(firebaseUser: FirebaseUser?) {
-        viewModelScope.launch {
-            try {
-                if (firebaseUser == null) {
-                    _state.update { it.copy(isGoogleLoading = false) }
-                    _events.send(AuthEvent.ShowError(UiText.DynamicString("Google login cancelled")))
-                    return@launch
-                }
-
-                // Wait for AuthService to process the user
-                withTimeout(5000) {
-                    authService.currentUser.collect { user ->
-                        if (user != null) {
-                            _state.update { it.copy(isGoogleLoading = false) }
-                            _events.send(AuthEvent.NavigateToLogList)
-                            return@collect
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                log.e(err = e) { "Google login failed" }
-                _state.update { it.copy(isGoogleLoading = false) }
-                _events.send(AuthEvent.ShowError(e.toAuthErrorUiText()))
-            }
-        }
+    private fun finishGoogleLogin(event: AuthEvent?) {
+        _state.update { it.copy(isGoogleLoading = false) }
+        if (event != null) viewModelScope.launch { _events.send(event) }
     }
 
     private fun handleAnonymousLogin() {

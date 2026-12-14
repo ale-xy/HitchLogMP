@@ -64,12 +64,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mmk.kmpauth.google.GoogleButtonUiContainer
 import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.auth_google_icon_desc
 import hitchlogmp.composeapp.generated.resources.profile_banner_dismiss
 import hitchlogmp.composeapp.generated.resources.profile_edit_name
-import hitchlogmp.composeapp.generated.resources.profile_anonymous_code_hint_web
 import hitchlogmp.composeapp.generated.resources.profile_linked
 import hitchlogmp.composeapp.generated.resources.profile_linked_email_text
 import hitchlogmp.composeapp.generated.resources.profile_provider_email
@@ -103,7 +101,6 @@ import hitchlogmp.composeapp.generated.resources.profile_reissue_title
 import hitchlogmp.composeapp.generated.resources.profile_share
 import hitchlogmp.composeapp.generated.resources.profile_title
 import kotlinx.coroutines.launch
-import org.gmautostop.hitchlogmp.isGoogleAuthUiSupported
 import org.gmautostop.hitchlogmp.shareText
 import org.gmautostop.hitchlogmp.ui.ObserveAsEvents
 import org.gmautostop.hitchlogmp.ui.ViewState
@@ -195,7 +192,7 @@ fun ProfileScreen(
             if (account != null) {
                 AccountRow(account, onAction)
                 if (account.isAnonymous) {
-                    AnonymousCodeCard(onLinkEmail = onLinkEmail, onAction = onAction)
+                    AnonymousCodeCard(state = state, onLinkEmail = onLinkEmail, onAction = onAction)
                 } else {
                     RaceCodeCard(code = state.raceCode, isReissuing = state.isReissuing, onAction = onAction)
                 }
@@ -583,43 +580,32 @@ private fun LinkedEmailBanner(email: String, onDismiss: () -> Unit) {
     }
 }
 
-/** RcProfileAnon: no code; «Привязать Google» / «Привязать email» — chronicles are kept. */
+/** Anonymous profile actions keep its chronicles when a provider is linked. */
 @Composable
-private fun AnonymousCodeCard(onLinkEmail: () -> Unit, onAction: (ProfileAction) -> Unit) {
+private fun AnonymousCodeCard(state: ProfileState, onLinkEmail: () -> Unit, onAction: (ProfileAction) -> Unit) {
     ProfileCard {
         CardTitle()
-        CardText(
-            stringResource(
-                if (isGoogleAuthUiSupported()) Res.string.profile_anonymous_code_hint else Res.string.profile_anonymous_code_hint_web
-            )
-        )
-        // Google Sign-In UI exists on Android and iOS only (KMPAuth); the web app has no Google sign-in.
-        if (isGoogleAuthUiSupported()) {
-            GoogleButtonUiContainer(
+        CardText(stringResource(Res.string.profile_anonymous_code_hint))
+        PlatformGoogleLink(onAction) { onClick ->
+            ProfileOutlinedButton(
+                onClick = onClick,
                 modifier = Modifier.fillMaxWidth(),
-                onGoogleSignInResult = { googleUser ->
-                    onAction(ProfileAction.OnGoogleLinkResult(googleUser?.idToken, googleUser?.accessToken))
-                },
+                enabled = state.linkDialog != LinkDialog.Progress,
             ) {
-                ProfileOutlinedButton(
-                    onClick = { this.onClick() },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Image(
-                        painter = painterResource(Res.drawable.ic_google),
-                        contentDescription = stringResource(Res.string.auth_google_icon_desc),
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(Res.string.profile_link_google),
-                        modifier = Modifier.padding(start = 10.dp),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
+                Image(
+                    painter = painterResource(Res.drawable.ic_google),
+                    contentDescription = stringResource(Res.string.auth_google_icon_desc),
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(Res.string.profile_link_google),
+                    modifier = Modifier.padding(start = 10.dp),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
             }
         }
-ProfileOutlinedButton(onClick = onLinkEmail, modifier = Modifier.fillMaxWidth()) {
+        ProfileOutlinedButton(onClick = onLinkEmail, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.Mail, contentDescription = null, modifier = Modifier.size(18.dp))
             Text(
                 text = stringResource(Res.string.profile_link_email),

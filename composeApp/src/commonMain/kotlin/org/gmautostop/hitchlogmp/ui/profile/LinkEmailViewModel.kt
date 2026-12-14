@@ -137,6 +137,7 @@ class LinkEmailViewModel(private val accountSession: AccountSession) : ViewModel
                 }
                 LinkResult.ALREADY_IN_USE -> LinkDialog.Conflict(isGoogle = false)
                 LinkResult.ERROR -> LinkDialog.Error(isNetwork = false)
+                LinkResult.CANCELLED -> LinkDialog.None
             }
             state.update { it.copy(isSending = false, dialog = dialog) }
         }

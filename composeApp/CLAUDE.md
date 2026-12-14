@@ -8,6 +8,7 @@ composeApp/src/
     ui/         # Screens, ViewModels, Navigation
     ui/timezone/  # TimeZoneNames (expect/actual: names + collator — Android ICU, iOS NSTimeZone/NSString, JS Intl) + pure option/label/search functions (TimeZoneOptions, TimeZoneSearch);
                   # name and sort language come from the time_zone_names_language string resource (UI language, not the device locale)
+  mobileMain/   # Google authentication via KMPAuth for Android and iOS. JS uses Firebase in jsMain.
   androidMain/  # Android entry point
   iosMain/      # iOS entry point
   jsMain/       # Web entry point

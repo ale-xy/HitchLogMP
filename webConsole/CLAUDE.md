@@ -22,6 +22,5 @@ webConsole/
 - Run locally: `FIREBASE_ENV=dev ./gradlew :webConsole:jsBrowserDevelopmentRun` (dev server, http://localhost:8080).
 - Optimized bundle targeting dev: `FIREBASE_ENV=dev ./gradlew :webConsole:jsBrowserDistribution` → `webConsole/build/dist/js/productionExecutable`.
 - Deploy: CI (`.github/workflows/deploy.yml`) — push to `develop` → https://gma-gonki-test.web.app, `master` → https://gma-gonki.web.app. Manual dev deploy: `./deploy-console-dev.sh`.
-- Sign-in: email/password only. Google sign-in needs the Google provider in the project's Auth
-  (`AUTH_IDPS` in `scripts/firebase-setup/env/*.conf`) plus a button calling `signInWithPopup`.
+- Sign-in supports email/password and Google via Firebase JS `signInWithPopup`. Enable Google in `AUTH_IDPS` in `scripts/firebase-setup/env/*.conf`.
 - Adding npm dependencies changes `kotlin-js-store/yarn.lock`: run `./gradlew kotlinUpgradeYarnLock` and include it in the next requested commit.

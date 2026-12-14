@@ -352,7 +352,7 @@ publicRaces/{raceId}        снимок для публичной страни�
 - Тесты консоли — Karma + ChromeHeadless (`:webConsole:jsTest`): модули MUI/React в чистом Node не грузятся.
 - Production-бандл каркаса: ~1,83 МиБ raw / ~512 КиБ gzip (Firebase Auth+Firestore ≈ 480 КиБ raw, js-joda с базой поясов ≈ 370 КиБ, React ≈ 210 КиБ, MUI+emotion ≈ 195 КиБ, Kotlin stdlib/coroutines/datetime/serialization и код ≈ 600 КиБ). Для консоли приемлемо; резерв — урезанная база поясов js-joda и code splitting.
 - Хостинг: цели `console-dev` (→ `gma-gonki-test`) и `console-prod` (→ `gma-gonki`) в `firebase.json`; в обе выкладывается production-сборка. Деплой — CI по ветке (`deploy.yml`: `develop` → dev, `master` → prod), вручную в dev — `./deploy-console-dev.sh`.
-- Вход — email/пароль. Google-вход: включить провайдер Google в Auth проекта (`AUTH_IDPS`), добавить кнопку с `signInWithPopup`.
+- Вход по email и паролю или через Google. Для Google нужен провайдер в Auth проекта (`AUTH_IDPS`).
 
 ## 7. Этапы
 
@@ -382,6 +382,7 @@ publicRaces/{raceId}        снимок для публичной страни�
 - Хроники участников: просмотр по одному, только чтение.
 
 Приложение:
+- Вход через Google в веб-версии HitchLog (2.19). Кнопки входа и привязки используют `expect/actual`. В `composeApp/mobileMain` Android и iOS используют KMPAuth. Веб-клиенты используют общий вызов `signInWithPopup` из `shared/jsMain`. В профиле анонимный пользователь привязывает Google через `linkWithPopup` с сохранением UID и хроник. При конфликте автоматического входа в другой аккаунт нет.
 - «Мой код для гонок» в профиле.
 - «Мои гонки», экран гонки: легенда и список участников.
 - Создание хроники гонки или привязка существующей.

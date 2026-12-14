@@ -23,6 +23,9 @@ enum class LinkResult {
 
     /** An operation completed but with a recoverable error (e.g., email verification send failed). */
     ERROR,
+
+    /** The user cancelled without changing the session. */
+    CANCELLED,
 }
 
 /**

@@ -15,8 +15,6 @@ expect fun shareFile(content: String, mimeType: String, fileName: String)
 
 expect fun shareFileBytes(content: ByteArray, mimeType: String, fileName: String)
 
-expect fun isGoogleAuthUiSupported(): Boolean
-
 /**
  * Shares plain text with the system share sheet. Where there is none (a browser without
  * Web Share) copies it to the clipboard instead and returns false, so the caller can say so.
