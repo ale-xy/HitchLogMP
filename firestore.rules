@@ -117,6 +117,29 @@ service cloud.firestore {
       ]);
     }
 
+    function raceHasStarted(race) {
+      let start = race.get('startAt', null);
+      return start is timestamp && start <= request.time;
+    }
+
+    function legendChangesAllowed(before, after) {
+      let fields = after.diff(before).affectedKeys();
+      return !raceHasStarted(before)
+        || (!fields.hasAny(['startAt', 'controlEndsAt'])
+          && (!fields.hasAny(['legend'])
+            || (after.get('legend', null) is map
+              && after.legend.get('freeText', '') is string
+              && after.legend.diff(before.get('legend', {})).affectedKeys().hasOnly(['freeText']))));
+    }
+
+    function raceDeletionMarkerAllowed(before, after) {
+      return before.get('deleting', false) == true
+        ? after.get('deleting', false) == true && after.status == 'DRAFT'
+        : (!after.diff(before).affectedKeys().hasAny(['deleting'])
+          || (after.get('deleting', false) == true && before.status == 'DRAFT'
+            && after.status == 'DRAFT' && before.createdBy == request.auth.uid));
+    }
+
     // Accounts get into a race (arbiters, participants' memberUids, members/{uid}) only by
     // invite code (§5.1): a write may add at most one uid to such a list, and the same batch must
     // write races/{raceId}/private/linkProof {uid, code, createdAt} pointing to an existing userCodes/{code}
@@ -167,6 +190,8 @@ service cloud.firestore {
         && request.resource.data.createdBy == resource.data.createdBy
         && validRace(request.resource.data)
         && validStatusChange(resource.data.status, request.resource.data.status)
+        && legendChangesAllowed(resource.data, request.resource.data)
+        && raceDeletionMarkerAllowed(resource.data, request.resource.data)
         // Old clients cannot publish a stale snapshot after changing its source fields.
         && (!raceSnapshotFieldsChanged(resource.data, request.resource.data)
           || snapshotFenceAdvanced(resource.data, request.resource.data))
@@ -213,11 +238,12 @@ service cloud.firestore {
       match /checkpoints/{checkpointId} {
         allow read: if canReadRace(raceId, raceData(raceId));
         allow write: if isManagerOf(raceData(raceId))
-          && (raceData(raceId).get('deleting', false) == true
-            || snapshotFenceAdvanced(
-              get(/databases/$(database)/documents/races/$(raceId)).data,
-              getAfter(/databases/$(database)/documents/races/$(raceId)).data
-            ));
+          && !raceHasStarted(raceData(raceId))
+          && snapshotFenceAdvanced(raceData(raceId), getAfter(/databases/$(database)/documents/races/$(raceId)).data);
+        allow delete: if signedIn()
+          && raceData(raceId).createdBy == request.auth.uid
+          && raceData(raceId).status == 'DRAFT'
+          && raceData(raceId).get('deleting', false) == true;
       }
 
       match /publicParticipants/{participantId} {

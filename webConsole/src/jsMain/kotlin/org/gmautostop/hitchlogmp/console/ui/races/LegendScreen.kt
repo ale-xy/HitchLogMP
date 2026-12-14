@@ -328,7 +328,8 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
     val draft = props.state.draft!!
     val busy = props.state.busy
     val isManager = view.isManager
-    val editing = props.state.editingSection
+    val canEditBeforeStart = isManager && !view.hasStarted
+    val editing = props.state.editingSection?.takeIf { canEditBeforeStart || it == LegendSection.ADDITIONAL }
 
     // Local draft states for each section, synced with store on save
     val startPlace = draft.startPlace
@@ -356,6 +357,10 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
             maxWidth = if (props.desktop) 1080.px else 100.pct
         }
 
+        if (isManager && view.hasStarted) {
+            Typography { +Strings.legendChangesLocked }
+        }
+
         // ----- Start -----
         LegendSectionCard {
             title = Strings.legendStart
@@ -363,7 +368,7 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
             repositoryError = props.state.error?.let(Strings::consoleError).takeIf { props.state.errorSection == LegendSection.START }
             this.editing = editing == LegendSection.START
             editLabel = if (view.startAt == null && legend.startPlace.isBlank() && legend.startType.isBlank() && legend.startCoords.isBlank()) Strings.fill else Strings.edit
-            onEdit = if (isManager) ({ store.requestEditSection(LegendSection.START) }) else null
+            onEdit = if (canEditBeforeStart) ({ store.requestEditSection(LegendSection.START) }) else null
             if (!isManager && editing != null) {
                 Box {
                     sx { padding = 16.px; color = rgb(0, 0, 0, 0.5) }
@@ -430,7 +435,7 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
             repositoryError = props.state.error?.let(Strings::consoleError).takeIf { props.state.errorSection == LegendSection.CHECKPOINTS }
             this.editing = editing == LegendSection.CHECKPOINTS
             editLabel = if (checkpoints.none { it.code != FINISH_CODE }) Strings.fill else Strings.edit
-            onEdit = if (isManager) ({ store.requestEditSection(LegendSection.CHECKPOINTS) }) else null
+            onEdit = if (canEditBeforeStart) ({ store.requestEditSection(LegendSection.CHECKPOINTS) }) else null
             if (!isManager && editing != null) {
                 Box {
                     sx { padding = 16.px; color = rgb(0, 0, 0, 0.5) }
@@ -458,7 +463,7 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
             repositoryError = props.state.error?.let(Strings::consoleError).takeIf { props.state.errorSection == LegendSection.FINISH }
             this.editing = editing == LegendSection.FINISH
             editLabel = if (finishCp == null) Strings.fill else Strings.edit
-            onEdit = if (isManager) ({ store.requestEditSection(LegendSection.FINISH) }) else null
+            onEdit = if (canEditBeforeStart) ({ store.requestEditSection(LegendSection.FINISH) }) else null
             if (!isManager && editing != null) {
                 Box {
                     sx { padding = 16.px; color = rgb(0, 0, 0, 0.5) }
@@ -504,7 +509,7 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
             repositoryError = props.state.error?.let(Strings::consoleError).takeIf { props.state.errorSection == LegendSection.CLOSURES }
             this.editing = editing == LegendSection.CLOSURES
             editLabel = if (closures.isEmpty() && closuresNote.isBlank()) Strings.fill else Strings.edit
-            onEdit = if (isManager) ({ store.requestEditSection(LegendSection.CLOSURES) }) else null
+            onEdit = if (canEditBeforeStart) ({ store.requestEditSection(LegendSection.CLOSURES) }) else null
             if (!isManager && editing != null) {
                 Box {
                     sx { padding = 16.px; color = rgb(0, 0, 0, 0.5) }
@@ -528,7 +533,7 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
                         }
                     }
                 }
-            } else if (closures.isNotEmpty() || closuresNote.isNotBlank()) ClosuresSummary { this.closures = closures; note = closuresNote }
+            } else if (legend.closures.isNotEmpty() || legend.closuresNote.isNotBlank()) ClosuresSummary { this.closures = legend.closures; note = legend.closuresNote }
             else SummaryBody { +Strings.legendNoClosures }
         }
 
@@ -539,7 +544,7 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
             repositoryError = props.state.error?.let(Strings::consoleError).takeIf { props.state.errorSection == LegendSection.REST }
             this.editing = editing == LegendSection.REST
             editLabel = if (restMinutes == null && restParts == null && controlTimeMinutes == null && safetyDeadline == null) Strings.fill else Strings.edit
-            onEdit = if (isManager) ({ store.requestEditSection(LegendSection.REST) }) else null
+            onEdit = if (canEditBeforeStart) ({ store.requestEditSection(LegendSection.REST) }) else null
             if (!isManager && editing != null) {
                 Box {
                     sx { padding = 16.px; color = rgb(0, 0, 0, 0.5) }
@@ -595,7 +600,7 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
             repositoryError = props.state.error?.let(Strings::consoleError).takeIf { props.state.errorSection == LegendSection.ARBITER }
             this.editing = editing == LegendSection.ARBITER
             editLabel = if (arbiterText.isBlank()) Strings.fill else Strings.edit
-            onEdit = if (isManager) ({ store.requestEditSection(LegendSection.ARBITER) }) else null
+            onEdit = if (canEditBeforeStart) ({ store.requestEditSection(LegendSection.ARBITER) }) else null
             if (!isManager && editing != null) {
                 Box {
                     sx { padding = 16.px; color = rgb(0, 0, 0, 0.5) }
@@ -621,7 +626,7 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
                         }
                     }
                 }
-            } else if (arbiterText.isNotBlank()) SummaryBody { +arbiterText } else SummaryBody { +Strings.legendNotFilled }
+            } else if (legend.arbiterText.isNotBlank()) SummaryBody { +legend.arbiterText } else SummaryBody { +Strings.legendNotFilled }
         }
 
         // ----- Additional info -----
@@ -667,7 +672,7 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
             this.editing = editing == LegendSection.MAP
             editLabel = null
             onEdit = null
-            if (isManager && editing == LegendSection.MAP) {
+            if (canEditBeforeStart && editing == LegendSection.MAP) {
                 LegendSectionBody {
                     desktop = props.desktop
                     LegendEditField {
@@ -685,16 +690,16 @@ internal val LegendSections = FC<LegendSectionsProps> { props ->
                         onDiscard = { store.resetDraft(LegendSection.MAP) }
                     }
                 }
-            } else if (mapUrl.isNotBlank()) {
+            } else if (!legend.mapUrl.isNullOrBlank()) {
                 LegendSectionBody { desktop = props.desktop
-                    Typography { sx { fontSize = 14.px }; +mapUrl }
-                    if (isManager) Button {
+                    Typography { sx { fontSize = 14.px }; +legend.mapUrl.orEmpty() }
+                    if (canEditBeforeStart) Button {
                         variant = ButtonVariant.outlined
                         onClick = { store.requestEditSection(LegendSection.MAP) }
                         +Strings.edit
                     }
                 }
-            } else if (isManager) LegendSectionBody { desktop = props.desktop
+            } else if (canEditBeforeStart) LegendSectionBody { desktop = props.desktop
                 Button {
                     variant = ButtonVariant.outlined
                     onClick = { store.requestEditSection(LegendSection.MAP) }
@@ -1392,6 +1397,38 @@ private val LegendDialogs = FC<LegendDialogsProps> { props ->
                     variant = ButtonVariant.contained
                     onClick = { store.saveSection(store.pendingFromSection ?: "") }
                     +Strings.save
+                }
+            }
+        }
+    }
+
+    (state.dialog as? LegendDialog.ConfirmChanges)?.let { dialog ->
+        Dialog {
+            open = true
+            onClose = { _, _ -> store.cancelLegendChanges() }
+            maxWidth = "md"
+            fullWidth = true
+            DialogTitle { +Strings.legendConfirmChangesTitle }
+            DialogContent {
+                Typography { +Strings.legendConfirmChangesWarning }
+                Box {
+                    sx { marginTop = 16.px }
+                    dialog.participants.forEach { crew ->
+                        val names = crew.members.map { it.name.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
+                        val number = crew.raceNumber?.let { "№ $it" }
+                        Typography {
+                            key = Key(crew.id)
+                            +listOfNotNull(number, names.takeIf { it.isNotEmpty() }).joinToString(" — ")
+                        }
+                    }
+                }
+            }
+            DialogActions {
+                Button { onClick = { store.cancelLegendChanges() }; +Strings.legendCancelChanges }
+                Button {
+                    variant = ButtonVariant.contained
+                    onClick = { store.confirmLegendChanges() }
+                    +Strings.legendConfirmChanges
                 }
             }
         }

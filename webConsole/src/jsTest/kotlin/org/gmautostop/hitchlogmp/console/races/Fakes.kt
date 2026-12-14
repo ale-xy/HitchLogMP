@@ -33,6 +33,7 @@ class FakeRaceRepository : RaceRepository {
     val calls = mutableListOf<String>()
     var createResult: Response<String> = Response.Success("new-id")
     var writeResult: Response<Unit> = Response.Success(Unit)
+    var participantReadResult: Response<List<Participant>> = Response.Success(emptyList())
     var linkResult: Response<Unit> = Response.Success(Unit)
     var addArbiterResult: Response<Unit> = Response.Success(Unit)
     var participantResult: Response<String> = Response.Success("p1")
@@ -70,6 +71,11 @@ class FakeRaceRepository : RaceRepository {
     }
 
     override fun setRaceStatus(raceId: String, status: RaceStatus) = answer("setRaceStatus:$raceId:$status") { writeResult }
+    override fun updateLegend(raceId: String, change: (Race) -> Race): Flow<Response<Unit>> =
+        updateRace(change((race.value as Response.Success<Race>).data))
+    override fun updateLegendAdditional(raceId: String, freeText: String) =
+        answer("updateLegendAdditional:$raceId:$freeText") { writeResult }
+    override fun readParticipants(raceId: String) = answer("readParticipants:$raceId") { participantReadResult }
     override fun deleteRace(raceId: String) = answer("deleteRace:$raceId") { writeResult }
     override fun addArbiterByCode(raceId: String, code: String) = answer("addArbiterByCode:$raceId:$code") { addArbiterResult }
     override fun removeArbiter(raceId: String, uid: String) = answer("removeArbiter:$raceId:$uid") { writeResult }
