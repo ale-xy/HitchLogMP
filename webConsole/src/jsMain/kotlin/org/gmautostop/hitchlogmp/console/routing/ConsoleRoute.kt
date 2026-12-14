@@ -29,6 +29,11 @@ sealed interface ConsoleRoute {
         override val path = "/logs"
     }
 
+    /** Public race snapshot page; intentionally available before the session and role gates. */
+    data class PublicRace(val raceId: String) : ConsoleRoute {
+        override val path = "/r/$raceId"
+    }
+
     /** Legend editing screen for a race. */
     data class Legend(val raceId: String) : ConsoleRoute {
         override val path = "/races/$raceId/legend"
@@ -59,6 +64,7 @@ sealed interface ConsoleRoute {
             return when {
                 segments == listOf("races") -> Races
                 segments == listOf("logs") -> Logs
+                segments.size == 2 && segments[0] == "r" && raceIdPattern.matches(segments[1]) -> PublicRace(segments[1])
                 segments.size == 3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
                     segments[2] == "legend" -> Legend(segments[1])
                 segments.size == 3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
