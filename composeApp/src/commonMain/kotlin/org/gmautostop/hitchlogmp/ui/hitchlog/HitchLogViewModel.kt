@@ -19,6 +19,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import org.gmautostop.hitchlogmp.ui.races.displayTitle
+import org.gmautostop.hitchlogmp.domain.model.race.MemberRole
 import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.domain.logic.computeLiveRestMinutes
 import org.gmautostop.hitchlogmp.domain.logic.computeLiveState
@@ -104,8 +106,24 @@ class HitchLogViewModel(
                                     is Response.Loading -> flowOf(ViewState.Loading)
                                     is Response.Failure -> flowOf(ViewState.Error(recordResponse.error))
                                     is Response.Success -> {
-                                        // Combine records with timer for live rest updates
-                                        combine(flowOf(recordResponse.data), _currentTime, raceRepository.observeMyRaces()) { records, currentTime, races ->
+                                        val log = logResponse.data
+                                        val raceInfo = if (log.isRaceLog) {
+                                            combine(
+                                                raceRepository.observeRace(log.raceId),
+                                                raceRepository.observeMyParticipant(log.raceId),
+                                            ) { race, participant ->
+                                                val crew = (participant as? Response.Success)?.data
+                                                    ?.takeIf { it.id == log.participantId }
+                                                val names = crew?.members?.sortedBy { it.role != MemberRole.LEADER }
+                                                    ?.map { it.name.trim() }?.filter(String::isNotEmpty)?.joinToString(" + ")
+                                                val label = listOfNotNull(
+                                                    crew?.raceNumber?.let { "№ $it" },
+                                                    names?.takeIf(String::isNotEmpty),
+                                                ).joinToString(" · ")
+                                                (race as? Response.Success)?.data?.displayTitle() to label.ifEmpty { null }
+                                            }
+                                        } else flowOf(null to null)
+                                        combine(flowOf(recordResponse.data), _currentTime, raceInfo) { records, currentTime, info ->
                                             // Records are in the chronicle's zone, so "now" must be too
                                             val currentTimeLocal = currentTime.toLocalDateTime(
                                                 logResponse.data.chronicleTimeZone
@@ -142,9 +160,8 @@ class HitchLogViewModel(
                                                     ),
                                                     ladder = nextActionLadder(records),
                                                     raceId = logResponse.data.raceId,
-                                                    raceParticipantNumber = if (logResponse.data.isRaceLog) {
-                                                        (races as? Response.Success)?.data?.firstOrNull { it.race.id == logResponse.data.raceId }?.participantNumber
-                                                    } else null,
+                                                    raceTitle = info.first,
+                                                    raceCrew = info.second,
                                                 )
                                             )
                                         }

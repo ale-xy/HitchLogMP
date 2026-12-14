@@ -1,5 +1,13 @@
 package org.gmautostop.hitchlogmp.ui.hitchlog
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.unit.dp
+import hitchlogmp.composeapp.generated.resources.race_tab_legend
+import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLTypography
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,7 +56,8 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun SummaryCard(
     summary: SummaryCardState,
-    onToggleRest: () -> Unit
+    onToggleRest: () -> Unit,
+    onLegend: (() -> Unit)? = null,
 ) {
     Column(
         Modifier
@@ -56,7 +65,8 @@ internal fun SummaryCard(
             .fillMaxWidth()
             .clip(HLShapes.medium)
             .background(MaterialTheme.colorScheme.primaryContainer)
-            .padding(HLSpacing.xl)
+            .padding(start = HLSpacing.xl, end = HLSpacing.xl, top = HLSpacing.xl,
+                bottom = if (onLegend == null) HLSpacing.xl else HLSpacing.xs)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -82,10 +92,29 @@ internal fun SummaryCard(
             )
         }
 
-        if (summary.liveState != null) {
-            Spacer(Modifier.height(HLSpacing.lg))
-            Row(horizontalArrangement = Arrangement.spacedBy(HLSpacing.sm)) {
-                LiveStatusBadge(summary.liveState)
+        if (summary.liveState != null || onLegend != null) {
+            Spacer(Modifier.height(if (onLegend == null) HLSpacing.lg else HLSpacing.xs))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    summary.liveState?.let { LiveStatusBadge(it) }
+                }
+                if (onLegend != null) {
+                    Surface(
+                        onClick = onLegend,
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Flag, null, Modifier.size(18.dp))
+                            Text(stringResource(Res.string.race_tab_legend), style = HLTypography.labelLarge)
+                        }
+                    }
+                }
             }
         }
     }

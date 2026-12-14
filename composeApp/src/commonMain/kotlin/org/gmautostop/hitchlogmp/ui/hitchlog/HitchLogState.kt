@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.ui.hitchlog
 
+import org.gmautostop.hitchlogmp.ui.components.UiText
 import org.gmautostop.hitchlogmp.domain.logic.LiveState
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
@@ -27,5 +28,6 @@ data class HitchLogState(
     val summary: SummaryCardState,
     val ladder: List<HitchLogRecordType>,
     val raceId: String = "",
-    val raceParticipantNumber: Int? = null,
+    val raceTitle: UiText? = null,
+    val raceCrew: String? = null,
 )

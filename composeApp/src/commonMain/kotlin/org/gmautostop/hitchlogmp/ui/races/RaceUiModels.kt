@@ -83,14 +83,16 @@ internal fun mapMyRaces(response: Response<List<MyRace>>, now: Instant): ViewSta
     }
 }
 
-private fun Race.toCard(now: Instant, participantNumber: Int?) = RaceCardUi(
-    id = id,
-    title = number?.let { UiText.StringResourceRef(Res.string.race_competition_title, arrayOf(it.toString())) }
+internal fun Race.displayTitle() = number?.let { UiText.StringResourceRef(Res.string.race_competition_title, arrayOf(it.toString())) }
         ?: UiText.StringResourceRef(when (kind) {
             RaceKind.SOLO -> Res.string.race_kind_solo
             RaceKind.PAIR -> Res.string.race_kind_pair
             RaceKind.TEAM -> Res.string.race_kind_team
-        }),
+        })
+
+private fun Race.toCard(now: Instant, participantNumber: Int?) = RaceCardUi(
+    id = id,
+    title = displayTitle(),
     route = name.trim().takeIf(String::isNotBlank),
     phase = effectiveStatus(this, now),
     start = startAt?.formatRaceDate(zone()),

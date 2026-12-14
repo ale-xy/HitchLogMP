@@ -3,7 +3,6 @@ package org.gmautostop.hitchlogmp.ui.hitchlog
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +27,6 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -69,11 +67,9 @@ import hitchlogmp.composeapp.generated.resources.export_title
 import hitchlogmp.composeapp.generated.resources.export_xlsx
 import hitchlogmp.composeapp.generated.resources.history_menu
 import hitchlogmp.composeapp.generated.resources.new_record
-import hitchlogmp.composeapp.generated.resources.race_chronicle_banner
-import hitchlogmp.composeapp.generated.resources.race_chronicle_banner_no_number
 import hitchlogmp.composeapp.generated.resources.race_chronicle_moscow_subtitle
-import hitchlogmp.composeapp.generated.resources.race_tab_legend
 import hitchlogmp.composeapp.generated.resources.start
+import org.gmautostop.hitchlogmp.ui.components.asString
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.domain.model.LogColor
@@ -165,6 +161,8 @@ private fun HitchLog(
 ) {
     val density = LocalDensity.current
     val listState = rememberLazyListState()
+    val isRace = state.raceId.isNotBlank()
+    val raceTitle = state.raceTitle?.asString()
     val isEmpty = state.records.isEmpty()
 
     var exportMenuExpanded by remember { mutableStateOf(false) }
@@ -222,10 +220,9 @@ private fun HitchLog(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            Column {
             HLTopBar(
-                title = state.logName,
-                subtitle = if (state.raceId.isNotBlank()) stringResource(Res.string.race_chronicle_moscow_subtitle) else state.teamId.takeIf { it.isNotEmpty() },
+                title = raceTitle ?: state.logName,
+                subtitle = if (isRace) stringResource(Res.string.race_chronicle_moscow_subtitle) else state.teamId.takeIf { it.isNotEmpty() },
                 onNavigateUp = navigateUp,
                 actions = {
                     // History icon
@@ -296,24 +293,6 @@ private fun HitchLog(
                     }
                 }
             )
-            if (state.raceId.isNotBlank()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.secondaryContainer).clickable { onOpenRace(state.raceId) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Text(
-                        if (state.raceParticipantNumber == null) stringResource(Res.string.race_chronicle_banner_no_number)
-                        else stringResource(Res.string.race_chronicle_banner, state.raceParticipantNumber.toString()),
-                        modifier = Modifier.weight(1f).padding(start = 12.dp), style = HLTypography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                    Text(stringResource(Res.string.race_tab_legend), style = HLTypography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                }
-            }
-            }
         }
     ) { innerPadding ->
         Box(
@@ -322,67 +301,69 @@ private fun HitchLog(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            if (isEmpty) {
-                HLEmptyState(
-                    icon = Icons.AutoMirrored.Filled.DirectionsWalk,
-                    message = stringResource(Res.string.chronicle_empty),
-                    primaryAction = stringResource(Res.string.start) to { createRecord(HitchLogRecordType.START) },
-                    secondaryAction = stringResource(Res.string.different_record_type) to { sheetOpen = true }
+            Column(Modifier.fillMaxSize()) {
+                if (isRace || !isEmpty) SummaryCard(
+                    summary = state.summary,
+                    onToggleRest = onToggleRest,
+                    onLegend = if (isRace) ({ onOpenRace(state.raceId) }) else null,
                 )
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    SummaryCard(
-                        summary = state.summary,
-                        onToggleRest = onToggleRest
-                    )
-                    Box(Modifier.weight(1f)) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            item(key = "props") {
-                                ChroniclePropertiesSection(
-                                    logName = state.logName,
-                                    team = state.team,
-                                    comment = state.comment,
-                                    color = state.color,
-                                    onEdit = { editLog(state.logId) }
+                Box(Modifier.weight(1f)) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        if (isRace || !isEmpty) item(key = "props") {
+                            ChroniclePropertiesSection(
+                                logName = state.logName,
+                                raceTitle = raceTitle,
+                                team = if (isRace) state.raceCrew else state.team,
+                                comment = state.comment,
+                                color = state.color,
+                                onEdit = { editLog(state.logId) }
+                            )
+                        }
+                        if (isEmpty) item(key = "empty") {
+                            HLEmptyState(
+                                modifier = if (isRace) Modifier else Modifier.fillParentMaxSize(),
+                                icon = Icons.AutoMirrored.Filled.DirectionsWalk,
+                                message = stringResource(Res.string.chronicle_empty),
+                                primaryAction = stringResource(Res.string.start) to { createRecord(HitchLogRecordType.START) },
+                                secondaryAction = stringResource(Res.string.different_record_type) to { sheetOpen = true }
+                            )
+                        }
+                        groups.forEach { (date, items) ->
+                            item(key = "header_${date}") {
+                                DateHeader(date = date)
+                            }
+                            item(key = "group_${date}") {
+                                RecordGroupCard(
+                                    items = items,
+                                    editRecord = editRecord,
                                 )
                             }
-                            groups.forEach { (date, items) ->
-                                item(key = "header_${date}") {
-                                    DateHeader(date = date)
-                                }
-                                item(key = "group_${date}") {
-                                    RecordGroupCard(
-                                        items = items,
-                                        editRecord = editRecord,
-                                    )
-                                }
-                            }
-                            item {
-                                Spacer(Modifier.height(if (quickCollapsed) 88.dp else 200.dp))
-                            }
                         }
-                        QuickActions(
-                            ladder = state.ladder,
-                            collapsed = quickCollapsed,
-                            onToggle = {
-                                wasAtBottom = !listState.canScrollForward
-                                quickCollapsed = !quickCollapsed
-                            },
-                            onPick = { type -> createRecord(type) },
-                            onMore = { sheetOpen = true },
-                            onHeightMeasured = { isCollapsed, height ->
-                                if (isCollapsed) {
-                                    collapsedHeight = height
-                                } else {
-                                    expandedHeight = height
-                                }
-                            },
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                        )
+                        if (!isEmpty) item {
+                            Spacer(Modifier.height(if (quickCollapsed) 88.dp else 200.dp))
+                        }
                     }
+                    if (!isEmpty) QuickActions(
+                        ladder = state.ladder,
+                        collapsed = quickCollapsed,
+                        onToggle = {
+                            wasAtBottom = !listState.canScrollForward
+                            quickCollapsed = !quickCollapsed
+                        },
+                        onPick = { type -> createRecord(type) },
+                        onMore = { sheetOpen = true },
+                        onHeightMeasured = { isCollapsed, height ->
+                            if (isCollapsed) {
+                                collapsedHeight = height
+                            } else {
+                                expandedHeight = height
+                            }
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
                 }
             }
 
@@ -421,6 +402,7 @@ private fun HitchLog(
 @Composable
 private fun ChroniclePropertiesSection(
     logName: String,
+    raceTitle: String?,
     team: String?,
     comment: String?,
     color: LogColor,
@@ -438,7 +420,7 @@ private fun ChroniclePropertiesSection(
         // Left color stripe
         Box(
             modifier = Modifier
-                .width(12.dp)
+                .width(if (raceTitle != null) 6.dp else 12.dp)
                 .fillMaxHeight()
                 .background(color.resolve())
         )
@@ -453,7 +435,7 @@ private fun ChroniclePropertiesSection(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = logName,
-                    style = HLTypography.titleMedium.copy(fontSize = 18.sp),
+                    style = HLTypography.titleMedium.copy(fontSize = if (raceTitle != null) 16.sp else 18.sp),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
@@ -464,6 +446,14 @@ private fun ChroniclePropertiesSection(
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp)
                     )
+                }
+            }
+
+            if (raceTitle != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Flag, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(raceTitle, Modifier.padding(start = 6.dp), style = HLTypography.bodyMedium.copy(fontSize = 13.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -483,7 +473,7 @@ private fun ChroniclePropertiesSection(
                     )
                     Text(
                         text = team,
-                        style = HLTypography.bodyLarge,
+                        style = if (raceTitle == null) HLTypography.bodyLarge else HLTypography.bodyMedium.copy(fontSize = 13.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .weight(1f)
