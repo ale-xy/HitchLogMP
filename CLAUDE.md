@@ -61,6 +61,15 @@ and `asStateFlow()`. Avoid explicit backing fields for computed and delegated pr
 
 ## Tests
 
+- Batch related edits and run the smallest relevant test suite once before handoff. Run tests
+  earlier when diagnosing a specific failure. Run the full suite for changes that cut across
+  modules or when the task or project requires it.
+- In Codex, delegate each test batch to the `test_runner` agent using `gpt-6-luna` with `low`
+  reasoning effort. Pass the exact commands and working directory without additional task history
+  when supported. If the custom agent is unavailable, spawn a test-only subagent with the same
+  model and effort. If delegation is unavailable, run the commands directly with bounded output.
+- Report the commands, outcomes, and relevant failure lines. Keep full logs out of the chat.
+
 - Tests: `./gradlew :shared:testDebugUnitTest :shared:jsTest :composeApp:testDebugUnitTest :composeApp:jsTest :webConsole:jsTest`
   (`jsTest` runs in headless Chrome). On JS named zones (`TimeZone.of`) need the js-joda database: tests
   call `loadTimeZoneDatabase()` (a test helper in `:shared` and `:composeApp`) first, as `main()` does in the apps.
