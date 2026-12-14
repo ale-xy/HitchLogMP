@@ -19,6 +19,7 @@ import org.gmautostop.hitchlogmp.console.ui.races.RacesScreen
 import org.gmautostop.hitchlogmp.console.ui.chronicles.ChronicleListScreen
 import org.gmautostop.hitchlogmp.console.ui.chronicles.ChronicleScreen
 import org.gmautostop.hitchlogmp.console.ui.signin.SignInScreen
+import org.gmautostop.hitchlogmp.console.ui.publicrace.PublicRaceScreen
 import org.gmautostop.hitchlogmp.console.ui.theme.consoleTheme
 import react.FC
 import react.Props
@@ -28,7 +29,7 @@ val App = FC {
     ThemeProvider {
         theme = consoleTheme
         CssBaseline()
-        SessionGate()
+        RouteGate()
     }
 }
 
@@ -43,6 +44,15 @@ private val SessionGate = FC {
             userLabel = session.email ?: session.userId
             onSignOut = sessionStore::signOut
         }
+    }
+}
+
+/** Public routes do not initialize or wait for authentication or role checks. */
+private val RouteGate = FC {
+    val router = inject<Router>()
+    when (val route = useStateFlow(router.route)) {
+        is ConsoleRoute.PublicRace -> PublicRaceScreen { raceId = route.raceId }
+        else -> SessionGate()
     }
 }
 

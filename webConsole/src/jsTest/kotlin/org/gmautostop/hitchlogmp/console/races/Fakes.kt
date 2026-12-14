@@ -28,6 +28,7 @@ class FakeRaceRepository : RaceRepository {
     val participants = MutableStateFlow<Response<List<Participant>>>(Response.Success(emptyList()))
     val publicParticipants = MutableStateFlow<Response<List<PublicParticipant>>>(Response.Success(emptyList()))
     val participantContact = MutableStateFlow<Response<ParticipantContact?>>(Response.Success(null))
+    val publicRace = MutableStateFlow<Response<PublicRaceSnapshot?>>(Response.Success(null))
 
     val calls = mutableListOf<String>()
     var createResult: Response<String> = Response.Success("new-id")
@@ -80,7 +81,10 @@ class FakeRaceRepository : RaceRepository {
 
     // Not used by the console screens of task 2.2.
     override fun observeMyRaces(): Flow<Response<List<org.gmautostop.hitchlogmp.domain.model.race.MyRace>>> = TODO()
-    override fun observePublicRace(raceId: String): Flow<Response<PublicRaceSnapshot?>> = TODO()
+    override fun observePublicRace(raceId: String): Flow<Response<PublicRaceSnapshot?>> {
+        calls += "observePublicRace:$raceId"
+        return publicRace
+    }
     override fun saveCheckpoint(raceId: String, checkpoint: Checkpoint): Flow<Response<String>> {
         savedCheckpoints += checkpoint
         return answer("saveCheckpoint:$raceId") { if (writeResult is Response.Success) Response.Success(checkpoint.id.ifBlank { "cp-new" }) else (writeResult as Response.Failure).let { Response.Failure(it.error) } }

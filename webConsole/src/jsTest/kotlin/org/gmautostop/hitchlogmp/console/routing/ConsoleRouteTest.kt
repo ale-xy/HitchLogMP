@@ -11,6 +11,7 @@ class ConsoleRouteTest {
         assertEquals(ConsoleRoute.Logs, ConsoleRoute.parse("#/logs"))
         assertEquals(ConsoleRoute.Logs, ConsoleRoute.parse("#/logs/"))
         assertEquals(ConsoleRoute.Logs, ConsoleRoute.parse("logs"))
+        assertEquals(ConsoleRoute.PublicRace("r1"), ConsoleRoute.parse("#/r/r1"))
         assertEquals(ConsoleRoute.RaceSettings("abc_1-X"), ConsoleRoute.parse("#/races/abc_1-X/settings"))
     }
 
@@ -34,6 +35,7 @@ class ConsoleRouteTest {
         listOf(
             ConsoleRoute.Races,
             ConsoleRoute.Logs,
+            ConsoleRoute.PublicRace("r1"),
             ConsoleRoute.RaceSettings("r1"),
             ConsoleRoute.Legend("r1"),
             ConsoleRoute.Participants("r1"),
