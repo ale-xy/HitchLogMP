@@ -1,1 +1,1 @@
-StudioProjects/HitchLogMP/CLAUDE.md
+CLAUDE.md
