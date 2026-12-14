@@ -36,6 +36,11 @@ Progress is tracked in `docs/ROADMAP.md`:
 
 **Code Style:** Kotlin official, JVM 17, shared code in `commonMain`
 
+Keep `commonMain` platform-independent. Put platform-specific logic, SDK calls, UI and dependencies
+in the corresponding source sets (`jsMain`, `androidMain`, `iosMain`, or `mobileMain` for Android and iOS).
+Use `expect`/`actual` or platform-neutral interfaces for shared behavior. Keep APIs used by only one
+platform in its source set. Avoid platform checks in common code and stubs on unrelated platforms.
+
 Use available skills relevant to the task.
 Use explicit backing fields only for simple type narrowing. Omit the field type.
 
