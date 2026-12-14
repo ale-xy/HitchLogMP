@@ -15,6 +15,9 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.Label
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.SupportAgent
@@ -36,7 +39,10 @@ import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.Flow
+import androidx.compose.runtime.LaunchedEffect
 import org.gmautostop.hitchlogmp.domain.model.race.RacePhase
+import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.ui.ViewState
 import org.gmautostop.hitchlogmp.ui.components.asString
 import org.gmautostop.hitchlogmp.ui.designsystem.components.*
@@ -138,17 +144,24 @@ private fun MetadataItem(icon: ImageVector, text: String, modifier: Modifier = M
 }
 
 @Composable
-internal fun RaceRoot(vm: RaceDetailViewModel, onBack: () -> Unit, onSection: (HLSection) -> Unit) {
+internal fun RaceRoot(vm: RaceDetailViewModel, onBack: () -> Unit, onSection: (HLSection) -> Unit, onOpenLog: (String) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
-    RaceScreen(state, vm::selectTab, onBack, onSection)
+    RaceScreen(state, vm.events, vm::selectTab, onBack, onSection, onOpenLog, vm::showChronicleSheet, vm::dismissChronicleSheet, vm::createRaceChronicle, vm::selectChronicle, vm::attachSelectedChronicle)
 }
 
 @Composable
 private fun RaceScreen(
     state: ViewState<RaceDetailState>,
+    events: Flow<RaceDetailEvent>,
     onSelectTab: (RaceTab) -> Unit,
     onBack: () -> Unit,
     onSection: (HLSection) -> Unit,
+    onOpenLog: (String) -> Unit,
+    onOpenLinkSheet: () -> Unit,
+    onDismissLinkSheet: () -> Unit,
+    onCreateRaceLog: (String) -> Unit,
+    onSelectLog: (String) -> Unit,
+    onAttachLog: () -> Unit,
 ) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -156,6 +169,13 @@ private fun RaceScreen(
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
             snackbar.showSnackbar(message)
+        }
+    }
+    LaunchedEffect(events) {
+        events.collect { event ->
+            when (event) {
+                is RaceDetailEvent.OperationFailed -> showError(event.error.displayMessage)
+            }
         }
     }
     Scaffold(
@@ -176,7 +196,7 @@ private fun RaceScreen(
                 Column(Modifier.fillMaxSize().padding(padding)) {
                     HLTopBar(title = title, subtitle = route?.let { "$it · $status" } ?: status, onNavigateUp = onBack)
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        MyCrewCard(d.header.participantNumber, d.crew)
+                        MyCrewCard(d.header.participantNumber, d.crew, d.raceLog, d.hasCheckedRaceLogs, onOpenLinkSheet, onOpenLog)
                         TabRow(selectedTabIndex = d.tab.ordinal) {
                             Tab(d.tab == RaceTab.LEGEND, { onSelectTab(RaceTab.LEGEND) }, text = { Text(stringResource(Res.string.race_tab_legend), style = RaceText.tab) })
                             Tab(d.tab == RaceTab.PARTICIPANTS, { onSelectTab(RaceTab.PARTICIPANTS) }, text = { Text(stringResource(Res.string.race_tab_participants), style = RaceText.tab) })
@@ -187,6 +207,19 @@ private fun RaceScreen(
                         }
                         Spacer(Modifier.height(20.dp))
                     }
+                    d.race?.let { race ->
+                        RaceChronicleLinkSheet(
+                            visible = d.linkSheetVisible,
+                            raceTitle = race.name,
+                            logs = d.linkableLogs,
+                            selectedLogId = d.selectedChronicleId,
+                            isLoading = d.isLinkingChronicle,
+                            onClose = onDismissLinkSheet,
+                            onCreate = { onCreateRaceLog(title) },
+                            onSelect = onSelectLog,
+                            onAttach = onAttachLog,
+                        )
+                    }
                 }
             }
         }
@@ -194,7 +227,7 @@ private fun RaceScreen(
 }
 
 @Composable
-private fun MyCrewCard(number: Int?, crew: List<CrewMemberUi>?) {
+private fun MyCrewCard(number: Int?, crew: List<CrewMemberUi>?, raceLog: HitchLog?, hasCheckedRaceLogs: Boolean, onAddChronicle: () -> Unit, onOpenLog: (String) -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.primaryContainer).padding(16.dp),
@@ -215,6 +248,25 @@ private fun MyCrewCard(number: Int?, crew: List<CrewMemberUi>?) {
             }
         }
         if (crew == null) Text(stringResource(Res.string.race_crew_unavailable), style = RaceText.crewMember, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        when {
+            raceLog != null -> Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)
+                    .clickable { onOpenLog(raceLog.id) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(Icons.Default.AutoStories, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(Res.string.race_chronicle_title), style = RaceText.metadata, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(raceLog.name, style = RaceText.crewMember, color = MaterialTheme.colorScheme.onSurface)
+                }
+                Icon(Icons.Default.Label, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            crew != null && hasCheckedRaceLogs -> HLButton(onClick = onAddChronicle, variant = ButtonVariant.Filled) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(stringResource(Res.string.race_add_chronicle), style = RaceText.button)
+            }
+        }
     }
 }
 

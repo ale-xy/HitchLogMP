@@ -129,7 +129,20 @@ internal class FirestoreRepository(
     override fun deleteLog(id: String) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
         firestoreWrite("deleteLog") {
-            logsRef.document(id).delete()
+            val logRef = logsRef.document(id)
+            val cached = logRef.get(Source.CACHE).let { snapshot ->
+                if (snapshot.exists) snapshot.data<HitchLog>() else null
+            }
+            val reservationId = cached?.chronicleReservationId
+            val participantId = cached?.participantId
+            if (cached?.raceId?.isNotBlank() == true && reservationId != null && participantId != null) {
+                firestore.batch()
+                    .delete(logRef)
+                    .delete(firestore.document("races/${cached.raceId}/participants/$participantId/raceChronicle/reservation"))
+                    .commit()
+            } else {
+                logRef.delete()
+            }
         }
     }
 

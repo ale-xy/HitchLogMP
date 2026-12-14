@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,6 +27,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +35,8 @@ import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.time_zone_as_device
 import hitchlogmp.composeapp.generated.resources.time_zone_label
 import hitchlogmp.composeapp.generated.resources.time_zone_row_description
+import hitchlogmp.composeapp.generated.resources.race_chronicle_zone_accessibility
+import hitchlogmp.composeapp.generated.resources.race_chronicle_zone_locked
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
@@ -51,21 +55,22 @@ fun TimeZoneRow(
     isDeviceZone: Boolean,
     isActive: Boolean,
     onClick: () -> Unit,
+    isLocked: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val variant = MaterialTheme.colorScheme.onSurfaceVariant
-    val description = stringResource(Res.string.time_zone_row_description, label)
+    val description = if (isLocked) stringResource(Res.string.race_chronicle_zone_accessibility) else stringResource(Res.string.time_zone_row_description, label)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(if (isActive) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface)
-            .clearAndSetSemantics {
+            .then(if (isLocked) Modifier.semantics { contentDescription = description } else Modifier.clearAndSetSemantics {
                 contentDescription = description
                 role = Role.Button
                 onClick { onClick(); true }
-            }
-            .clickable(onClick = onClick)
+            })
+            .then(if (isLocked) Modifier else Modifier.clickable(onClick = onClick))
             // Same start padding, icon box and text column as the neighbouring rows of the edit screen
             .padding(start = 20.dp, top = 14.dp, end = 8.dp, bottom = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -85,7 +90,9 @@ fun TimeZoneRow(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(top = HLSpacing.xs)
             )
-            if (isDeviceZone) {
+            if (isLocked) {
+                Text(stringResource(Res.string.race_chronicle_zone_locked), style = HLTypography.bodyMedium, color = variant, modifier = Modifier.padding(top = HLSpacing.sm))
+            } else if (isDeviceZone) {
                 Box(Modifier.padding(top = HLSpacing.sm)) {
                     DeviceLine(stringResource(Res.string.time_zone_as_device))
                 }
@@ -93,7 +100,7 @@ fun TimeZoneRow(
         }
         Box(Modifier.size(40.dp).align(Alignment.CenterVertically), contentAlignment = Alignment.Center) {
             Icon(
-                imageVector = Icons.Outlined.ChevronRight,
+                imageVector = if (isLocked) Icons.Outlined.Lock else Icons.Outlined.ChevronRight,
                 contentDescription = null,
                 tint = variant,
                 modifier = Modifier.size(24.dp)
@@ -129,5 +136,19 @@ private fun TimeZoneRowPreview(@PreviewParameter(TimeZoneRowStateProvider::class
 private fun DeviceLinePreview() {
     HLTheme {
         DeviceLine("Пояс устройства")
+    }
+}
+
+@Preview
+@Composable
+private fun RaceTimeZoneLockedPreview() {
+    HLTheme {
+        TimeZoneRow(
+            label = "Москва, UTC+03:00",
+            isDeviceZone = false,
+            isActive = false,
+            onClick = {},
+            isLocked = true,
+        )
     }
 }
