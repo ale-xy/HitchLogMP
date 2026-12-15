@@ -632,6 +632,14 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
+    // The callable manages these documents and checks the current log/race on each read.
+    match /chronicleShares/{logId} {
+      allow read, write: if false;
+    }
+    match /chronicleShareLinks/{token} {
+      allow read, write: if false;
+    }
+
     // Everything else is closed by default.
   }
 }

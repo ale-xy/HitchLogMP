@@ -5,6 +5,8 @@
 logs/{logId} → HitchLog fields (+ raceId, participantId, memberUids for race chronicles)
   └── records/{recordId} → FirestoreHitchLogRecord
         └── history/{historyId}
+chronicleShares/{logId}             Admin-only sharing policy, scoped to log owner and race context
+chronicleShareLinks/{token}         Admin-only bearer-token lookup
 roles/{uid}                        organizer: bool (Console / Admin SDK only)
 users/{uid}                        displayName, inviteCode (owner only)
 userCodes/{code}                   uid, displayName (get by code, no list)
@@ -33,6 +35,12 @@ Full table: `docs/RACE_SERVICE_ARCHITECTURE.md` §5.9.
 `roles/{uid}` is readable only by its owner and is never written by clients — roles are set in the Firebase Console or via Admin SDK.
 Any new collection is closed until rules and tests are added.
 Published chronicle snapshots are looked up by participant ID after the race's server-managed publication marker. Reads also require `publicPage` and a matching publication generation. Server code writes the snapshots and publication metadata.
+`chronicleSharing` mediates all share operations. The callable checks source ownership/current crew membership on
+management writes and checks both the current grant and race end on reads. A named viewer uses their signed-in UID.
+A link reader supplies the token without signing in. Switching away from link mode deletes its token in the same
+transaction. Changing a log's source context invalidates its old settings. Customers never read these collections
+or source records through sharing Rules. The callable returns an allowlisted timeline of active records.
+
 CI deploys rules and indexes to dev on pushes to `develop`. For manual rules deployment, verify in dev first: `firebase deploy --only firestore:rules --project dev`, then `--project prod` (aliases in `.firebaserc`; the default project is dev).
 `scripts/firebase-setup/setup.sh --env prod|dev --check --only rules` shows whether the deployed rules match the file.
 

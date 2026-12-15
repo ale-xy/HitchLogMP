@@ -73,7 +73,7 @@ fun RecordGroupCard(
 internal fun RecordItem(
     record: HitchLogRecord,
     isLast: Boolean,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
 ) {
     val recordTypeUi = record.type.toUi()
     val chipColors = recordChipColors(recordTypeUi.color, recordTypeUi.end)
@@ -82,7 +82,7 @@ internal fun RecordItem(
     Column(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))
     ) {
         Row(
             Modifier

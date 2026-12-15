@@ -1,0 +1,63 @@
+package org.gmautostop.hitchlogmp.domain.repository
+
+import kotlinx.serialization.Serializable
+import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
+
+@Serializable
+enum class ChronicleShareMode { PRIVATE, USERS, LINK }
+
+@Serializable
+data class ChronicleViewer(val uid: String, val displayName: String)
+
+@Serializable
+data class ChronicleShareSettings(
+    val name: String,
+    val isRace: Boolean,
+    val canShare: Boolean,
+    val mode: ChronicleShareMode,
+    val viewers: List<ChronicleViewer>,
+    val linkToken: String?,
+)
+
+@Serializable
+data class SharedChronicleSummary(
+    val logId: String = "",
+    val name: String,
+    val ownerName: String,
+    val creationTime: Long?,
+    val isRace: Boolean,
+)
+
+@Serializable
+data class SharedChroniclePage(val items: List<SharedChronicleSummary>, val nextCursor: String?)
+
+@Serializable
+data class SharedChronicleRecord(val timestamp: Long, val type: HitchLogRecordType, val text: String)
+
+@Serializable
+data class SharedChronicle(
+    val name: String,
+    val ownerName: String,
+    val creationTime: Long?,
+    val isRace: Boolean,
+    val timeZone: String?,
+    val records: List<SharedChronicleRecord>,
+)
+
+interface ChronicleSharingRepository {
+    suspend fun settings(logId: String): ChronicleShareSettings
+    suspend fun setMode(logId: String, mode: ChronicleShareMode): ChronicleShareSettings
+    suspend fun addViewer(logId: String, code: String): ChronicleShareSettings
+    suspend fun removeViewer(logId: String, uid: String): ChronicleShareSettings
+    suspend fun list(after: String? = null): SharedChroniclePage
+    suspend fun readForViewer(logId: String): SharedChronicle
+    suspend fun readByLink(token: String): SharedChronicle
+    suspend fun readLinkSummary(token: String): SharedChronicleSummary
+    fun linkUrl(token: String): String
+}
+
+private val shareLinkTokenFormat = Regex("[A-Za-z0-9_-]{43}")
+
+fun parseSharedChroniclePath(path: String): String? =
+    path.takeIf { it.startsWith("/c/") }?.removePrefix("/c/")
+        ?.takeIf(shareLinkTokenFormat::matches)

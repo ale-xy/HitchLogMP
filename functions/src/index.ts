@@ -15,12 +15,14 @@ import { getFirestore } from "firebase-admin/firestore";
 import { setGlobalOptions } from "firebase-functions/v2";
 import * as logger from "firebase-functions/logger";
 import { defineString } from "firebase-functions/params";
+import { onCall } from "firebase-functions/v2/https";
 import { onMessagePublished } from "firebase-functions/v2/pubsub";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { type BillingClient, CloudBillingRestClient } from "./killSwitch/billingClient";
 import { DEFAULT_MAX_EVENT_AGE_HOURS, DEFAULT_THRESHOLD, loadKillSwitchConfig } from "./killSwitch/decision";
 import { EmulatorBillingClient } from "./killSwitch/emulatorBillingClient";
 import { handleBudgetMessage } from "./killSwitch/handler";
+import { manageChronicleSharing } from "./manageChronicleSharing";
 import { publishDueRaceChronicles } from "./publishChronicles";
 
 const functionsRegion = defineString("FUNCTIONS_REGION", {
@@ -109,5 +111,13 @@ export const publishChronicles = onSchedule(
   async () => {
     if (getApps().length === 0) initializeApp();
     await publishDueRaceChronicles(getFirestore());
+  },
+);
+
+export const chronicleSharing = onCall(
+  { serviceAccount: "publish-chronicles@", memory: "256MiB", timeoutSeconds: 30 },
+  (request) => {
+    if (getApps().length === 0) initializeApp();
+    return manageChronicleSharing(getFirestore(), request.auth?.uid, request.data);
   },
 );

@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import org.gmautostop.hitchlogmp.data.AuthService
 import org.gmautostop.hitchlogmp.data.FirestoreSyncTracker
 import org.gmautostop.hitchlogmp.data.LastOpenedLogPreferences
+import org.gmautostop.hitchlogmp.data.RecentSharedChronicles
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.platformWindowInsetsPadding
 import org.gmautostop.hitchlogmp.ui.auth.AuthScreen
@@ -53,15 +54,21 @@ import org.gmautostop.hitchlogmp.ui.races.MyRacesRoot
 import org.gmautostop.hitchlogmp.ui.races.RaceRoot
 import org.gmautostop.hitchlogmp.ui.races.MyRacesViewModel
 import org.gmautostop.hitchlogmp.ui.races.RaceDetailViewModel
+import org.gmautostop.hitchlogmp.ui.sharing.ShareSettingsScreen
+import org.gmautostop.hitchlogmp.ui.sharing.ShareSettingsViewModel
+import org.gmautostop.hitchlogmp.ui.sharing.SharedChronicleListViewModel
+import org.gmautostop.hitchlogmp.ui.sharing.SharedChronicleScreen
+import org.gmautostop.hitchlogmp.ui.sharing.SharedChronicleViewModel
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-fun HitchLogApp(navController: NavHostController) {
+fun HitchLogApp(navController: NavHostController, initialShareToken: String? = null) {
     val authService = koinInject<AuthService>()
     val currentUser by authService.currentUser.collectAsState()
-    val startDestination: Screen = if (currentUser != null) Screen.LogList else Screen.Auth
+    val home: Screen = if (currentUser != null) Screen.LogList else Screen.Auth
+    val startDestination: Screen = initialShareToken?.let { Screen.SharedChronicle(token = it) } ?: home
 
     HLTheme {
         Surface(
@@ -169,6 +176,12 @@ fun HitchLogApp(navController: NavHostController) {
                             createLog = { navController.navigate(Screen.EditLog()) },
                             editLog = { id -> navController.navigate(Screen.EditLog(id)) },
                             onSelectSection = { section -> navController.navigateToSection(section) },
+                            sharedViewModel = currentUser?.id?.let { uid ->
+                                koinViewModel<SharedChronicleListViewModel>(key = uid) { parametersOf(uid) }
+                            },
+                            openShared = { entry ->
+                                navController.navigate(Screen.SharedChronicle(entry.summary.logId, entry.token.orEmpty()))
+                            },
                         )
                     }
                 }
@@ -250,7 +263,33 @@ fun HitchLogApp(navController: NavHostController) {
                         navigateToLogHistory = {
                             navController.navigate(Screen.LogHistory(hitchLog.logId))
                         },
-                        onOpenRace = { raceId -> navController.navigate(Screen.Race(raceId)) }
+                        onOpenRace = { raceId -> navController.navigate(Screen.Race(raceId)) },
+                        onOpenSharing = { navController.navigate(Screen.ShareSettings(hitchLog.logId)) }
+                    )
+                }
+                composable<Screen.ShareSettings> { entry ->
+                    val route: Screen.ShareSettings = entry.toRoute()
+                    ShareSettingsScreen(
+                        viewModel = koinViewModel<ShareSettingsViewModel> { parametersOf(route.logId) },
+                        onClose = { navController.navigateUp() },
+                    )
+                }
+                composable<Screen.SharedChronicle> { entry ->
+                    val route: Screen.SharedChronicle = entry.toRoute()
+                    val recentLinks = koinInject<RecentSharedChronicles>()
+                    SharedChronicleScreen(
+                        viewModel = koinViewModel<SharedChronicleViewModel> { parametersOf(route.logId, route.token) },
+                        onBack = {
+                            if (!navController.navigateUp()) {
+                                navController.navigate(home) { popUpTo(navController.graph.id) { inclusive = true } }
+                            }
+                        },
+                        onOpened = {
+                            val signedInUser = currentUser
+                            if (signedInUser != null && route.token.isNotEmpty()) {
+                                recentLinks.remember(signedInUser.id, route.token)
+                            }
+                        },
                     )
                 }
                 composable<Screen.EditRecord> { backStackEntry ->

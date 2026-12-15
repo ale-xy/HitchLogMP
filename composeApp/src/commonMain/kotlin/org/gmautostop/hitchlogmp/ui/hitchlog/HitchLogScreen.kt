@@ -66,6 +66,7 @@ import hitchlogmp.composeapp.generated.resources.export_text
 import hitchlogmp.composeapp.generated.resources.export_title
 import hitchlogmp.composeapp.generated.resources.export_xlsx
 import hitchlogmp.composeapp.generated.resources.history_menu
+import hitchlogmp.composeapp.generated.resources.share_access_title
 import hitchlogmp.composeapp.generated.resources.new_record
 import hitchlogmp.composeapp.generated.resources.start
 import org.gmautostop.hitchlogmp.ui.components.asString
@@ -98,6 +99,7 @@ fun HitchLogScreen(
     editRecord: (id: String) -> Unit,
     navigateToLogHistory: () -> Unit,
     onOpenRace: (String) -> Unit = {},
+    onOpenSharing: () -> Unit = {},
 ) {
     val state: ViewState<HitchLogState> by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -135,6 +137,7 @@ fun HitchLogScreen(
                 editRecord = editRecord,
                 navigateToLogHistory = navigateToLogHistory,
                 onOpenRace = onOpenRace,
+                onOpenSharing = onOpenSharing,
                 snackbarHostState = snackbarHostState,
                 onToggleRest = { viewModel.toggleRestDisplay() },
                 onExport = { format -> viewModel.export(format) },
@@ -157,6 +160,7 @@ private fun HitchLog(
     onToggleRest: () -> Unit,
     onExport: (ExportFormat) -> Unit,
     onOpenRace: (String) -> Unit = {},
+    onOpenSharing: () -> Unit = {},
 ) {
     val density = LocalDensity.current
     val listState = rememberLazyListState()
@@ -244,16 +248,11 @@ private fun HitchLog(
                     Box {
                         IconButton(
                             onClick = { exportMenuExpanded = true },
-                            enabled = !isEmpty
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Share,
-                                contentDescription = stringResource(Res.string.export_title),
-                                tint = if (isEmpty) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                                contentDescription = stringResource(Res.string.share_access_title),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         DropdownMenu(
@@ -261,7 +260,15 @@ private fun HitchLog(
                             onDismissRequest = { exportMenuExpanded = false }
                         ) {
                             DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.share_access_title)) },
+                                onClick = {
+                                    exportMenuExpanded = false
+                                    onOpenSharing()
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = { Text(stringResource(Res.string.export_text)) },
+                                enabled = !isEmpty,
                                 onClick = {
                                     exportMenuExpanded = false
                                     onExport(ExportFormat.Text)
@@ -269,6 +276,7 @@ private fun HitchLog(
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(Res.string.export_csv)) },
+                                enabled = !isEmpty,
                                 onClick = {
                                     exportMenuExpanded = false
                                     onExport(ExportFormat.Csv)
@@ -276,6 +284,7 @@ private fun HitchLog(
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(Res.string.export_html)) },
+                                enabled = !isEmpty,
                                 onClick = {
                                     exportMenuExpanded = false
                                     onExport(ExportFormat.Html)
@@ -283,6 +292,7 @@ private fun HitchLog(
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(Res.string.export_xlsx)) },
+                                enabled = !isEmpty,
                                 onClick = {
                                     exportMenuExpanded = false
                                     onExport(ExportFormat.Xlsx)

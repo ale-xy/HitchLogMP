@@ -132,3 +132,21 @@ test("an unlinked creator can read log metadata and loses access to content", as
   await assertFails(getDoc(doc(ownerDb, recordPath)));
   await assertFails(getDoc(version));
 });
+
+test("sharing ACLs and bearer token lookups are server-only", async () => {
+  const paths = ["chronicleShares/log", "chronicleShareLinks/test-token"];
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const path of paths) {
+      await setDoc(doc(db, path), { mode: "LINK", viewerUids: [partnerUid], logId: "log" });
+    }
+  });
+  const contexts = [env.authenticatedContext(crewUid), env.authenticatedContext(partnerUid), env.unauthenticatedContext()];
+  for (const context of contexts) {
+    for (const path of paths) {
+      const ref = doc(context.firestore(), path);
+      await assertFails(getDoc(ref));
+      await assertFails(setDoc(ref, { mode: "PRIVATE" }));
+    }
+  }
+});
