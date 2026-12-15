@@ -194,6 +194,13 @@ service cloud.firestore {
       return !('linkProof' in data);
     }
 
+    function chroniclePublicationFields() {
+      return [
+        'chroniclesPublicAt', 'chroniclesPublishedAt', 'chroniclesPublishedRunId',
+        'chroniclesPublicationOwner', 'chroniclesPublicationExpiresAt'
+      ];
+    }
+
     // Stored status: DRAFT → PUBLISHED → CLOSED; a closed race can be reopened. Back to DRAFT is
     // not allowed: a draft can be deleted, a published race may already have chronicles.
     // RUNNING / JUDGING are not stored — derived from startAt / controlEndsAt (effectiveStatus).
@@ -211,10 +218,12 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.status == 'DRAFT'
         && request.resource.data.arbiters == []
+        && !request.resource.data.keys().hasAny(chroniclePublicationFields())
         && noLinkProofField(request.resource.data)
         && validRace(request.resource.data);
       allow update: if isManagerOf(resource.data)
         && request.resource.data.createdBy == resource.data.createdBy
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(chroniclePublicationFields())
         && validRace(request.resource.data)
         && validStatusChange(resource.data.status, request.resource.data.status)
         && legendChangesAllowed(resource.data, request.resource.data)
@@ -296,6 +305,20 @@ service cloud.firestore {
               get(/databases/$(database)/documents/races/$(raceId)).data,
               getAfter(/databases/$(database)/documents/races/$(raceId)).data
             ));
+      }
+
+      match /publishedChronicles/{participantId} {
+        function isPublished(data, race) {
+          return race.get('publicPage', false) == true
+            && race.get('chroniclesPublicAt', null) is timestamp
+            && race.chroniclesPublicAt <= request.time
+            && race.get('chroniclesPublishedAt', null) is timestamp
+            && race.chroniclesPublishedAt <= request.time
+            && data.get('runId', null) is string
+            && data.runId == race.get('chroniclesPublishedRunId', null);
+        }
+
+        allow get: if resource != null && isPublished(resource.data, raceData(raceId));
       }
 
       match /participants/{participantId} {
@@ -453,16 +476,59 @@ service cloud.firestore {
         && (data.userId == request.auth.uid || isLogMember(data) || isLogArbiter(data));
     }
 
-    // Records and history: as canReadLog, but a race chronicle's member must still be in the crew.
+    // Race content requires current crew membership or an arbiter, including when the owner
+    // of the log was unlinked from the crew. The log's metadata is still readable by its owner.
     function canReadLogContent(data) {
       return signedIn()
-        && (data.userId == request.auth.uid || isCrewMember(data) || isLogArbiter(data));
+        && ((isRaceLog(data) && (isCrewMember(data) || isLogArbiter(data)))
+          || (!isRaceLog(data) && data.userId == request.auth.uid));
     }
 
     function canWriteLog(data) {
       return signedIn()
         && ((isRaceLog(data) && isCrewMember(data))
           || (!isRaceLog(data) && data.userId == request.auth.uid));
+    }
+
+    function optionalRecordReference(data, field) {
+      let value = data.get(field, null);
+      return value == null || value is string;
+    }
+
+    function validRaceRecordFields(data) {
+      return optionalRecordReference(data, 'checkpointId')
+        && optionalRecordReference(data, 'meetParticipantId')
+        && optionalRecordReference(data, 'meetRawNumber')
+        && data.get('marks', []) is list;
+    }
+
+    // Old clients replace the whole document. They can still edit old records, but an
+    // overwrite must explicitly preserve or clear any populated structured fields.
+    function keepsRaceRecordFields(before, after) {
+      let removed = after.diff(before).removedKeys();
+      return (!removed.hasAny(['checkpointId']) || before.checkpointId == null)
+        && (!removed.hasAny(['meetParticipantId']) || before.meetParticipantId == null)
+        && (!removed.hasAny(['meetRawNumber']) || before.meetRawNumber == null)
+        && (!removed.hasAny(['marks']) || before.marks == []);
+    }
+
+    // Legacy clients may create unauthored entries. When present, creation metadata is
+    // written by the signed-in author and the time must be the server's commit time.
+    function validRecordAuthor(data) {
+      let author = data.get('authorUid', null);
+      let createdAt = data.get('serverCreatedAt', null);
+      return (author == null && createdAt == null)
+        || (author == request.auth.uid && createdAt == request.time);
+    }
+
+    function keepsRecordAuthor(before, after) {
+      return before.get('authorUid', null) == after.get('authorUid', null)
+        && before.get('serverCreatedAt', null) == after.get('serverCreatedAt', null);
+    }
+
+    function validHistoryAuthor(data) {
+      let author = data.get('authorUid', null);
+      return author == null || author == request.auth.uid;
     }
 
     // memberUids of a race chronicle are those of its participant (crew) at the moment of writing.
@@ -540,14 +606,22 @@ service cloud.firestore {
         // The log must exist on the server: the app's listener on a new log's records can arrive
         // before the log write; it re-subscribes with a backoff (RetryWithBackoff.kt, task 1.11).
         allow read: if canReadLogContent(logOf(logId));
-        allow create, update: if canWriteLog(logOf(logId));
+        allow create: if canWriteLog(logOf(logId))
+          && validRaceRecordFields(request.resource.data)
+          && validRecordAuthor(request.resource.data);
+        allow update: if canWriteLog(logOf(logId))
+          && validRaceRecordFields(request.resource.data)
+          && keepsRaceRecordFields(resource.data, request.resource.data)
+          && keepsRecordAuthor(resource.data, request.resource.data);
         // Records are soft-deleted (deleted = true).
         allow delete: if false;
 
         match /history/{historyId} {
           // Append-only: each history entry is a new document.
           allow read: if canReadLogContent(logOf(logId));
-          allow create: if canWriteLog(logOf(logId));
+          allow create: if canWriteLog(logOf(logId))
+            && validRaceRecordFields(request.resource.data)
+            && validHistoryAuthor(request.resource.data);
           allow update, delete: if false;
         }
       }

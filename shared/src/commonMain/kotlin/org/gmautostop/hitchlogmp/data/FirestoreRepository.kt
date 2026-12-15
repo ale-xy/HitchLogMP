@@ -2,8 +2,11 @@ package org.gmautostop.hitchlogmp.data
 
 import dev.gitlive.firebase.Firebase
 import dev.gitlive.firebase.firestore.Direction
+import dev.gitlive.firebase.firestore.DocumentReference
+import dev.gitlive.firebase.firestore.FirebaseFirestore
 import dev.gitlive.firebase.firestore.Source
 import dev.gitlive.firebase.firestore.Timestamp
+import dev.gitlive.firebase.firestore.WriteBatch
 import dev.gitlive.firebase.firestore.firestore
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
@@ -33,9 +36,8 @@ import kotlin.uuid.Uuid
 @OptIn(ExperimentalUuidApi::class)
 internal class FirestoreRepository(
     private val flows: FirestoreFlows,
+    private val firestore: FirebaseFirestore = Firebase.firestore,
 ) : Repository {
-    private val firestore = Firebase.firestore
-
     private val logsRef = firestore.collection("logs")
     private fun logRecordsRef(logId: String) = firestore.collection("logs/$logId/records")
     private fun recordHistoryRef(logId: String, recordId: String) = 
@@ -69,19 +71,22 @@ internal class FirestoreRepository(
             .distinctUntilChanged()
             .map { timeZoneOrDevice(it) }
 
-    /** One-shot read of the chronicle's time zone: from the local cache first (works offline). */
-    private suspend fun logTimeZone(logId: String): TimeZone {
+    /** One-shot read of the chronicle, from the local cache first (works offline). */
+    private suspend fun cachedLog(logId: String): HitchLog? {
         val document = logsRef.document(logId)
         val snapshot = try {
             document.get(Source.CACHE)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.d { "logTimeZone: $logId is not in the cache, reading from the server" }
+            log.d { "cachedLog: $logId is not in the cache, reading from the server" }
             document.get()
         }
-        return timeZoneOrDevice(if (snapshot.exists) snapshot.data<HitchLog>().timeZone else null)
+        return if (snapshot.exists) snapshot.data<HitchLog>() else null
     }
+
+    private suspend fun logTimeZone(logId: String): TimeZone =
+        timeZoneOrDevice(cachedLog(logId)?.timeZone)
 
     override fun getLogs() = flows.authenticatedSnapshot(
         emptyValue = emptyList<HitchLog>(),
@@ -171,65 +176,56 @@ internal class FirestoreRepository(
     }
 
     override fun addRecord(logId: String, record: HitchLogRecord) = flows.repositoryFlow(isWrite = true) {
-        flows.requireAuth()
+        val userId = flows.requireAuth()
         val id = Uuid.random().toString()
-        val timeZone = logTimeZone(logId)
+        val log = cachedLog(logId)
+        val timeZone = timeZoneOrDevice(log?.timeZone)
+        val authorUid = userId.takeIf { log?.isRaceLog == true }
 
         val firestoreRecord = FirestoreHitchLogRecord(
             record,
             id,
             getNextTime(logId, record.time, timeZone)
+        ).copy(
+            authorUid = authorUid,
+            serverCreatedAt = authorUid?.let { Timestamp.ServerTimestamp },
         )
 
-        firestoreWrite("addRecord") {
-            logRecordsRef(logId).document(id).set(firestoreRecord)
+        writeRecordChange(logId, firestoreRecord, ChangeType.CREATE, authorUid) { ref ->
+            set(ref, firestoreRecord)
         }
-
-        writeHistory(logId, id, ChangeType.CREATE, firestoreRecord)
-        updateDateCache(logId)
     }
 
     override fun updateRecord(logId: String, record: HitchLogRecord) = flows.repositoryFlow(isWrite = true) {
-        flows.requireAuth()
+        val userId = flows.requireAuth()
         val existing = logRecordsRef(logId).document(record.id).get(Source.CACHE).data<FirestoreHitchLogRecord>()
-        val timeZone = logTimeZone(logId)
+        val log = cachedLog(logId)
+        val timeZone = timeZoneOrDevice(log?.timeZone)
+        val authorUid = userId.takeIf { log?.isRaceLog == true }
 
         // The edit form only carries HH:mm, so compare at minute precision and keep the
         // stored timestamp (including its ordering seconds) if the minute didn't change.
-        val updatedRecord = if (isSameMinute(existing.timestamp.toLocalDateTime(timeZone), record.time)) {
-            FirestoreHitchLogRecord(
-                from = record.copy(edited = true),
-                timestamp = existing.timestamp
-            )
+        val timestamp = if (isSameMinute(existing.timestamp.toLocalDateTime(timeZone), record.time)) {
+            existing.timestamp
         } else {
-            FirestoreHitchLogRecord(
-                from = record.copy(edited = true),
-                timestamp = getNextTime(logId, record.time, timeZone, excludeId = record.id)
-            )
+            getNextTime(logId, record.time, timeZone, excludeId = record.id)
         }
+        val updatedRecord = FirestoreHitchLogRecord(record.copy(edited = true), timestamp = timestamp)
 
-        // Write history AFTER computing new state — stores AFTER state
-        writeHistory(logId, record.id, ChangeType.UPDATE, updatedRecord)
-
-        firestoreWrite("updateRecord") {
-            logRecordsRef(logId).document(updatedRecord.id).set(updatedRecord)
+        writeRecordChange(logId, updatedRecord, ChangeType.UPDATE, authorUid) { ref ->
+            // A locally created record can still be waiting for its server timestamp.
+            set(ref, updatedRecord, *editableRecordFields)
         }
-        updateDateCache(logId)
     }
 
     override fun deleteRecord(logId: String, record: HitchLogRecord) = flows.repositoryFlow(isWrite = true) {
-        flows.requireAuth()
-        
-        // Write history entry before soft delete
-        writeHistory(logId, record.id, ChangeType.DELETE, FirestoreHitchLogRecord(record, logTimeZone(logId)))
-        
-        firestoreWrite("deleteRecord") {
-            logRecordsRef(logId).document(record.id).update(
-                "deleted" to true,
-                "edited" to true
-            )
+        val userId = flows.requireAuth()
+        val authorUid = userId.takeIf { cachedLog(logId)?.isRaceLog == true }
+        val existing = logRecordsRef(logId).document(record.id).get(Source.CACHE).data<FirestoreHitchLogRecord>()
+
+        writeRecordChange(logId, existing.copy(id = record.id), ChangeType.DELETE, authorUid) { ref ->
+            update(ref, "deleted" to true, "edited" to true)
         }
-        updateDateCache(logId)
     }
 
     override fun saveRecord(logId: String, record: HitchLogRecord) =
@@ -281,11 +277,12 @@ internal class FirestoreRepository(
             }
         }
 
-    private suspend fun writeHistory(
+    private suspend fun writeRecordChange(
         logId: String,
-        recordId: String,
+        snapshot: FirestoreHitchLogRecord,
         changeType: ChangeType,
-        snapshot: FirestoreHitchLogRecord
+        authorUid: String?,
+        writeRecord: WriteBatch.(DocumentReference) -> WriteBatch,
     ) {
         // The record's moment is copied as is — no time zone conversion on the write path.
         val firestoreEntry = FirestoreHitchLogRecordHistoryEntry(
@@ -294,14 +291,23 @@ internal class FirestoreRepository(
             changeType = changeType.name,
             timestamp = snapshot.timestamp,
             type = snapshot.type,
-            text = snapshot.text
+            text = snapshot.text,
+            checkpointId = snapshot.checkpointId,
+            meetParticipantId = snapshot.meetParticipantId,
+            meetRawNumber = snapshot.meetRawNumber,
+            marks = snapshot.marks,
+            authorUid = authorUid,
         )
 
-        firestoreWrite("writeHistory") {
-            recordHistoryRef(logId, recordId)
-                .document(firestoreEntry.historyId)
-                .set(firestoreEntry)
+        val recordRef = logRecordsRef(logId).document(snapshot.id)
+        val historyRef = recordHistoryRef(logId, snapshot.id).document(firestoreEntry.historyId)
+        firestoreWrite("writeRecordChange: $changeType") {
+            firestore.batch()
+                .writeRecord(recordRef)
+                .set(historyRef, firestoreEntry)
+                .commit()
         }
+        updateDateCache(logId)
     }
 
     private suspend fun updateDateCache(logId: String) {
@@ -347,5 +353,9 @@ internal class FirestoreRepository(
 
     companion object {
         val log = logging()
+        private val editableRecordFields = arrayOf(
+            "id", "timestamp", "type", "text", "deleted", "edited",
+            "checkpointId", "meetParticipantId", "meetRawNumber", "marks",
+        )
     }
 }

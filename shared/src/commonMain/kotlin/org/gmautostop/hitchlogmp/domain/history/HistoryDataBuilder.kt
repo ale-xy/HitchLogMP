@@ -55,7 +55,8 @@ fun buildLogHistoryData(
                 changeType = version.changeType,
                 recordType = liveType,
                 before = version.before,
-                after = version.after
+                after = version.after,
+                authorUid = version.authorUid,
             )
         }
 
@@ -120,7 +121,11 @@ fun computeRecordVersions(
             time = LocalDateTime(e.time.date, LocalTime(e.time.hour, e.time.minute)),
             formattedTime = formatTime(e.time),
             type = e.type,
-            text = e.text.takeIf { it.isNotEmpty() }
+            text = e.text.takeIf { it.isNotEmpty() },
+            checkpointId = e.checkpointId,
+            meetParticipantId = e.meetParticipantId,
+            meetRawNumber = e.meetRawNumber,
+            marks = e.marks,
         )
         val snapshot = fields(entry)
         val prevSnapshot = prev?.let { fields(it) }
@@ -128,15 +133,15 @@ fun computeRecordVersions(
         when (entry.changeType) {
             ChangeType.CREATE -> RecordVersion(
                 entry.historyId, entry.editedAt, formattedEditedAtStr, entry.changeType,
-                before = null, after = snapshot
+                before = null, after = snapshot, authorUid = entry.authorUid,
             )
             ChangeType.UPDATE -> RecordVersion(
                 entry.historyId, entry.editedAt, formattedEditedAtStr, entry.changeType,
-                before = prevSnapshot, after = snapshot
+                before = prevSnapshot, after = snapshot, authorUid = entry.authorUid,
             )
             ChangeType.DELETE -> RecordVersion(
                 entry.historyId, entry.editedAt, formattedEditedAtStr, entry.changeType,
-                before = prevSnapshot, after = null
+                before = prevSnapshot, after = null, authorUid = entry.authorUid,
             )
         }
     }

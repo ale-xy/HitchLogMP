@@ -73,6 +73,48 @@ const unauth = () => env.unauthenticatedContext().firestore();
 
 const hoursFromNow = (h) => Timestamp.fromMillis(Date.now() + h * 3600 * 1000);
 
+describe("published race chronicles", () => {
+  const publishedPath = `${racePath}/publishedChronicles/${PID}`;
+  const snapshot = { runId: "completed-run", participantId: PID, records: [] };
+
+  test("until the trusted completion marker the public and arbiters cannot see staged records", async () => {
+    await seedBase({ race: { status: "PUBLISHED", publicPage: true, chroniclesPublicAt: hoursFromNow(-1) } });
+    await seed({ [publishedPath]: snapshot });
+    await assertFails(getDoc(doc(unauth(), publishedPath)));
+    await assertFails(getDoc(doc(as(ARB), publishedPath)));
+    await assertFails(updateDoc(doc(as(ARB), racePath), {
+      chroniclesPublishedAt: hoursFromNow(-1), chroniclesPublishedRunId: snapshot.runId,
+    }));
+    await assertFails(updateDoc(doc(as(ORG), racePath), { chroniclesPublicAt: hoursFromNow(-2) }));
+  });
+
+  test("only the completed generation is public on a visible race after the due date", async () => {
+    const published = {
+      status: "PUBLISHED",
+      publicPage: true,
+      chroniclesPublicAt: hoursFromNow(-2),
+      chroniclesPublishedAt: hoursFromNow(-1),
+      chroniclesPublishedRunId: snapshot.runId,
+    };
+    await seedBase({ race: published, withLog: true });
+    await seed({
+      [publishedPath]: snapshot,
+      [`${racePath}/publishedChronicles/stale`]: { ...snapshot, runId: "failed-run" },
+    });
+    await assertSucceeds(getDoc(doc(unauth(), publishedPath)));
+    await assertFails(getDoc(doc(unauth(), `${racePath}/publishedChronicles/stale`)));
+    await assertFails(getDocs(collection(unauth(), `${racePath}/publishedChronicles`)));
+    await assertFails(getDoc(doc(unauth(), logPath)));
+    await assertFails(setDoc(doc(as(ARB), publishedPath), { ...snapshot, records: ["forged"] }));
+    await assertFails(deleteDoc(doc(as(ORG), publishedPath)));
+
+    await seed({ [racePath]: raceData({ ...published, publicPage: false }) });
+    await assertFails(getDoc(doc(unauth(), publishedPath)));
+    await seed({ [racePath]: raceData({ ...published, chroniclesPublicAt: hoursFromNow(1) }) });
+    await assertFails(getDoc(doc(unauth(), publishedPath)));
+  });
+});
+
 const raceData = (overrides = {}) => ({
   id: RACE,
   number: 186,

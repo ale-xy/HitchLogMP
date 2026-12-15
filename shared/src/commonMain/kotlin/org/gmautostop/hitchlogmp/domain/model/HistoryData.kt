@@ -14,7 +14,11 @@ data class RecordFields(
     val time: LocalDateTime,        // minute precision; kept for equality comparison in diff logic
     val formattedTime: String,
     val type: HitchLogRecordType,
-    val text: String?               // null when the record has no text
+    val text: String?,              // null when the record has no text
+    val checkpointId: String? = null,
+    val meetParticipantId: String? = null,
+    val meetRawNumber: String? = null,
+    val marks: List<CheckpointMark> = emptyList(),
 )
 
 data class RecordVersion(
@@ -23,7 +27,8 @@ data class RecordVersion(
     val formattedEditedAt: String,
     val changeType: ChangeType,
     val before: RecordFields?,      // null for CREATE (no prior state)
-    val after: RecordFields?        // null for DELETE (record no longer exists)
+    val after: RecordFields?,       // null for DELETE (record no longer exists)
+    val authorUid: String? = null,
 )
 
 data class LogHistoryEntry(
@@ -34,7 +39,8 @@ data class LogHistoryEntry(
     val changeType: ChangeType,
     val recordType: HitchLogRecordType,   // live (latest) type for icon chip
     val before: RecordFields?,
-    val after: RecordFields?
+    val after: RecordFields?,
+    val authorUid: String? = null,
 )
 
 data class DateGroup(

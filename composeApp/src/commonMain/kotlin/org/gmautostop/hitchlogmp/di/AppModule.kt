@@ -1,6 +1,7 @@
 package org.gmautostop.hitchlogmp.di
 
 import org.gmautostop.hitchlogmp.data.FirestoreSyncTracker
+import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import org.gmautostop.hitchlogmp.export.ChronicleFormatter
 import org.gmautostop.hitchlogmp.export.ExportFormat
 import org.gmautostop.hitchlogmp.ui.auth.AuthViewModel
@@ -76,7 +77,7 @@ val appModule = module {
         HitchLogViewModel(params[0], get(), get(), get(), get())
     }
     viewModel { params ->
-        EditRecordViewModel(get(), params[0], params[1], params[2])
+        EditRecordViewModel(get(), params[0], params[1], params[2], get<RaceRepository>()::observeCheckpoints)
     }
     viewModel { params ->
         RecordHistoryViewModel(get(), params[0], params[1])

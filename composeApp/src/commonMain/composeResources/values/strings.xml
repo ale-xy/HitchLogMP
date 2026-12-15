@@ -295,6 +295,8 @@
     <string name="race_map">Карта</string>
     <string name="race_start">Старт</string>
     <string name="race_finish">Финиш</string>
+    <string name="race_chronicle_finished">Это изменение недоступно после финиша.</string>
+    <string name="race_finish_mode_unavailable">Не удалось определить тип финиша. Загрузите легенду гонки и повторите попытку.</string>
     <string name="race_rest">Rest</string>
     <string name="race_rest_parts">%1$d частей</string>
     <string name="race_control_time">КВП</string>

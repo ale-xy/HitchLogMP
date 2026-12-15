@@ -36,8 +36,11 @@ import hitchlogmp.composeapp.generated.resources.delete
 import hitchlogmp.composeapp.generated.resources.edit_record_title
 import hitchlogmp.composeapp.generated.resources.history
 import hitchlogmp.composeapp.generated.resources.new_record_title
+import hitchlogmp.composeapp.generated.resources.race_chronicle_finished
+import hitchlogmp.composeapp.generated.resources.race_finish_mode_unavailable
 import hitchlogmp.composeapp.generated.resources.save
 import kotlinx.datetime.LocalDateTime
+import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.ui.designsystem.components.DateFieldRow
 import org.gmautostop.hitchlogmp.ui.designsystem.components.HLLoadingState
@@ -232,7 +235,11 @@ private fun EditRecordContent(
                     .padding(HLSpacing.md)
             ) {
                 Text(
-                    text = error.displayMessage,
+                    text = when (error) {
+                        AppError.RaceChronicleFinished -> stringResource(Res.string.race_chronicle_finished)
+                        AppError.RaceFinishModeUnavailable -> stringResource(Res.string.race_finish_mode_unavailable)
+                        else -> error.displayMessage
+                    },
                     color = MaterialTheme.colorScheme.onErrorContainer
                 )
             }
