@@ -1,6 +1,7 @@
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
 import { getFirestore, Timestamp, type DocumentReference, type Firestore } from "firebase-admin/firestore";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { manageChroniclePublication } from "../../src/manageChroniclePublication";
 import { publishDueRaceChronicles, publishRaceChronicles, republishChronicle } from "../../src/publishChronicles";
 
 let app: App;
@@ -56,6 +57,9 @@ test("retries a failed generation, publishes once and can refresh just one crew"
   expect(publishedRace.get("chroniclesPublishedAt")).toBeInstanceOf(Timestamp);
   expect((await published.doc("a").get()).get("runId")).toBe(publishedRace.get("chroniclesPublishedRunId"));
   expect((await published.doc("a").get()).get("runId")).not.toBe(stagedCrew.get("runId"));
+  expect((await race.collection("publicChronicleDirectory").doc("current").get()).data()).toEqual({
+    runId: publishedRace.get("chroniclesPublishedRunId"), participantIds: ["a", "b"],
+  });
   expect((await published.doc("a").get()).get("records")).toMatchObject([{ text: "earliest" }]);
   expect((await published.doc("a").get()).get("leaderName")).toBeNull();
   expect((await published.doc("c").get()).exists).toBe(false);
@@ -119,4 +123,52 @@ test("sweeps started races and uses the current roster to decide which deadlines
 
   await publishDueRaceChronicles(db);
   expect((await female.get()).get("chroniclesPublishedRunId")).toBe(published.get("chroniclesPublishedRunId"));
+});
+
+
+test("only the race arbiter can postpone, and the schedule cannot precede the calculated deadline", async () => {
+  const race = db.collection("races").doc();
+  const start = Timestamp.fromMillis(60_000);
+  await race.set({
+    status: "PUBLISHED", createdBy: "organizer", arbiters: ["judge"], startAt: start, kind: "SOLO",
+    legend: { controlTimeMinutes: 120, restMinutes: 30 },
+  });
+  const at = start.toMillis() + 150 * 60_000;
+  const action = { raceId: race.id, action: "schedule", publishAt: at + 60_000 };
+  await expect(manageChroniclePublication(db, undefined, action)).rejects.toMatchObject({ code: "unauthenticated" });
+  await expect(manageChroniclePublication(db, "organizer", action)).rejects.toMatchObject({ code: "permission-denied" });
+  await expect(manageChroniclePublication(db, "judge", { ...action, publishAt: at - 1 })).rejects.toMatchObject({ code: "invalid-argument" });
+  expect((await race.get()).get("chroniclesPublicAt")).toBeUndefined();
+  await expect(manageChroniclePublication(db, "judge", action)).resolves.toEqual({
+    calculatedAt: at, scheduledAt: at + 60_000, publishedAt: null,
+  });
+  await expect(manageChroniclePublication(db, "judge", { ...action, action: "get" })).resolves.toEqual({
+    calculatedAt: at, scheduledAt: at + 60_000, publishedAt: null,
+  });
+  await race.update({ chroniclesPublishedAt: Timestamp.now() });
+  await expect(manageChroniclePublication(db, "judge", action)).rejects.toMatchObject({ code: "failed-precondition" });
+});
+
+test("authorized republish updates one existing generation and backfills its public directory", async () => {
+  const race = db.collection("races").doc();
+  await race.set({
+    status: "PUBLISHED", publicPage: true, arbiters: ["judge"],
+    chroniclesPublicAt: new Timestamp(1, 0), chroniclesPublishedAt: new Timestamp(2, 0),
+    chroniclesPublishedRunId: "previous-release",
+  });
+  await addCrew(race, "a", 1);
+  await addCrew(race, "b", 2);
+  await addLog(race, "a", "new-snapshot", 1);
+  const snapshots = race.collection("publishedChronicles");
+  await snapshots.doc("b").set({ runId: "previous-release", records: [{ text: "untouched" }] });
+  await snapshots.doc("stale").set({ runId: "failed-run", records: [] });
+  const action = { raceId: race.id, action: "republish", participantId: "a" };
+  await expect(manageChroniclePublication(db, "another-judge", action)).rejects.toMatchObject({ code: "permission-denied" });
+  expect((await snapshots.doc("a").get()).exists).toBe(false);
+  await expect(manageChroniclePublication(db, "judge", action)).resolves.toEqual({ published: true });
+  expect((await snapshots.doc("a").get()).get("records")).toMatchObject([{ text: "new-snapshot" }]);
+  expect((await snapshots.doc("b").get()).get("records")).toEqual([{ text: "untouched" }]);
+  expect((await race.collection("publicChronicleDirectory").doc("current").get()).data()).toEqual({
+    runId: "previous-release", participantIds: ["b", "a"],
+  });
 });

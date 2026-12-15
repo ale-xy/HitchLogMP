@@ -19,6 +19,10 @@ const LEASE_MILLIS = 5 * 60 * 1000;
 const COLLECTION = "publishedChronicles";
 const RACE_PAGE_SIZE = 50;
 
+function publicChronicleDirectory(race: DocumentReference) {
+  return race.collection("publicChronicleDirectory").doc("current");
+}
+
 function canPublishRace(race: DocumentSnapshot): boolean {
   const status: unknown = race.get("status");
   return race.exists && race.get("deleting") !== true && (status === "PUBLISHED" || status === "CLOSED");
@@ -117,6 +121,7 @@ export async function publishRaceChronicles(race: DocumentReference) {
 
   try {
     const logs = await chooseLogs(race);
+    const participantIds: string[] = [];
     for (const participant of claim.roster) {
       const log = logs.get(participant.id);
       if (!log) continue;
@@ -126,6 +131,7 @@ export async function publishRaceChronicles(race: DocumentReference) {
         tx.set(race.collection(COLLECTION).doc(participant.id), { ...snapshot, runId });
         tx.update(race, { chroniclesPublicationExpiresAt: leaseExpiresAt() });
       });
+      participantIds.push(participant.id);
     }
     await race.firestore.runTransaction(async (tx) => {
       const current = await tx.get(race);
@@ -139,11 +145,13 @@ export async function publishRaceChronicles(race: DocumentReference) {
           current.get("timeZone") !== claim.raceTimeZone) {
         throw new Error(`Race ${race.id} changed during chronicle publication`);
       }
+      tx.set(publicChronicleDirectory(race), { runId, participantIds });
       tx.update(race, {
         ...clearLease(),
         chroniclesPublicAt: deadline,
         chroniclesPublishedAt: FieldValue.serverTimestamp(),
         chroniclesPublishedRunId: runId,
+        chroniclesDirectoryRunId: runId,
       });
     });
     return "published";
@@ -174,11 +182,17 @@ export async function publishDueRaceChronicles(db: Firestore, now = Timestamp.no
   let page = await races.get();
   while (!page.empty) {
     for (const race of page.docs) {
-      if (race.get("chroniclesPublishedAt") || race.get("deleting") === true) continue;
-      const explicit: unknown = race.get("chroniclesPublicAt");
-      if (explicit instanceof Timestamp && !deadlineHasPassed(explicit, now)) continue;
+      if (race.get("deleting") === true) continue;
       try {
-        await publishRaceChronicles(race.ref);
+        if (race.get("chroniclesPublishedAt")) {
+          if (race.get("chroniclesDirectoryRunId") !== race.get("chroniclesPublishedRunId")) {
+            await backfillChronicleDirectory(race.ref);
+          }
+        } else {
+          const explicit: unknown = race.get("chroniclesPublicAt");
+          if (explicit instanceof Timestamp && !deadlineHasPassed(explicit, now)) continue;
+          await publishRaceChronicles(race.ref);
+        }
       } catch (error) {
         logger.error("publishChronicles: failed to publish race", { raceId: race.id, error });
       }
@@ -188,10 +202,27 @@ export async function publishDueRaceChronicles(db: Firestore, now = Timestamp.no
   }
 }
 
+/** Races published by an earlier scheduler can already have public snapshots. */
+async function backfillChronicleDirectory(race: DocumentReference) {
+  await race.firestore.runTransaction(async (tx) => {
+    const current = await tx.get(race);
+    const runId: unknown = current.get("chroniclesPublishedRunId");
+    if (typeof runId !== "string" || current.get("chroniclesDirectoryRunId") === runId) return;
+    const published = await tx.get(race.collection(COLLECTION).where("runId", "==", runId));
+    tx.set(publicChronicleDirectory(race), { runId, participantIds: published.docs.map((doc) => doc.id) });
+    tx.update(race, { chroniclesDirectoryRunId: runId });
+  });
+}
+
 /** Trusted server operation for task 3.7, after the caller's arbiter access is checked. */
-export async function republishChronicle(race: DocumentReference, participantId: string) {
-  const [current, participant, logs] = await Promise.all([
-    race.get(),
+export async function republishChronicle(
+  race: DocumentReference,
+  participantId: string,
+  requireAccess: (race: DocumentSnapshot) => void = () => {},
+) {
+  const current = await race.get();
+  requireAccess(current);
+  const [participant, logs] = await Promise.all([
     race.collection("participants").doc(participantId).get(),
     chooseLogs(race, participantId),
   ]);
@@ -203,8 +234,23 @@ export async function republishChronicle(race: DocumentReference, participantId:
 
   return race.firestore.runTransaction(async (tx) => {
     const latest = await tx.get(race);
+    requireAccess(latest);
     if (latest.get("chroniclesPublishedRunId") !== runId) return "not-published";
     const published = race.collection(COLLECTION).doc(participantId);
+    const directory = publicChronicleDirectory(race);
+    const existingDirectory = await tx.get(directory);
+    if (existingDirectory.get("runId") === runId) {
+      tx.update(directory, {
+        participantIds: snapshot ? FieldValue.arrayUnion(participantId) : FieldValue.arrayRemove(participantId),
+      });
+    } else {
+      // A race can already have snapshots from the scheduler preceding the directory.
+      const publishedInRun = await tx.get(race.collection(COLLECTION).where("runId", "==", runId));
+      const participantIds = publishedInRun.docs.map((doc) => doc.id).filter((id) => id !== participantId);
+      if (snapshot) participantIds.push(participantId);
+      tx.set(directory, { runId, participantIds });
+      tx.update(race, { chroniclesDirectoryRunId: runId });
+    }
     if (!snapshot) {
       tx.delete(published);
       return "no-chronicle";

@@ -90,8 +90,8 @@ class ChronicleListStore(
         }
         val date = race.startAt?.toLocalDateTime(runCatching { TimeZone.of(race.timeZone) }.getOrDefault(TimeZone.of(RACE_TIME_ZONE)))?.date?.let(dateFormat::format)
         val caption = listOfNotNull(date, Strings.phase(effectiveStatus(race, Clock.System.now()))).joinToString(" · ")
-        if (rows.isEmpty()) return flowOf(ChronicleListState.Empty(race.displayNumber, race.name, caption, race.publicPage))
-        return combine(rows) { updated -> ChronicleListState.Loaded(updated.toList(), race.displayNumber, race.name, caption, race.publicPage) }
+        if (rows.isEmpty()) return flowOf(ChronicleListState.Empty(race.displayNumber, race.name, caption, race.publicPage, race.timeZone))
+        return combine(rows) { updated -> ChronicleListState.Loaded(updated.toList(), race.displayNumber, race.name, caption, race.publicPage, race.timeZone) }
     }
 
     fun openChronicle(participantId: String) = navigate(ConsoleRoute.Chronicle(raceId, participantId))

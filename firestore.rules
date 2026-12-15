@@ -197,7 +197,7 @@ service cloud.firestore {
     function chroniclePublicationFields() {
       return [
         'chroniclesPublicAt', 'chroniclesPublishedAt', 'chroniclesPublishedRunId',
-        'chroniclesPublicationOwner', 'chroniclesPublicationExpiresAt'
+        'chroniclesPublicationOwner', 'chroniclesPublicationExpiresAt', 'chroniclesDirectoryRunId'
       ];
     }
 
@@ -307,18 +307,23 @@ service cloud.firestore {
             ));
       }
 
-      match /publishedChronicles/{participantId} {
-        function isPublished(data, race) {
-          return race.get('publicPage', false) == true
-            && race.get('chroniclesPublicAt', null) is timestamp
-            && race.chroniclesPublicAt <= request.time
-            && race.get('chroniclesPublishedAt', null) is timestamp
-            && race.chroniclesPublishedAt <= request.time
-            && data.get('runId', null) is string
-            && data.runId == race.get('chroniclesPublishedRunId', null);
-        }
+      function chronicleIsPublished(data, race) {
+        return race.get('publicPage', false) == true
+          && race.get('chroniclesPublicAt', null) is timestamp
+          && race.chroniclesPublicAt <= request.time
+          && race.get('chroniclesPublishedAt', null) is timestamp
+          && race.chroniclesPublishedAt <= request.time
+          && data.get('runId', null) is string
+          && data.runId == race.get('chroniclesPublishedRunId', null);
+      }
 
-        allow get: if resource != null && isPublished(resource.data, raceData(raceId));
+      match /publishedChronicles/{participantId} {
+        allow get: if resource != null && chronicleIsPublished(resource.data, raceData(raceId));
+      }
+
+      match /publicChronicleDirectory/current {
+        allow get: if (resource == null && raceData(raceId).get('publicPage', false) == true)
+          || (resource != null && chronicleIsPublished(resource.data, raceData(raceId)));
       }
 
       match /participants/{participantId} {

@@ -11,7 +11,9 @@ import mui.material.PaperVariant
 import mui.material.Typography
 import mui.system.sx
 import org.gmautostop.hitchlogmp.console.Strings
+import org.gmautostop.hitchlogmp.console.di.inject
 import org.gmautostop.hitchlogmp.console.di.publicRaceStore
+import org.gmautostop.hitchlogmp.console.publicrace.PublicChroniclesStore
 import org.gmautostop.hitchlogmp.console.publicrace.PublicRaceState
 import org.gmautostop.hitchlogmp.console.ui.useFlow
 import org.gmautostop.hitchlogmp.console.ui.useIsDesktop
@@ -23,6 +25,7 @@ import react.FC
 import react.Props
 import org.gmautostop.hitchlogmp.console.ui.LogoIcon
 import react.useEffect
+import react.useMemo
 import web.cssom.AlignItems
 import web.cssom.Color
 import web.cssom.Display
@@ -42,9 +45,9 @@ import web.dom.ElementId
 import web.dom.document
 import kotlin.time.Instant
 
-external interface PublicRaceScreenProps : Props { var raceId: String }
+external interface PublicRaceScreenProps : Props { var raceId: String; var showChronicles: Boolean }
 
-/** Anonymous page backed only by the publicRaces/{raceId} snapshot document. */
+/** Anonymous page backed by public race and chronicle snapshots. */
 val PublicRaceScreen = FC<PublicRaceScreenProps> { props ->
     val state = useFlow(props.raceId, PublicRaceState.Loading) { publicRaceStore().observe(props.raceId) }
     val desktop = useIsDesktop()
@@ -60,7 +63,11 @@ val PublicRaceScreen = FC<PublicRaceScreenProps> { props ->
         }
         PublicRaceState.Missing -> PublicPageMessage { message = Strings.publicRaceNotFound }
         is PublicRaceState.Error -> PublicPageMessage { message = Strings.publicRaceLoadError }
-        is PublicRaceState.Loaded -> PublicRaceContent { this.snapshot = snapshot!!; this.desktop = desktop }
+        is PublicRaceState.Loaded -> PublicRaceContent {
+            this.snapshot = state.snapshot
+            this.desktop = desktop
+            showChronicles = props.showChronicles
+        }
     }
 }
 
@@ -72,7 +79,7 @@ private val PublicBrand = FC<Props> {
     }
 }
 
-private val PublicPageMessage = FC<PublicPageMessageProps> { props ->
+internal val PublicPageMessage = FC<PublicPageMessageProps> { props ->
     Box {
         sx { minHeight = 100.vh; display = Display.flex; flexDirection = FlexDirection.column; backgroundColor = Color("#F8F9FF") }
         Box {
@@ -98,6 +105,14 @@ private val PublicRaceContent = FC<PublicRaceContentProps> { props ->
     val race = s.race
     val legendId = "legend".unsafeCast<ElementId>()
     val participantsId = "people".unsafeCast<ElementId>()
+    val chroniclesId = "chron".unsafeCast<ElementId>()
+    val publications = useMemo(s.raceId) { PublicChroniclesStore(inject()) }
+    val directory = useFlow(s.raceId, null as Set<String>?) { publications.observeDirectory(s.raceId) }
+    val chronicleParticipants = s.participants.filter { directory?.contains(it.id) == true }
+    val hasChronicles = chronicleParticipants.isNotEmpty()
+    useEffect(s.raceId, props.showChronicles, hasChronicles) {
+        if (props.showChronicles && hasChronicles) document.getElementById(chroniclesId)?.scrollIntoView()
+    }
     val arbiterLabel = if (race.arbiters.size > 1) Strings.arbiters else Strings.legendArbiter
     val arbitersId = "arb".unsafeCast<ElementId>()
     Box {
@@ -117,7 +132,12 @@ private val PublicRaceContent = FC<PublicRaceContentProps> { props ->
         }
         Box { sx { position = web.cssom.Position.sticky; top = 0.px; zIndex = integer(2); backgroundColor = Color("#fff"); borderBottom = "1px solid rgba(0,0,0,.12)".unsafeCast<Border>() }; Box {
             sx { maxWidth = 1080.px; marginLeft = "auto".unsafeCast<web.cssom.MarginLeft>(); marginRight = "auto".unsafeCast<web.cssom.MarginRight>(); display = Display.flex; overflowX = "auto".unsafeCast<web.cssom.Overflow>() }
-            listOf(Strings.legendTitle to legendId, Strings.publicParticipants to participantsId, arbiterLabel to arbitersId).forEach { (label, sectionId) ->
+            buildList {
+                add(Strings.legendTitle to legendId)
+                add(Strings.publicParticipants to participantsId)
+                if (hasChronicles) add(Strings.chronicles to chroniclesId)
+                add(arbiterLabel to arbitersId)
+            }.forEach { (label, sectionId) ->
                 Link {
                     href = "#$sectionId"
                     onClick = { event ->
@@ -144,13 +164,22 @@ private val PublicRaceContent = FC<PublicRaceContentProps> { props ->
             }
             Box { id = participantsId; sx { scrollMarginTop = 48.px; display = Display.flex; flexDirection = FlexDirection.column; gap = 16.px; padding = (if (desktop) "40px 0 8px" else "28px 0 4px").unsafeCast<Padding>() }; Typography { sx { fontSize = (if (desktop) 20 else 22).px }; +Strings.publicParticipants }; ParticipantsCard { snapshot = s; this.desktop = desktop }
             }
+            if (hasChronicles) Box {
+                id = chroniclesId
+                sx { scrollMarginTop = 48.px; padding = (if (desktop) "40px 0 8px" else "28px 0 4px").unsafeCast<Padding>() }
+                PublicChroniclesSection { snapshot = s; participants = chronicleParticipants; this.desktop = desktop }
+            }
             Box { id = arbitersId; sx { scrollMarginTop = 48.px; display = Display.flex; flexDirection = FlexDirection.column; gap = 16.px; padding = (if (desktop) "40px 0 8px" else "28px 0 4px").unsafeCast<Padding>() }; Typography { sx { fontSize = (if (desktop) 20 else 22).px }; +arbiterLabel }; ArbitersCard { snapshot = s; this.desktop = desktop }
             }
         }
     }
 }
 
-external interface PublicRaceContentProps : Props { var snapshot: PublicRaceSnapshot; var desktop: Boolean }
+external interface PublicRaceContentProps : Props {
+    var snapshot: PublicRaceSnapshot
+    var desktop: Boolean
+    var showChronicles: Boolean
+}
 
 private val LegendCard = FC<LegendCardProps> { props ->
     val s = props.snapshot

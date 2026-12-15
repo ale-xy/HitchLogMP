@@ -19,6 +19,7 @@ import org.gmautostop.hitchlogmp.console.ui.races.RacesScreen
 import org.gmautostop.hitchlogmp.console.ui.chronicles.ChronicleListScreen
 import org.gmautostop.hitchlogmp.console.ui.chronicles.ChronicleScreen
 import org.gmautostop.hitchlogmp.console.ui.signin.SignInScreen
+import org.gmautostop.hitchlogmp.console.ui.publicrace.PublicChronicleScreen
 import org.gmautostop.hitchlogmp.console.ui.publicrace.PublicRaceScreen
 import org.gmautostop.hitchlogmp.console.ui.theme.consoleTheme
 import react.FC
@@ -51,7 +52,16 @@ private val SessionGate = FC {
 private val RouteGate = FC {
     val router = inject<Router>()
     when (val route = useStateFlow(router.route)) {
-        is ConsoleRoute.PublicRace -> PublicRaceScreen { raceId = route.raceId }
+        is ConsoleRoute.PublicRace -> PublicRaceScreen {
+            key = react.Key(route.raceId)
+            raceId = route.raceId
+            showChronicles = route.showChronicles
+        }
+        is ConsoleRoute.PublicChronicle -> PublicChronicleScreen {
+            key = react.Key(route.path)
+            raceId = route.raceId
+            participantId = route.participantId
+        }
         else -> SessionGate()
     }
 }

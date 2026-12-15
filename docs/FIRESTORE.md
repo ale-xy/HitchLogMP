@@ -11,12 +11,13 @@ userCodes/{code}                   uid, displayName (get by code, no list)
 races/{raceId}                     FirestoreRace (createdBy, arbiters, arbiterInfo, status, legend, ...) — no participant uids
   ├── members/{uid}                uid, raceId, participantId (membership; that uid + managers)
   ├── private/linkProof            uid, code (managers only)
-publicRaces/{raceId}               public page snapshot: race, legend, checkpoints, published list (no uids)
   ├── checkpoints/{cpId}
   ├── participants/{pid}           members[], memberUids[]
   │     └── private/contact        phone (race managers only)
   ├── publicParticipants/{pid}
-  └── publishedChronicles/{participantId} → public crew chronicle snapshot
+  ├── publishedChronicles/{participantId} → public crew chronicle snapshot
+  └── publicChronicleDirectory/current → crew IDs in the completed publication generation
+publicRaces/{raceId}               public page snapshot: race, legend, checkpoints, published list (no uids)
 ```
 - Logs: query by `userId`, order by `creationTime DESC`
 - Records: order by `timestamp ASC`
@@ -32,7 +33,7 @@ Accounts get into `arbiters`/`memberUids`/`members` only by invite code (manager
 Full table: `docs/RACE_SERVICE_ARCHITECTURE.md` §5.9.
 `roles/{uid}` is readable only by its owner and is never written by clients — roles are set in the Firebase Console or via Admin SDK.
 Any new collection is closed until rules and tests are added.
-Published chronicle snapshots are looked up by participant ID after the race's server-managed publication marker. Reads also require `publicPage` and a matching publication generation. Server code writes the snapshots and publication metadata.
+Published chronicle snapshots and their directory are read by document ID. Only the current completed generation is public and only while `publicPage` is enabled. The directory lists participant IDs and the public page gets names from `publicRaces/{raceId}`. The server writes snapshots, their directory, and publication metadata. The authenticated `chroniclePublication` callable handles schedule and republish requests from arbiters.
 CI deploys rules and indexes to dev on pushes to `develop`. For manual rules deployment, verify in dev first: `firebase deploy --only firestore:rules --project dev`, then `--project prod` (aliases in `.firebaserc`; the default project is dev).
 `scripts/firebase-setup/setup.sh --env prod|dev --check --only rules` shows whether the deployed rules match the file.
 

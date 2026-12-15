@@ -75,11 +75,15 @@ const hoursFromNow = (h) => Timestamp.fromMillis(Date.now() + h * 3600 * 1000);
 
 describe("published race chronicles", () => {
   const publishedPath = `${racePath}/publishedChronicles/${PID}`;
+  const directoryPath = `${racePath}/publicChronicleDirectory/current`;
   const snapshot = { runId: "completed-run", participantId: PID, records: [] };
 
   test("until the trusted completion marker the public and arbiters cannot see staged records", async () => {
     await seedBase({ race: { status: "PUBLISHED", publicPage: true, chroniclesPublicAt: hoursFromNow(-1) } });
-    await seed({ [publishedPath]: snapshot });
+    const missing = await assertSucceeds(getDoc(doc(unauth(), directoryPath)));
+    expect(missing.exists()).toBe(false);
+    await seed({ [publishedPath]: snapshot, [directoryPath]: { runId: snapshot.runId, participantIds: [PID] } });
+    await assertFails(getDoc(doc(unauth(), directoryPath)));
     await assertFails(getDoc(doc(unauth(), publishedPath)));
     await assertFails(getDoc(doc(as(ARB), publishedPath)));
     await assertFails(updateDoc(doc(as(ARB), racePath), {
@@ -99,9 +103,14 @@ describe("published race chronicles", () => {
     await seedBase({ race: published, withLog: true });
     await seed({
       [publishedPath]: snapshot,
+      [directoryPath]: { runId: snapshot.runId, participantIds: [PID] },
       [`${racePath}/publishedChronicles/stale`]: { ...snapshot, runId: "failed-run" },
     });
     await assertSucceeds(getDoc(doc(unauth(), publishedPath)));
+    await assertSucceeds(getDoc(doc(unauth(), directoryPath)));
+    await assertFails(getDocs(collection(unauth(), `${racePath}/publicChronicleDirectory`)));
+    await assertFails(updateDoc(doc(as(ARB), directoryPath), { participantIds: ["forged"] }));
+    await assertFails(updateDoc(doc(as(ARB), racePath), { chroniclesDirectoryRunId: snapshot.runId }));
     await assertFails(getDoc(doc(unauth(), `${racePath}/publishedChronicles/stale`)));
     await assertFails(getDocs(collection(unauth(), `${racePath}/publishedChronicles`)));
     await assertFails(getDoc(doc(unauth(), logPath)));
@@ -109,6 +118,7 @@ describe("published race chronicles", () => {
     await assertFails(deleteDoc(doc(as(ORG), publishedPath)));
 
     await seed({ [racePath]: raceData({ ...published, publicPage: false }) });
+    await assertFails(getDoc(doc(unauth(), directoryPath)));
     await assertFails(getDoc(doc(unauth(), publishedPath)));
     await seed({ [racePath]: raceData({ ...published, chroniclesPublicAt: hoursFromNow(1) }) });
     await assertFails(getDoc(doc(unauth(), publishedPath)));

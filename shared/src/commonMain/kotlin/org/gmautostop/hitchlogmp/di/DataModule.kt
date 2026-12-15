@@ -6,12 +6,14 @@ import org.gmautostop.hitchlogmp.data.AuthService
 import org.gmautostop.hitchlogmp.data.FirestoreFlows
 import org.gmautostop.hitchlogmp.data.FirestoreRepository
 import org.gmautostop.hitchlogmp.data.race.FirestoreProfileRepository
+import org.gmautostop.hitchlogmp.data.race.FirestorePublishedChronicleRepository
 import org.gmautostop.hitchlogmp.data.race.FirestoreRaceRepository
 import org.gmautostop.hitchlogmp.data.race.FirestoreRoleRepository
 import org.gmautostop.hitchlogmp.data.FirestoreSyncTracker
 import org.gmautostop.hitchlogmp.data.LastOpenedLogPreferences
 import org.gmautostop.hitchlogmp.domain.AccountSession
 import org.gmautostop.hitchlogmp.domain.repository.ProfileRepository
+import org.gmautostop.hitchlogmp.domain.repository.PublishedChronicleRepository
 import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import org.gmautostop.hitchlogmp.domain.repository.Repository
 import org.gmautostop.hitchlogmp.domain.repository.RoleRepository
@@ -29,6 +31,7 @@ val dataModule = module {
     singleOf(::FirestoreFlows)
     singleOf(::FirestoreRepository).bind<Repository>()
     single { FirestoreRaceRepository(get()) }.bind<RaceRepository>()
+    singleOf(::FirestorePublishedChronicleRepository).bind<PublishedChronicleRepository>()
     singleOf(::FirestoreProfileRepository).bind<ProfileRepository>()
     singleOf(::FirestoreRoleRepository).bind<RoleRepository>()
     single { LastOpenedLogPreferences() }

@@ -21,6 +21,7 @@ import org.gmautostop.hitchlogmp.console.chronicles.ChronicleEdit
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleRecord
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleState
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleStore
+import org.gmautostop.hitchlogmp.console.chronicles.ChroniclePublicationStore
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleView
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleViewMode
 import org.gmautostop.hitchlogmp.console.di.inject
@@ -61,6 +62,10 @@ val ChronicleScreen = FC<ChronicleScreenProps> { props ->
     val store = useMemo(scope) { ChronicleStore(props.raceId, props.participantId, props.userId, inject(), inject(), scope) }
     useEffect(scope) { try { kotlinx.coroutines.awaitCancellation() } finally { scope.cancel() } }
     val state = useStateFlow(store.state)
+    val publications = useMemo(scope) { ChroniclePublicationStore(props.raceId, inject(), scope) }
+    val publication = useStateFlow(publications.state)
+    val hasChronicle = state.content is ChronicleContent.Loaded
+    useEffect(publications, hasChronicle) { if (hasChronicle) publications.load() }
     val desktop = useIsDesktop()
     val router = inject<Router>()
     val crew = state.content as? ChronicleContent.Crew
@@ -183,7 +188,15 @@ val ChronicleScreen = FC<ChronicleScreenProps> { props ->
                     content.view.state?.let { status -> Typography { +status } }
                     Typography { +"${content.view.activeRecordCount} ${Strings.countWord(content.view.activeRecordCount, "запись", "записи", "записей")}" }
                     Typography { +"${content.view.editCount} ${Strings.countWord(content.view.editCount, "правка", "правки", "правок")}" }
+                    if (publication.publication?.publishedAt != null) Button {
+                        variant = mui.material.ButtonVariant.outlined
+                        sx { if (desktop) marginLeft = "auto".unsafeCast<web.cssom.MarginLeft>() }
+                        disabled = publication.busy
+                        onClick = { publications.openRepublish(props.participantId, content.view.raceNumber) }
+                        +Strings.republish
+                    }
                 }
+                ChroniclePublicationDialog { this.state = publication; this.store = publications; this.desktop = desktop }
                 Paper { sx { overflow = "hidden".unsafeCast<web.cssom.Overflow>() }
                     Box { sx { display = Display.flex; alignItems = AlignItems.center; gap = 0.px; padding = 12.px; borderBottom = Border(1.px, LineStyle.solid, rgb(0,0,0,.12)); flexWrap = "wrap".unsafeCast<web.cssom.FlexWrap>() }
                         Button { onClick = { store.setViewMode(ChronicleViewMode.CHRONICLE) }; sx { backgroundColor = if (state.viewMode == ChronicleViewMode.CHRONICLE) Color("#E9EAF2") else Color("#FFFFFF"); color = Color("#253E8B"); fontWeight = integer(600); border = Border(1.px, LineStyle.solid, rgb(0,0,0,.14)); borderRadius = "4px 0 0 4px".unsafeCast<web.cssom.BorderRadius>(); whiteSpace = "nowrap".unsafeCast<web.cssom.WhiteSpace>() }; +Strings.viewChronicle }
@@ -351,7 +364,7 @@ private val EditValueDiff = FC<EditValueDiffProps> { p ->
     }
 }
 
-private fun kotlinx.datetime.LocalDate.toRussianLongDate(): String {
+internal fun kotlinx.datetime.LocalDate.toRussianLongDate(): String {
     val days = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье")
     val months = listOf("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря")
     return "${days[dayOfWeek.ordinal]}, $day ${months[monthNumber - 1]} $year"
@@ -441,7 +454,7 @@ private val RECORD_ICON_PATHS = mapOf(
     "FREE_TEXT" to "M19 3 H4.99 C 3.89 3 3 3.9 3 5 l0.01 14 c 0 1.1 0.89 2 1.99 2 h10 l6 -6 V5 C 21 3.9 20.1 3 19 3 Z M7 8 h10 v2 H7 V8 Z M12 14 H7 v-2 h5 V14 Z M14 19.5 V14 h5.5 L14 19.5 Z",
 )
 
-private fun org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType.toLabel(): String = when (this) {
+internal fun org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType.toLabel(): String = when (this) {
     org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType.START -> Strings.recordStart
     org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType.LIFT -> Strings.recordLift
     org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType.GET_OFF -> "Высадка"

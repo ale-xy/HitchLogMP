@@ -19,6 +19,7 @@ import org.gmautostop.hitchlogmp.console.Strings
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleListItem
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleListState
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleListStore
+import org.gmautostop.hitchlogmp.console.chronicles.ChroniclePublicationStore
 import org.gmautostop.hitchlogmp.console.di.inject
 import org.gmautostop.hitchlogmp.console.routing.ConsoleRoute
 import org.gmautostop.hitchlogmp.console.ui.ConsoleLayout
@@ -52,6 +53,14 @@ val ChronicleListScreen = FC<ChronicleListScreenProps> { props ->
     val store = useMemo(scope) { ChronicleListStore(props.raceId, props.userId, inject(), inject(), scope, inject<org.gmautostop.hitchlogmp.console.routing.Router>()::navigate) }
     useEffect(scope) { try { kotlinx.coroutines.awaitCancellation() } finally { scope.cancel() } }
     val state = useStateFlow(store.state)
+    val publications = useMemo(scope) { ChroniclePublicationStore(props.raceId, inject(), scope) }
+    val publication = useStateFlow(publications.state)
+    val timeZone = when (state) {
+        is ChronicleListState.Loaded -> state.timeZone
+        is ChronicleListState.Empty -> state.timeZone
+        else -> null
+    }
+    useEffect(publications, timeZone) { if (timeZone != null) publications.load() }
     val desktop = useIsDesktop()
     val denied = state is ChronicleListState.NoAccess ||
         (state as? ChronicleListState.Error)?.error == org.gmautostop.hitchlogmp.console.chronicles.ChronicleListError.PermissionDenied
@@ -83,6 +92,12 @@ val ChronicleListScreen = FC<ChronicleListScreenProps> { props ->
         navigationLabel = Strings.raceSectionsLabel
         mobileMenu = true
         if (desktop && !denied) Typography { variant = TypographyVariant.h5; sx { fontWeight = integer(400); marginBottom = 24.px }; +Strings.chroniclesTitle }
+        if (timeZone != null) {
+            ChroniclePublicationStatus {
+                this.state = publication; this.store = publications; this.timeZone = timeZone; this.desktop = desktop
+            }
+            ChroniclePublicationDialog { this.state = publication; this.store = publications; this.desktop = desktop }
+        }
         when (val value = state) {
             ChronicleListState.Loading -> ContentLoader()
             is ChronicleListState.Empty -> Empty()
