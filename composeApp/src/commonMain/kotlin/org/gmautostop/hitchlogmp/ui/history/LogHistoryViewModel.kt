@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.ui.history
 
+import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,8 +21,10 @@ import org.gmautostop.hitchlogmp.ui.ViewState
 
 class LogHistoryViewModel(
     private val repository: Repository,
-    private val logId: String
+    private val logId: String,
+    races: RaceRepository,
 ) : ViewModel() {
+    val crewNumbers = repository.historyNumbers(logId, races)
 
     val state: StateFlow<ViewState<HistoryData>>
         field = MutableStateFlow<ViewState<HistoryData>>(ViewState.Loading)

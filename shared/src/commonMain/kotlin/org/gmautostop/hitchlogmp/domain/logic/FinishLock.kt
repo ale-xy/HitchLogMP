@@ -21,7 +21,7 @@ fun checkFinishLock(
 
     if (deleting || proposed.id.isBlank()) return FinishLockDecision.LOCKED
     val finish = activeFinishes.firstOrNull { it.id == proposed.id } ?: return FinishLockDecision.LOCKED
-    if (finish.copy(time = proposed.time, marks = proposed.marks) != proposed) return FinishLockDecision.LOCKED
+    if (finish.copy(time = proposed.time, text = proposed.text, marks = proposed.marks) != proposed) return FinishLockDecision.LOCKED
     if (finish.marks == proposed.marks) return FinishLockDecision.ALLOW
 
     return when (finishMode) {
