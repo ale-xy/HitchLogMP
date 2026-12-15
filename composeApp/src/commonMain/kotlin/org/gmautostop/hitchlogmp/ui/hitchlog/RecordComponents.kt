@@ -14,7 +14,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +29,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import hitchlogmp.composeapp.generated.resources.Res
+import hitchlogmp.composeapp.generated.resources.race_finish_can_edit
+import hitchlogmp.composeapp.generated.resources.race_record_locked
 import kotlinx.datetime.LocalDate
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
@@ -39,6 +46,9 @@ import org.gmautostop.hitchlogmp.ui.designsystem.components.IconBadgeSize
 import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLTypography
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.recordChipColors
+import org.gmautostop.hitchlogmp.ui.recordedit.markSummaryText
+import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
+import hitchlogmp.composeapp.generated.resources.race_checkpoint_title
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -49,6 +59,10 @@ fun DateHeader(date: LocalDate) {
 @Composable
 fun RecordGroupCard(
     items: List<HitchLogRecord>,
+    chronicleLocked: Boolean = false,
+    finishDescription: String? = null,
+    checkpointsById: Map<String, Checkpoint> = emptyMap(),
+    markCrewNumbers: Map<String, String> = emptyMap(),
     editRecord: (String) -> Unit,
 ) {
     Column(
@@ -63,6 +77,13 @@ fun RecordGroupCard(
             RecordItem(
                 record = record,
                 isLast = idx == items.lastIndex,
+                locked = chronicleLocked && record.type != HitchLogRecordType.FINISH,
+                editableFinish = chronicleLocked && record.type == HitchLogRecordType.FINISH,
+                finishDescription = finishDescription,
+                checkpoint = if (record.type == HitchLogRecordType.CHECKPOINT) {
+                    record.checkpointId?.let(checkpointsById::get)
+                } else null,
+                markCrewNumbers = markCrewNumbers,
                 onClick = { editRecord(record.id) },
             )
         }
@@ -73,16 +94,22 @@ fun RecordGroupCard(
 internal fun RecordItem(
     record: HitchLogRecord,
     isLast: Boolean,
+    locked: Boolean = false,
+    editableFinish: Boolean = false,
+    finishDescription: String? = null,
+    checkpoint: Checkpoint? = null,
+    markCrewNumbers: Map<String, String> = emptyMap(),
     onClick: () -> Unit,
 ) {
     val recordTypeUi = record.type.toUi()
     val chipColors = recordChipColors(recordTypeUi.color, recordTypeUi.end)
-    val label = stringResource(record.type.toStringResource())
+    val label = if (checkpoint == null) stringResource(record.type.toStringResource())
+    else stringResource(Res.string.race_checkpoint_title, checkpoint.code)
 
     Column(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(if (locked) Modifier else Modifier.clickable(onClick = onClick))
     ) {
         Row(
             Modifier
@@ -99,20 +126,60 @@ internal fun RecordItem(
             )
 
             Column(Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    style = HLTypography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                if (record.text.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = label,
+                        style = HLTypography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (editableFinish) {
+                        Row(
+                            Modifier.clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.height(14.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                stringResource(Res.string.race_finish_can_edit),
+                                style = HLTypography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+                val detail = checkpoint?.description?.takeIf(String::isNotBlank)
+                    ?: finishDescription?.takeIf { editableFinish && it.isNotBlank() }
+                    ?: record.text
+                if (detail.isNotEmpty()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = record.text,
+                        text = detail,
                         style = HLTypography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                if (editableFinish || record.type == HitchLogRecordType.CHECKPOINT) record.marks.forEach { mark ->
+                    val summary = markSummaryText(mark, mark.participantId?.let(markCrewNumbers::get))
+                    if (summary.isNotBlank()) {
+                        Text(
+                            summary,
+                            modifier = Modifier.padding(top = 4.dp),
+                            style = HLTypography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
@@ -121,6 +188,14 @@ internal fun RecordItem(
                 style = HLTypography.labelMedium.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (locked) {
+                Icon(
+                    Icons.Default.Lock,
+                    contentDescription = stringResource(Res.string.race_record_locked),
+                    modifier = Modifier.height(16.dp),
+                    tint = MaterialTheme.colorScheme.outline,
+                )
+            }
         }
 
         if (!isLast) {

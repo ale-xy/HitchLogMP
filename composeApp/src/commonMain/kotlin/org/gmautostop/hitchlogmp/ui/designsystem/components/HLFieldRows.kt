@@ -264,7 +264,8 @@ fun NoteFieldRow(
     text: String,
     onTextChange: (String) -> Unit,
     focusRequester: FocusRequester? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    readOnly: Boolean = false,
 ) {
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val coroutineScope = rememberCoroutineScope()
@@ -291,6 +292,7 @@ fun NoteFieldRow(
             )
             BasicTextField(
                 value = text,
+                readOnly = readOnly,
                 onValueChange = { newText ->
                     onTextChange(newText)
                     coroutineScope.launch {
