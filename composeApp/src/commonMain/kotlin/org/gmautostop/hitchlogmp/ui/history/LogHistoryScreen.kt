@@ -26,6 +26,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,12 +67,15 @@ fun LogHistoryScreen(
     val stateValue by viewModel.state.collectAsStateWithLifecycle()
     val sortMode by viewModel.sortMode.collectAsStateWithLifecycle()
 
-    LogHistoryScreen(
-        stateValue = stateValue,
-        sortMode = sortMode,
-        onSortModeChange = viewModel::setSortMode,
-        navigateUp = navigateUp
-    )
+    val numbers by viewModel.crewNumbers.collectAsStateWithLifecycle(emptyMap())
+    CompositionLocalProvider(LocalHistoryNumbers provides numbers) {
+        LogHistoryScreen(
+            stateValue = stateValue,
+            sortMode = sortMode,
+            onSortModeChange = viewModel::setSortMode,
+            navigateUp = navigateUp
+        )
+    }
 }
 
 @Composable
