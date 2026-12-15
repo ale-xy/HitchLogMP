@@ -1,5 +1,8 @@
 package org.gmautostop.hitchlogmp.data.race
 
+import dev.gitlive.firebase.firestore.Source
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.race.Race
@@ -78,5 +81,40 @@ class RaceChronicleEmulatorTest {
         val error = racer.races.createRaceLog(Race(id = raceId, name = "Гонка"), staleParticipant).failure()
 
         assertTrue(error.isPermissionDenied(), "$error")
+    }
+
+    @Test
+    fun concurrentCreateAndAttachResolveToOneChronicleForBothCrewMembers() = raceEmulatorTest {
+        val crew = linkedCrew()
+        val race = storedRace(crew.raceId)
+        val personalId = "personal-${crew.partner.uid}"
+        admin.document("logs/$personalId").set(HitchLog(id = personalId, userId = crew.partner.uid))
+        val (created, attached) = coroutineScope {
+            val create = async { crew.leader.races.createRaceLog(race, crew.participant).result() }
+            val attach = async { crew.partner.races.attachLogToRace(personalId, race, crew.participant).result() }
+            create.await() to attach.await()
+        }
+        assertTrue((created is Response.Success) xor (attached is Response.Success))
+        val reservation = admin.document("races/${crew.raceId}/participants/${crew.participant.id}/raceChronicle/reservation")
+            .get().data<Map<String, String>>()
+        val logId = if (created is Response.Success) created.data else personalId
+        assertEquals(logId, reservation.getValue("logId"))
+        // Test the server state, since the losing device may still be reconciling its local view.
+        val stored = admin.document("logs/$logId").get(Source.SERVER).data<HitchLog>()
+        assertEquals(setOf(crew.leader.uid, crew.partner.uid), stored.memberUids.toSet())
+        val members = listOf(crew.leader, crew.partner)
+        // Chrome shares its connection pool across all Firebase apps in this test.
+        admin.disableNetwork()
+        crew.organizer.firestore.disableNetwork()
+        for (member in members) member.firestore.disableNetwork()
+        for (member in members) {
+            member.firestore.enableNetwork()
+            try {
+                val visible = member.firestore.collection("logs").where { "memberUids" contains member.uid }.get(Source.SERVER)
+                assertEquals(listOf(logId), visible.documents.map { it.id }, member.name)
+            } finally {
+                member.firestore.disableNetwork()
+            }
+        }
     }
 }

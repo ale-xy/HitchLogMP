@@ -4,7 +4,11 @@ import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
+import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
+import org.gmautostop.hitchlogmp.domain.model.race.FINISH_CODE
+import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
 import org.gmautostop.hitchlogmp.domain.model.race.Legend
 import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.model.race.RaceKind
@@ -63,6 +67,32 @@ fun sortCheckpointsForLegend(checkpoints: List<Checkpoint>): List<Checkpoint> =
         { it.groupInfo().group ?: Int.MAX_VALUE },
         { it.code },
     ))
+
+/** The legend's finish mode, or null when the legend has no finish. */
+fun effectiveFinishMode(checkpoints: List<Checkpoint>): FinishMode? =
+    checkpoints.firstOrNull { it.code == FINISH_CODE }?.let { it.finishMode ?: FinishMode.CHECKPOINT }
+
+/** Suggests unvisited checkpoints in the first unfinished group and any unvisited floating points. */
+fun suggestNextCheckpoints(
+    checkpoints: List<Checkpoint>,
+    records: List<HitchLogRecord>,
+): List<Checkpoint> {
+    val activeRecords = records.filterNot { it.deleted }
+    if (activeRecords.any { it.type == HitchLogRecordType.FINISH }) return emptyList()
+
+    val visitedIds = activeRecords
+        .filter { it.type == HitchLogRecordType.CHECKPOINT }
+        .mapNotNull { it.checkpointId }
+        .toSet()
+    val unvisited = checkpoints.filter { it.code != FINISH_CODE && it.id !in visitedIds }
+    if (unvisited.isEmpty()) return checkpoints.filter { it.code == FINISH_CODE }
+
+    val nextGroup = unvisited.mapNotNull { it.groupInfo().group }.minOrNull()
+    return sortCheckpointsForLegend(unvisited.filter {
+        val group = it.groupInfo()
+        group.isFloating || group.group == nextGroup
+    })
+}
 
 /**
  * Generates the plain text legend from the structured legend and checkpoints.

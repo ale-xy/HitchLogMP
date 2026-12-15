@@ -22,6 +22,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import org.gmautostop.hitchlogmp.data.AuthService
 import org.gmautostop.hitchlogmp.data.FirestoreFlows
+import org.gmautostop.hitchlogmp.data.FirestoreRepository
 import org.gmautostop.hitchlogmp.data.FirestoreSyncTracker
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.logic.InviteCode
@@ -59,7 +60,10 @@ internal class TestUser(
     val code: String?,
     val firestore: FirebaseFirestore,
     val races: FirestoreRaceRepository,
-)
+    flows: FirestoreFlows,
+) {
+    val records by lazy { FirestoreRepository(flows, firestore) }
+}
 
 /**
  * One test's world: fresh apps and users with unique names, deleted in [close]. Data of different
@@ -94,7 +98,7 @@ internal class RaceWorld private constructor(
         } else null
 
         val flows = FirestoreFlows(authService, FirestoreSyncTracker())
-        return TestUser(name, uid, code, firestore, FirestoreRaceRepository(flows, firestore))
+        return TestUser(name, uid, code, firestore, FirestoreRaceRepository(flows, firestore), flows)
     }
 
     /** Runs [writes] with the rules bypassed, in batches of [chunk]. */

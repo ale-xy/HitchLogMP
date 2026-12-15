@@ -13,5 +13,10 @@ data class HitchLogRecordHistoryEntry(
     val changeType: ChangeType,
     val time: LocalDateTime,
     val type: HitchLogRecordType,
-    val text: String
+    val text: String,
+    val checkpointId: String? = null,
+    val meetParticipantId: String? = null,
+    val meetRawNumber: String? = null,
+    val marks: List<CheckpointMark> = emptyList(),
+    val authorUid: String? = null,
 )

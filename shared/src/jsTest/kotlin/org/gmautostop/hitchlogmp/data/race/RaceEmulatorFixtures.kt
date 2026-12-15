@@ -55,3 +55,23 @@ internal suspend fun RaceWorld.storedPublicRace(raceId: String): FirestorePublic
 }
 
 internal fun Participant.memberId(index: Int): String = members[index].id
+
+internal data class LinkedCrew(
+    val organizer: TestUser,
+    val leader: TestUser,
+    val partner: TestUser,
+    val raceId: String,
+    val participant: Participant,
+)
+
+internal suspend fun RaceWorld.linkedCrew(): LinkedCrew {
+    val organizer = user("org", organizer = true)
+    val leader = user("leader")
+    val partner = user("partner")
+    val raceId = organizer.createRace()
+    val participantId = organizer.createParticipant(raceId, pair(12))
+    val participant = checkNotNull(storedParticipant(raceId, participantId))
+    organizer.races.linkMemberByCode(raceId, participantId, participant.memberId(0), checkNotNull(leader.code)).success()
+    organizer.races.linkMemberByCode(raceId, participantId, participant.memberId(1), checkNotNull(partner.code)).success()
+    return LinkedCrew(organizer, leader, partner, raceId, checkNotNull(storedParticipant(raceId, participantId)))
+}

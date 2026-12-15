@@ -27,9 +27,14 @@ import kotlinx.datetime.toLocalDateTime
 import org.gmautostop.hitchlogmp.dateFormat
 import org.gmautostop.hitchlogmp.dateTimeFormat
 import org.gmautostop.hitchlogmp.domain.AppError
+import org.gmautostop.hitchlogmp.domain.logic.FinishLockDecision
+import org.gmautostop.hitchlogmp.domain.logic.checkFinishLock
+import org.gmautostop.hitchlogmp.domain.logic.effectiveFinishMode
 import org.gmautostop.hitchlogmp.domain.logic.minutesBetween
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
+import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
+import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
 import org.gmautostop.hitchlogmp.domain.repository.Repository
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
@@ -79,7 +84,8 @@ class EditRecordViewModel(
     private val repository: Repository,
     private val logId: String,
     private val recordId: String? = null,
-    private val itemType: HitchLogRecordType = HitchLogRecordType.FREE_TEXT
+    private val itemType: HitchLogRecordType = HitchLogRecordType.FREE_TEXT,
+    private val observeCheckpoints: (String) -> Flow<Response<List<Checkpoint>>>,
 ): ViewModel(), EditRecordCallbacks {
 
     val uiState: StateFlow<EditRecordUiState>
@@ -93,6 +99,7 @@ class EditRecordViewModel(
     
     // For time normalization debouncing
     private var timeNormalizationJob: Job? = null
+    private var recordWriteJob: Job? = null
 
     // The chronicle's zone: record times are entered and shown in it. Set before the form is shown
     // (isLoading stays true until then).
@@ -333,6 +340,7 @@ class EditRecordViewModel(
     override fun save() {
         log.d { "save() called" }
         val current = uiState.value
+        if (current.isLoading || recordWriteJob?.isActive == true) return
         log.d { "Current state: canSave=${current.canSave}, dateText=${current.dateText}, timeText=${current.timeValue.text}, recordId=${current.record.id}" }
         
         val recordToSave = try {
@@ -347,46 +355,74 @@ class EditRecordViewModel(
             return
         }
         
-        log.d { "Record to save: $recordToSave" }
-        
-        viewModelScope.launch {
-            uiState.update { it.copy(isLoading = true, error = null) }
-            log.d { "Starting saveRecord flow for logId=$logId" }
-            repository.saveRecord(logId, recordToSave).collect { response ->
-                log.d { "saveRecord response: $response" }
-                when (response) {
-                    is Response.Loading -> {
-                        log.d { "saveRecord Loading" }
-                        uiState.update { it.copy(isLoading = true, error = null) }
-                    }
-                    is Response.Success -> {
-                        log.d { "saveRecord Success - sending navigation event" }
-                        uiState.update { it.copy(isLoading = false) }
-                        navigationEventChannel.send(Unit)
-                    }
-                    is Response.Failure -> {
-                        log.e { "saveRecord Failure: ${response.error}" }
-                        uiState.update { it.copy(isLoading = false, error = response.error) }
-                    }
+        writeRecord(recordToSave, deleting = false)
+    }
+
+    override fun delete() {
+        val current = uiState.value
+        if (current.record.id.isNotBlank()) writeRecord(current.record, deleting = true)
+    }
+
+    private fun writeRecord(record: HitchLogRecord, deleting: Boolean) {
+        if (uiState.value.isLoading || recordWriteJob?.isActive == true) return
+        recordWriteJob = viewModelScope.launch {
+            uiState.update { it.copy(isLoading = true, canSave = false, error = null) }
+            val guardError = checkWrite(record, deleting)
+            val result = if (guardError != null) {
+                Response.Failure(guardError)
+            } else {
+                val write = if (deleting) repository.deleteRecord(logId, record) else repository.saveRecord(logId, record)
+                write.first { it !is Response.Loading }
+            }
+
+            when (result) {
+                is Response.Success -> {
+                    uiState.update { it.copy(isLoading = false) }
+                    navigationEventChannel.send(Unit)
                 }
+                is Response.Failure -> {
+                    uiState.update { it.copy(isLoading = false, error = result.error) }
+                    validateAndUpdateState()
+                }
+                is Response.Loading -> Unit
             }
         }
     }
 
-    override fun delete() {
-        viewModelScope.launch {
-            uiState.update { it.copy(isLoading = true, error = null) }
-            repository.deleteRecord(logId, uiState.value.record).collect { response ->
-                when (response) {
-                    is Response.Loading -> uiState.update { it.copy(isLoading = true, error = null) }
-                    is Response.Success -> {
-                        uiState.update { it.copy(isLoading = false) }
-                        navigationEventChannel.send(Unit)
-                    }
-                    is Response.Failure -> uiState.update { it.copy(isLoading = false, error = response.error) }
-                }
-            }
+    private suspend fun checkWrite(record: HitchLogRecord, deleting: Boolean): AppError? {
+        val chronicle = repository.getLog(logId).first { it !is Response.Loading }
+        val raceId = when (chronicle) {
+            is Response.Success -> chronicle.data.raceId
+            is Response.Failure -> return chronicle.error
+            is Response.Loading -> return AppError.NotFound
         }
+        if (raceId.isBlank()) return null
+
+        val error = checkLatestFinish(record, deleting)
+        if (error != AppError.RaceFinishModeUnavailable) return error
+
+        val checkpoints = observeCheckpoints(raceId).first { it !is Response.Loading }
+        val finishMode = when (checkpoints) {
+            is Response.Success -> effectiveFinishMode(checkpoints.data) ?: return AppError.RaceFinishModeUnavailable
+            is Response.Failure -> return checkpoints.error
+            is Response.Loading -> return AppError.RaceFinishModeUnavailable
+        }
+        // A teammate may have changed the log while the legend was loading.
+        return checkLatestFinish(record, deleting, finishMode)
+    }
+
+    private suspend fun checkLatestFinish(
+        record: HitchLogRecord,
+        deleting: Boolean,
+        finishMode: FinishMode? = null,
+    ): AppError? = when (val latest = repository.getLogRecords(logId).first { it !is Response.Loading }) {
+        is Response.Success -> when (checkFinishLock(latest.data, record, deleting, finishMode)) {
+            FinishLockDecision.ALLOW -> null
+            FinishLockDecision.LOCKED -> AppError.RaceChronicleFinished
+            FinishLockDecision.NEEDS_FINISH_MODE -> AppError.RaceFinishModeUnavailable
+        }
+        is Response.Failure -> latest.error
+        is Response.Loading -> AppError.NotFound
     }
     
     companion object {

@@ -4,6 +4,7 @@ import dev.gitlive.firebase.firestore.Timestamp
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
 import org.gmautostop.hitchlogmp.domain.model.ChangeType
+import org.gmautostop.hitchlogmp.domain.model.CheckpointMark
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordHistoryEntry
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.toInstant
@@ -17,7 +18,12 @@ internal data class FirestoreHitchLogRecordHistoryEntry(
     val changeType: String = "",
     val timestamp: Timestamp = Timestamp.now(),
     val type: HitchLogRecordType = HitchLogRecordType.FREE_TEXT,
-    val text: String = ""
+    val text: String = "",
+    val checkpointId: String? = null,
+    val meetParticipantId: String? = null,
+    val meetRawNumber: String? = null,
+    val marks: List<CheckpointMark> = emptyList(),
+    val authorUid: String? = null,
 ) {
     /** [from]'s time is wall-clock time in the chronicle's [timeZone]. */
     constructor(
@@ -29,7 +35,12 @@ internal data class FirestoreHitchLogRecordHistoryEntry(
         changeType = from.changeType.name,
         timestamp = from.time.toTimestamp(timeZone),
         type = from.type,
-        text = from.text
+        text = from.text,
+        checkpointId = from.checkpointId,
+        meetParticipantId = from.meetParticipantId,
+        meetRawNumber = from.meetRawNumber,
+        marks = from.marks,
+        authorUid = from.authorUid,
     )
 
     /** Shows the stored record moment as wall-clock time in the chronicle's [timeZone]. */
@@ -39,6 +50,11 @@ internal data class FirestoreHitchLogRecordHistoryEntry(
         changeType = ChangeType.valueOf(changeType),
         time = timestamp.toLocalDateTime(timeZone),
         type = type,
-        text = text
+        text = text,
+        checkpointId = checkpointId,
+        meetParticipantId = meetParticipantId,
+        meetRawNumber = meetRawNumber,
+        marks = marks,
+        authorUid = authorUid,
     )
 }
