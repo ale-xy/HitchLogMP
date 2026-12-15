@@ -77,12 +77,12 @@ val appModule = module {
         HitchLogViewModel(params[0], get(), get(), get(), get())
     }
     viewModel { params ->
-        EditRecordViewModel(get(), params[0], params[1], params[2], get<RaceRepository>()::observeCheckpoints)
+        EditRecordViewModel(get(), params[0], params[1], params[2], get(), get<RaceRepository>()::observeCheckpoints)
     }
     viewModel { params ->
-        RecordHistoryViewModel(get(), params[0], params[1])
+        RecordHistoryViewModel(get(), params[0], params[1], get())
     }
     viewModel { params ->
-        LogHistoryViewModel(get(), params[0])
+        LogHistoryViewModel(get(), params[0], get())
     }
 }

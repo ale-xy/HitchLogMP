@@ -1,10 +1,11 @@
 package org.gmautostop.hitchlogmp.ui.hitchlog
 
-import org.gmautostop.hitchlogmp.ui.components.UiText
 import org.gmautostop.hitchlogmp.domain.logic.LiveState
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.domain.model.LogColor
+import org.gmautostop.hitchlogmp.ui.components.UiText
+import org.gmautostop.hitchlogmp.ui.races.ChronicleAuthor
 
 data class SummaryCardState(
     val lifts: Int,
@@ -31,4 +32,6 @@ data class HitchLogState(
     val raceId: String = "",
     val raceTitle: UiText? = null,
     val raceCrew: String? = null,
+    val recordAuthors: Map<String, ChronicleAuthor> = emptyMap(),
+    val possibleDuplicates: Map<String, HitchLogRecord> = emptyMap(),
 )

@@ -1,12 +1,15 @@
 package org.gmautostop.hitchlogmp.ui.recordedit
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,6 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +35,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.delete
@@ -38,6 +44,8 @@ import hitchlogmp.composeapp.generated.resources.history
 import hitchlogmp.composeapp.generated.resources.new_record_title
 import hitchlogmp.composeapp.generated.resources.race_chronicle_finished
 import hitchlogmp.composeapp.generated.resources.race_finish_mode_unavailable
+import hitchlogmp.composeapp.generated.resources.record_author
+import hitchlogmp.composeapp.generated.resources.record_author_read_only
 import hitchlogmp.composeapp.generated.resources.save
 import kotlinx.datetime.LocalDateTime
 import org.gmautostop.hitchlogmp.domain.AppError
@@ -53,7 +61,9 @@ import org.gmautostop.hitchlogmp.ui.designsystem.components.TimeFieldRow
 import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLSpacing
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLTypography
+import org.gmautostop.hitchlogmp.ui.hitchlog.ChronicleAuthorAvatar
 import org.gmautostop.hitchlogmp.ui.hitchlog.sampleRecord
+import org.gmautostop.hitchlogmp.ui.races.ChronicleAuthor
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -63,6 +73,7 @@ fun EditRecordScreen(
     navigateToHistory: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val authors by viewModel.recordAuthors.collectAsStateWithLifecycle()
     val focusRequester = remember { FocusRequester() }
     
     LaunchedEffect(uiState.isLoading) {
@@ -80,8 +91,31 @@ fun EditRecordScreen(
         callbacks = viewModel,
         onClose = finish,
         onHistory = navigateToHistory,
-        focusRequester = focusRequester
+        focusRequester = focusRequester,
+        author = uiState.record.authorUid?.let(authors::get),
     )
+}
+
+@Composable
+private fun RecordAuthorField(author: ChronicleAuthor) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().background(colors.surface)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ChronicleAuthorAvatar(author, size = 40.dp, fontSize = 17.sp)
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(Res.string.record_author), style = HLTypography.labelMedium,
+                    color = colors.onSurfaceVariant)
+                Text(author.name, style = HLTypography.titleMedium, color = colors.onSurface)
+            }
+            Icon(Icons.Outlined.Lock, contentDescription = stringResource(Res.string.record_author_read_only),
+                tint = colors.onSurfaceVariant)
+        }
+        HorizontalDivider(color = colors.outlineVariant)
+    }
 }
 
 @Composable
@@ -90,7 +124,8 @@ private fun EditRecordContent(
     callbacks: EditRecordCallbacks,
     onClose: () -> Unit,
     onHistory: () -> Unit,
-    focusRequester: FocusRequester
+    focusRequester: FocusRequester,
+    author: ChronicleAuthor? = null,
 ) {
     val isEditMode = state.record.id.isNotEmpty()
     val title = if (isEditMode) {
@@ -157,6 +192,8 @@ private fun EditRecordContent(
                         HLTypeChip(type = state.record.type)
                     }
                     
+                    author?.let { RecordAuthorField(it) }
+
                     // REST_OFF banner (conditional)
                     if (state.restOnTime != null && state.restElapsedMinutes != null) {
                         HLRestHintBanner(

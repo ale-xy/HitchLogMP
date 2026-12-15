@@ -51,6 +51,7 @@ import org.gmautostop.hitchlogmp.ui.designsystem.components.HLTopBar
 import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLSpacing
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLTypography
+import org.gmautostop.hitchlogmp.ui.races.ChronicleAuthor
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -60,11 +61,13 @@ fun RecordHistoryScreen(
 ) {
     val stateValue by viewModel.state.collectAsStateWithLifecycle()
     val currentRecord by viewModel.currentRecordUi.collectAsStateWithLifecycle()
+    val authors by viewModel.authors.collectAsStateWithLifecycle()
 
     RecordHistoryScreen(
         stateValue = stateValue,
         currentRecord = currentRecord,
-        navigateUp = navigateUp
+        navigateUp = navigateUp,
+        authors = authors,
     )
 }
 
@@ -72,7 +75,8 @@ fun RecordHistoryScreen(
 private fun RecordHistoryScreen(
     stateValue: ViewState<List<RecordVersion>>,
     currentRecord: CurrentRecord?,
-    navigateUp: () -> Unit
+    navigateUp: () -> Unit,
+    authors: Map<String, ChronicleAuthor> = emptyMap(),
 ) {
     val listState = rememberLazyListState()
 
@@ -121,7 +125,7 @@ private fun RecordHistoryScreen(
                         }
                     } else {
                         items(versions, key = { it.historyId }) { version ->
-                            VersionCard(version = version)
+                            VersionCard(version, version.authorUid?.let(authors::get))
                         }
                         item(key = "bottom_spacer") {
                             Spacer(Modifier.height(HLSpacing.xxxl))
@@ -279,7 +283,7 @@ private fun DiffPairRow(
 }
 
 @Composable
-private fun VersionCard(version: RecordVersion) {
+private fun VersionCard(version: RecordVersion, author: ChronicleAuthor? = null) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -304,6 +308,10 @@ private fun VersionCard(version: RecordVersion) {
                     )
                 }
                 Spacer(Modifier.height(10.dp))
+                author?.let {
+                    HistoryOperationAuthor(it)
+                    Spacer(Modifier.height(8.dp))
+                }
                 DiffBody(version.before, version.after, version.changeType)
             }
         }

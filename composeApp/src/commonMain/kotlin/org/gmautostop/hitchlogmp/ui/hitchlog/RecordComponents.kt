@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,18 +15,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import hitchlogmp.composeapp.generated.resources.Res
+import hitchlogmp.composeapp.generated.resources.possible_duplicate
 import kotlinx.datetime.LocalDate
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
@@ -38,7 +49,9 @@ import org.gmautostop.hitchlogmp.ui.designsystem.components.HLSectionHeader
 import org.gmautostop.hitchlogmp.ui.designsystem.components.IconBadgeSize
 import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLTypography
+import org.gmautostop.hitchlogmp.ui.designsystem.tokens.RecordColor
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.recordChipColors
+import org.gmautostop.hitchlogmp.ui.races.ChronicleAuthor
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -50,6 +63,9 @@ fun DateHeader(date: LocalDate) {
 fun RecordGroupCard(
     items: List<HitchLogRecord>,
     editRecord: (String) -> Unit,
+    recordAuthors: Map<String, ChronicleAuthor> = emptyMap(),
+    possibleDuplicates: Map<String, HitchLogRecord> = emptyMap(),
+    onPossibleDuplicate: (String) -> Unit = {},
 ) {
     Column(
         Modifier
@@ -60,28 +76,43 @@ fun RecordGroupCard(
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
     ) {
         items.forEachIndexed { idx, record ->
+            val isPossibleDuplicate = record.id in possibleDuplicates
             RecordItem(
                 record = record,
                 isLast = idx == items.lastIndex,
-                onClick = { editRecord(record.id) },
+                onClick = { if (isPossibleDuplicate) onPossibleDuplicate(record.id) else editRecord(record.id) },
+                author = record.authorUid?.let(recordAuthors::get),
+                isPossibleDuplicate = isPossibleDuplicate,
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RecordItem(
     record: HitchLogRecord,
     isLast: Boolean,
     onClick: () -> Unit,
+    author: ChronicleAuthor? = null,
+    isPossibleDuplicate: Boolean = false,
 ) {
     val recordTypeUi = record.type.toUi()
     val chipColors = recordChipColors(recordTypeUi.color, recordTypeUi.end)
     val label = stringResource(record.type.toStringResource())
+    val duplicateColors = recordChipColors(RecordColor.YELLOW, end = false)
+    val duplicateHighlight = if (isPossibleDuplicate) {
+        Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
+            .drawWithContent {
+                drawContent()
+                drawRect(duplicateColors.bg, size = Size(4.dp.toPx(), size.height))
+            }
+    } else Modifier
 
     Column(
         Modifier
             .fillMaxWidth()
+            .then(duplicateHighlight)
             .clickable(onClick = onClick)
     ) {
         Row(
@@ -90,7 +121,7 @@ internal fun RecordItem(
                 .heightIn(min = 72.dp)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = if (author == null && !isPossibleDuplicate) Alignment.CenterVertically else Alignment.Top,
         ) {
             HLIconBadge(
                 icon = recordTypeUi.icon,
@@ -99,11 +130,26 @@ internal fun RecordItem(
             )
 
             Column(Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    style = HLTypography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = label,
+                        style = HLTypography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (isPossibleDuplicate) {
+                        Row(
+                            Modifier.background(duplicateColors.bg, RoundedCornerShape(11.dp))
+                                .heightIn(min = 22.dp)
+                                .padding(start = 6.dp, end = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Default.ContentCopy, null, Modifier.size(14.dp), tint = duplicateColors.fg)
+                            Text(stringResource(Res.string.possible_duplicate), color = duplicateColors.fg,
+                                style = HLTypography.labelMedium)
+                        }
+                    }
+                }
                 if (record.text.isNotEmpty()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -116,11 +162,17 @@ internal fun RecordItem(
                 }
             }
 
-            Text(
-                text = timeFormatForDisplay.format(record.time),
-                style = HLTypography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = timeFormatForDisplay.format(record.time),
+                    style = HLTypography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                author?.let { ChronicleAuthorAvatar(it, size = 24.dp, fontSize = 11.sp) }
+            }
         }
 
         if (!isLast) {
