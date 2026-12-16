@@ -16,9 +16,11 @@ function string(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
-function optionalText(data: StoredObject, key: string): Record<string, string> {
+function optionalText<Key extends string>(data: StoredObject, key: Key): Partial<Record<Key, string>> {
   const value = string(data[key]);
-  return value === null ? {} : { [key]: value };
+  const result: Partial<Record<Key, string>> = {};
+  if (value !== null) result[key] = value;
+  return result;
 }
 
 function integer(value: unknown): number | null {
