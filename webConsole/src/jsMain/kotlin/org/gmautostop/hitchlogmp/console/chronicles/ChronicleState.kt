@@ -67,6 +67,7 @@ data class ChronicleRecord(
     val text: String,
     val deleted: Boolean,
     val edits: List<ChronicleEdit>,
+    val suffix: String? = null,
 )
 
 data class ChronicleEdit(
@@ -81,7 +82,11 @@ data class ChronicleEdit(
     val beforeText: String?,
     val afterText: String?,
     val lateByMinutes: Long? = null,
+    val selectionChange: ChronicleDiff? = null,
+    val markChanges: List<ChronicleDiff> = emptyList(),
 )
+
+data class ChronicleDiff(val before: String?, val after: String?)
 
 data class ChronicleState(
     val content: ChronicleContent = ChronicleContent.Loading,

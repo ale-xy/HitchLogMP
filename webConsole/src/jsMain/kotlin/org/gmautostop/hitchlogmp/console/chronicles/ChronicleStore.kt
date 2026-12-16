@@ -5,6 +5,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -22,6 +23,7 @@ import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordHistoryEntry
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
+import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
 import org.gmautostop.hitchlogmp.domain.model.race.Participant
 import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.logic.effectiveStatus
@@ -79,13 +81,22 @@ class ChronicleStore(
                                 nextCrewId = nextCrewId,
                                 publicPage = raceResponse.data.publicPage,
                             ))
-                        } else combine(repository.getLogRecords(log.id), repository.getLogHistory(log.id)) { records, history ->
+                        } else combine(
+                            repository.getLogRecords(log.id),
+                            repository.getLogHistory(log.id),
+                            raceRepository.observeCheckpoints(raceId).onStart { emit(Response.Loading()) },
+                        ) { records, history, legend ->
                             when {
                                 records is Response.Loading || history is Response.Loading -> ChronicleContent.Loading
                                 records is Response.Failure -> ChronicleContent.Error(records.error.chronicleError())
                                 history is Response.Failure -> ChronicleContent.Error(history.error.chronicleError())
                                 else -> ChronicleContent.Loaded(
-                                    buildView(log, participant, raceResponse.data, (records as Response.Success).data, (history as Response.Success).data),
+                                    buildView(
+                                        log, participant, raceResponse.data,
+                                        (records as Response.Success).data, (history as Response.Success).data,
+                                        (legend as? Response.Success)?.data.orEmpty().associateBy { it.id },
+                                        participants.associate { it.id to it.raceNumber },
+                                    ),
                                     previousCrewId = previousCrewId,
                                     nextCrewId = nextCrewId,
                                 )
@@ -102,26 +113,31 @@ class ChronicleStore(
     fun setViewMode(mode: ChronicleViewMode) = ui.update { it.copy(viewMode = mode) }
     fun toggleShowEdits() = ui.update { it.copy(showEdits = !it.showEdits) }
 
-    private fun buildView(log: HitchLog, participant: Participant?, race: Race, records: List<HitchLogRecord>, history: List<Pair<String, HitchLogRecordHistoryEntry>>): ChronicleView {
+    private fun buildView(log: HitchLog, participant: Participant?, race: Race, records: List<HitchLogRecord>, history: List<Pair<String, HitchLogRecordHistoryEntry>>,
+        checkpoints: Map<String, Checkpoint>, numbers: Map<String, Int?>,
+    ): ChronicleView {
         val zone = log.chronicleTimeZone
         val built = buildLogHistoryData(history, zone, { it.toString() }, ::time, { dateTime ->
             val local = dateTime
             "${local.dayOfMonth.toString().padStart(2, '0')}.${local.monthNumber.toString().padStart(2, '0')}.${local.year} ${time(local)}"
         })
         val groups = built.byRecordGroups.associateBy { it.recordId }
-        val activeRecords = records.filterNot { it.deleted }.map { record ->
-            ChronicleRecord(record.id, record.time, record.type, record.text, false, groups[record.id]?.entries.orEmpty().filter { it.changeType != ChangeType.CREATE }.map { it.toEdit(zone) })
+        val currentRecords = records.map { record ->
+            record.toChronicleRecord(checkpoints, numbers, groups[record.id]?.entries.orEmpty().filter { it.changeType != ChangeType.CREATE }.map { it.toEdit(zone, checkpoints, numbers) })
         }
         val removedRecords = built.byRecordGroups.filter { it.isDeleted && records.none { record -> record.id == it.recordId } }.mapNotNull { group ->
             val entry = group.entries.lastOrNull() ?: return@mapNotNull null
             val fields = entry.before ?: return@mapNotNull null
-            ChronicleRecord(group.recordId, fields.time, fields.type, fields.text.orEmpty(), true, group.entries.filter { it.changeType != ChangeType.CREATE }.map { it.toEdit(zone) })
+            fields.asRecord(group.recordId).copy(deleted = true).toChronicleRecord(
+                checkpoints, numbers,
+                group.entries.filter { it.changeType != ChangeType.CREATE }.map { it.toEdit(zone, checkpoints, numbers) },
+            )
         }
-        val allRecords = (activeRecords + removedRecords).sortedBy { it.time }
+        val allRecords = (currentRecords + removedRecords).sortedBy { it.time }
         val editCount = history.count { (_, entry) -> entry.changeType != ChangeType.CREATE }
         val summary = summarizeRecords(allRecords.map { HitchLogRecord(it.id, it.time, it.type, it.text, it.deleted, groups[it.id]?.entries?.any { version -> version.changeType != ChangeType.CREATE } == true) }, editCount)
         val edits = built.byTimeGroups.flatMap { it.entries }.map { entry ->
-            entry.toEdit(zone)
+            entry.toEdit(zone, checkpoints, numbers)
         }
         return ChronicleView(participantId, participant?.raceNumber, participant?.members?.joinToString("\n") { it.name } ?: "—",
             race.name, race.displayNumber, raceCaption(race), allRecords, allRecords.groupBy { it.time.date }.map { (date, dayRecords) -> ChronicleRecordDay(date, dayRecords) },
@@ -129,23 +145,35 @@ class ChronicleStore(
             lastSync = log.formatLastSync(), publicPage = race.publicPage)
     }
 
-    private fun org.gmautostop.hitchlogmp.domain.model.LogHistoryEntry.toEdit(zone: TimeZone): ChronicleEdit {
+    private fun org.gmautostop.hitchlogmp.domain.model.LogHistoryEntry.toEdit(
+        zone: TimeZone,
+        checkpoints: Map<String, Checkpoint>,
+        numbers: Map<String, Int?>,
+    ): ChronicleEdit {
         val at = editedAt.toLocalDateTime(zone)
         return ChronicleEdit(historyId, at.date, time(at), changeType, recordType,
             after?.formattedTime ?: before?.formattedTime ?: "—", before?.formattedTime, after?.formattedTime, before?.text, after?.text,
+            selectionChange = ChronicleDiff(before?.selection(checkpoints, numbers), after?.selection(checkpoints, numbers))
+                .takeIf { it.before != it.after },
+            markChanges = changedMarks(before?.marks.orEmpty(), after?.marks.orEmpty(), numbers),
             lateByMinutes = if (changeType == ChangeType.CREATE) after?.time?.let { recordTime ->
                 val secondsLate = (editedAt - recordTime.toInstant(zone)).inWholeSeconds
-                if (secondsLate > 0) (secondsLate + 59) / 60 else null
+                when {
+                    secondsLate >= 120 -> (secondsLate + 59) / 60
+                    secondsLate <= -120 -> (secondsLate - 59) / 60
+                    else -> null
+                }
             } else null)
     }
 
     private fun time(value: kotlinx.datetime.LocalDateTime) = "${value.hour.toString().padStart(2, '0')}:${value.minute.toString().padStart(2, '0')}"
 
-    private fun raceCaption(race: Race): String {
-        val zone = runCatching { TimeZone.of(race.timeZone) }.getOrDefault(TimeZone.of(RACE_TIME_ZONE))
-        val date = race.startAt?.toLocalDateTime(zone)?.date?.let(dateFormat::format)
-        return listOfNotNull(date, Strings.phase(effectiveStatus(race, Clock.System.now()))).joinToString(" · ")
-    }
+}
+
+internal fun raceCaption(race: Race): String {
+    val zone = runCatching { TimeZone.of(race.timeZone) }.getOrDefault(TimeZone.of(RACE_TIME_ZONE))
+    val date = race.startAt?.toLocalDateTime(zone)?.date?.let(dateFormat::format)
+    return listOfNotNull(date, Strings.phase(effectiveStatus(race, Clock.System.now()))).joinToString(" · ")
 }
 
 private fun AppError.chronicleError(): ChronicleError = when (this) {

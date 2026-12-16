@@ -196,8 +196,9 @@ service cloud.firestore {
 
     function chroniclePublicationFields() {
       return [
+        'chroniclesEffectiveAt', 'chroniclesTaskAt', 'chroniclesTaskId', 'chroniclesTaskPending',
         'chroniclesPublicAt', 'chroniclesPublishedAt', 'chroniclesPublishedRunId',
-        'chroniclesPublicationOwner', 'chroniclesPublicationExpiresAt'
+        'chroniclesPublicationOwner', 'chroniclesPublicationExpiresAt', 'chroniclesDirectoryRunId'
       ];
     }
 
@@ -307,18 +308,23 @@ service cloud.firestore {
             ));
       }
 
-      match /publishedChronicles/{participantId} {
-        function isPublished(data, race) {
-          return race.get('publicPage', false) == true
-            && race.get('chroniclesPublicAt', null) is timestamp
-            && race.chroniclesPublicAt <= request.time
-            && race.get('chroniclesPublishedAt', null) is timestamp
-            && race.chroniclesPublishedAt <= request.time
-            && data.get('runId', null) is string
-            && data.runId == race.get('chroniclesPublishedRunId', null);
-        }
+      function canReadPublishedChronicle(data, race) {
+        return (race.get('publicPage', false) == true || isArbiterOf(race))
+          && race.get('chroniclesPublicAt', null) is timestamp
+          && race.chroniclesPublicAt <= request.time
+          && race.get('chroniclesPublishedAt', null) is timestamp
+          && race.chroniclesPublishedAt <= request.time
+          && data.get('runId', null) is string
+          && data.runId == race.get('chroniclesPublishedRunId', null);
+      }
 
-        allow get: if resource != null && isPublished(resource.data, raceData(raceId));
+      match /publishedChronicles/{participantId} {
+        allow get: if resource != null && canReadPublishedChronicle(resource.data, raceData(raceId));
+      }
+
+      match /publicChronicleDirectory/current {
+        allow get: if (resource == null && raceData(raceId).get('publicPage', false) == true)
+          || (resource != null && canReadPublishedChronicle(resource.data, raceData(raceId)));
       }
 
       match /participants/{participantId} {
@@ -484,9 +490,16 @@ service cloud.firestore {
           || (!isRaceLog(data) && data.userId == request.auth.uid));
     }
 
+    function raceChroniclesUnlocked(raceId) {
+      let race = raceData(raceId);
+      let deadline = race.get('chroniclesEffectiveAt', race.get('chroniclesPublicAt', null));
+      return race.get('chroniclesPublishedAt', null) == null
+        && (deadline == null || request.time < deadline);
+    }
+
     function canWriteLog(data) {
       return signedIn()
-        && ((isRaceLog(data) && isCrewMember(data))
+        && ((isRaceLog(data) && isCrewMember(data) && raceChroniclesUnlocked(data.raceId))
           || (!isRaceLog(data) && data.userId == request.auth.uid));
     }
 
@@ -499,6 +512,11 @@ service cloud.firestore {
       return optionalRecordReference(data, 'checkpointId')
         && optionalRecordReference(data, 'meetParticipantId')
         && optionalRecordReference(data, 'meetRawNumber')
+        && optionalRecordReference(data, 'checkpointCode')
+        && optionalRecordReference(data, 'checkpointDescription')
+        && optionalRecordReference(data, 'finishCondition')
+        && optionalRecordReference(data, 'meetNumber')
+        && optionalRecordReference(data, 'meetNames')
         && data.get('marks', []) is list;
     }
 
@@ -509,6 +527,11 @@ service cloud.firestore {
       return (!removed.hasAny(['checkpointId']) || before.checkpointId == null)
         && (!removed.hasAny(['meetParticipantId']) || before.meetParticipantId == null)
         && (!removed.hasAny(['meetRawNumber']) || before.meetRawNumber == null)
+        && (!removed.hasAny(['checkpointCode']) || before.checkpointCode == null)
+        && (!removed.hasAny(['checkpointDescription']) || before.checkpointDescription == null)
+        && (!removed.hasAny(['finishCondition']) || before.finishCondition == null)
+        && (!removed.hasAny(['meetNumber']) || before.meetNumber == null)
+        && (!removed.hasAny(['meetNames']) || before.meetNames == null)
         && (!removed.hasAny(['marks']) || before.marks == []);
     }
 
@@ -553,6 +576,7 @@ service cloud.firestore {
     // A race chronicle is created (or a personal one attached) by a linked member of the crew.
     function validRaceLink(data, logId) {
       return isRaceLog(data)
+        && raceChroniclesUnlocked(data.raceId)
         && data.participantId is string && data.participantId != ''
         && exists(participantPath(data.raceId, data.participantId))
         && memberUidsMatchParticipant(data)
@@ -630,6 +654,8 @@ service cloud.firestore {
             && isCrewMember(resource.data)
             && request.resource.data.get('raceId', '') == resource.data.raceId
             && request.resource.data.get('participantId', '') == resource.data.participantId
+            && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'startDate', 'endDate'])
+              || raceChroniclesUnlocked(resource.data.raceId))
             && (request.resource.data.get('memberUids', []) == resource.data.memberUids
               || memberUidsMatchParticipant(request.resource.data)))
           // arbiter syncs memberUids only
@@ -643,6 +669,7 @@ service cloud.firestore {
         && ((!isRaceLog(resource.data) && resource.data.userId == request.auth.uid)
           || (isRaceLog(resource.data)
             && isCrewMember(resource.data)
+            && raceChroniclesUnlocked(resource.data.raceId)
             && (raceData(resource.data.raceId).get('startAt', null) == null
               || request.time < raceData(resource.data.raceId).startAt)));
 
@@ -676,6 +703,14 @@ service cloud.firestore {
     match /roles/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
       allow list, write: if false;
+    }
+
+    // The callable manages these documents and checks the current log/race on each read.
+    match /chronicleShares/{logId} {
+      allow read, write: if false;
+    }
+    match /chronicleShareLinks/{token} {
+      allow read, write: if false;
     }
 
     // Everything else is closed by default.

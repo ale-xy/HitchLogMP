@@ -19,13 +19,7 @@ import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import org.gmautostop.hitchlogmp.domain.repository.Repository
 import org.gmautostop.hitchlogmp.domain.repository.Response
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
-import org.gmautostop.hitchlogmp.dateFormat
-import org.gmautostop.hitchlogmp.domain.logic.effectiveStatus
 import org.gmautostop.hitchlogmp.domain.logic.sortParticipants
-import org.gmautostop.hitchlogmp.domain.model.race.RACE_TIME_ZONE
-import kotlin.time.Clock
 
 class ChronicleListStore(
     private val raceId: String,
@@ -89,10 +83,9 @@ class ChronicleListStore(
                 )
             }
         }
-        val date = race.startAt?.toLocalDateTime(runCatching { TimeZone.of(race.timeZone) }.getOrDefault(TimeZone.of(RACE_TIME_ZONE)))?.date?.let(dateFormat::format)
-        val caption = listOfNotNull(date, Strings.phase(effectiveStatus(race, Clock.System.now()))).joinToString(" · ")
-        if (rows.isEmpty()) return flowOf(ChronicleListState.Empty(race.displayNumber, race.name, caption, race.publicPage))
-        return combine(rows) { updated -> ChronicleListState.Loaded(updated.toList(), race.displayNumber, race.name, caption, race.publicPage) }
+        val caption = raceCaption(race)
+        if (rows.isEmpty()) return flowOf(ChronicleListState.Empty(race.displayNumber, race.name, caption, race.publicPage, race.timeZone))
+        return combine(rows) { updated -> ChronicleListState.Loaded(updated.toList(), race.displayNumber, race.name, caption, race.publicPage, race.timeZone) }
     }
 
     fun openChronicle(participantId: String) = navigate(ConsoleRoute.Chronicle(raceId, participantId))

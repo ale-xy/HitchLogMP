@@ -22,6 +22,8 @@ const legacy = {
 const structured = {
   ...legacy,
   checkpointId: "checkpoint-1",
+  checkpointCode: "1А",
+  checkpointDescription: "Мост",
   marks: [{ rawNumber: "12?" }],
 };
 let env;
@@ -43,6 +45,12 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
     const batch = writeBatch(db);
+    batch.set(doc(db, "races/race"), {
+      createdBy: "race-organizer",
+      status: "PUBLISHED",
+      arbiters: [],
+      publicPage: false,
+    });
     batch.set(doc(db, "races/race/participants/crew"), { memberUids: [crewUid, partnerUid] });
     batch.set(doc(db, "logs/log"), {
       userId: crewUid,
@@ -68,7 +76,7 @@ test("replacing a structured document must preserve or explicitly clear its fiel
   await assertFails(setDoc(record, { ...legacy, text: "Старый редактор" }));
   await assertSucceeds(updateDoc(record, { text: "Заметка участника" }));
   expect((await getDoc(record)).data().marks).toEqual(structured.marks);
-  await assertSucceeds(setDoc(record, { ...legacy, checkpointId: null, marks: [] }));
+  await assertSucceeds(setDoc(record, { ...legacy, checkpointId: null, checkpointCode: null, checkpointDescription: null, marks: [] }));
   await assertSucceeds(setDoc(record, legacy));
 });
 
@@ -86,7 +94,9 @@ test("record and history writes validate top-level structured field types", asyn
   const record = doc(db, recordPath);
   const version = doc(db, recordPath, "history", "version");
   await assertFails(setDoc(record, { ...legacy, checkpointId: 1 }));
+  await assertFails(setDoc(record, { ...legacy, meetNames: ["Анна"] }));
   await assertSucceeds(setDoc(record, structured));
+  await assertFails(setDoc(version, { ...structured, finishCondition: true }));
   await assertFails(setDoc(version, { ...structured, marks: "12?" }));
   await assertSucceeds(setDoc(version, structured));
 });
@@ -131,6 +141,24 @@ test("an unlinked creator can read log metadata and loses access to content", as
   await assertSucceeds(getDoc(doc(ownerDb, "logs/log")));
   await assertFails(getDoc(doc(ownerDb, recordPath)));
   await assertFails(getDoc(version));
+});
+
+test("sharing ACLs and bearer token lookups are server-only", async () => {
+  const paths = ["chronicleShares/log", "chronicleShareLinks/test-token"];
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const path of paths) {
+      await setDoc(doc(db, path), { mode: "LINK", viewerUids: [partnerUid], logId: "log" });
+    }
+  });
+  const contexts = [env.authenticatedContext(crewUid), env.authenticatedContext(partnerUid), env.unauthenticatedContext()];
+  for (const context of contexts) {
+    for (const path of paths) {
+      const ref = doc(context.firestore(), path);
+      await assertFails(getDoc(ref));
+      await assertFails(setDoc(ref, { mode: "PRIVATE" }));
+    }
+  }
 });
 
 test("only a record change with fresh history can move the server acceptance time", async () => {

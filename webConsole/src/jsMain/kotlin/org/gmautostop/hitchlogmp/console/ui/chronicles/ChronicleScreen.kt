@@ -15,12 +15,14 @@ import mui.material.Typography
 import mui.material.styles.TypographyVariant
 import mui.system.sx
 import org.gmautostop.hitchlogmp.console.Strings
+import org.gmautostop.hitchlogmp.console.chronicles.raceCaption
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleContent
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleError
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleEdit
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleRecord
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleState
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleStore
+import org.gmautostop.hitchlogmp.console.chronicles.ChroniclePublicationStore
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleView
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleViewMode
 import org.gmautostop.hitchlogmp.console.di.inject
@@ -61,17 +63,24 @@ val ChronicleScreen = FC<ChronicleScreenProps> { props ->
     val store = useMemo(scope) { ChronicleStore(props.raceId, props.participantId, props.userId, inject(), inject(), scope) }
     useEffect(scope) { try { kotlinx.coroutines.awaitCancellation() } finally { scope.cancel() } }
     val state = useStateFlow(store.state)
+    val publications = useMemo(scope) { ChroniclePublicationStore(props.raceId, inject(), scope) }
+    val publication = useStateFlow(publications.state)
+    val hasChronicle = state.content is ChronicleContent.Loaded
+    useEffect(publications, hasChronicle) { if (hasChronicle) publications.load() }
     val desktop = useIsDesktop()
     val router = inject<Router>()
     val crew = state.content as? ChronicleContent.Crew
-    val showChronicles = crew != null
+    val pendingRace = props.managedRaces.firstOrNull {
+        it.id == props.raceId && it.isArbiter(props.userId)
+    }?.takeIf { state.content is ChronicleContent.Loading }
+    val showChronicles = crew != null || pendingRace != null
     val denied = state.content is ChronicleContent.NoAccess ||
         (state.content as? ChronicleContent.Error)?.error == ChronicleError.PermissionDenied
     val raceHeader = when (val content = state.content) {
         is ChronicleContent.NoLog -> Triple(content.raceNumberLabel, content.raceName, content.raceCaption)
         is ChronicleContent.Loaded -> Triple(content.view.raceNumberLabel, content.view.raceName, content.view.raceCaption)
         is ChronicleContent.NoAccess -> Triple(content.raceNumberLabel, content.raceName, "")
-        else -> Triple(null, "", "")
+        else -> Triple(pendingRace?.displayNumber, pendingRace?.name.orEmpty(), pendingRace?.let(::raceCaption).orEmpty())
     }
     val topBarTitle = when (val content = state.content) {
         is ChronicleContent.NoLog -> listOfNotNull(Strings.chronicleHeaderPrefix, content.raceNumber?.let { "№$it" }).joinToString(" ")
@@ -97,7 +106,7 @@ val ChronicleScreen = FC<ChronicleScreenProps> { props ->
                 is ChronicleContent.Loaded -> content.view.publicPage
                 is ChronicleContent.NoLog -> content.publicPage
                 is ChronicleContent.NoAccess -> content.publicPage
-                else -> false
+                else -> pendingRace?.publicPage == true
             }
         }
         navigationLabel = Strings.raceSectionsLabel
@@ -133,16 +142,7 @@ val ChronicleScreen = FC<ChronicleScreenProps> { props ->
                             +Strings.backToChronicles
                         }
                     }
-                    Box {
-                        sx { display = Display.flex; alignItems = AlignItems.flexStart; gap = 16.px }
-                        CrewHeading { raceNumber = content.raceNumber; names = content.crewName; this.desktop = true }
-                        ChronicleCrewNavigation {
-                            previous = content.previousCrewId
-                            next = content.nextCrewId
-                            onSelect = ::openCrew
-                            inheritColor = false
-                        }
-                    }
+                    DesktopCrewHeading { this.crew = content; onSelect = ::openCrew }
                 } else {
                     Box {
                         sx {
@@ -178,7 +178,8 @@ val ChronicleScreen = FC<ChronicleScreenProps> { props ->
                         +Strings.backToChronicles
                     }
                 }
-                CrewHeading { raceNumber = content.view.raceNumber; names = content.view.crewName; this.desktop = desktop }
+                if (desktop) DesktopCrewHeading { this.crew = content; onSelect = ::openCrew }
+                else CrewHeading { raceNumber = content.view.raceNumber; names = content.view.crewName; this.desktop = false }
                 Paper { variant = "outlined".unsafeCast<mui.material.PaperVariant>(); sx { padding = 16.px; display = Display.flex; flexDirection = FlexDirection.row; gap = 20.px; flexWrap = "wrap".unsafeCast<web.cssom.FlexWrap>(); boxShadow = "none".unsafeCast<web.cssom.BoxShadow>() }
                     content.view.state?.let { status -> Typography { +status } }
                     Typography { +"${content.view.activeRecordCount} ${Strings.countWord(content.view.activeRecordCount, "запись", "записи", "записей")}" }
@@ -190,7 +191,15 @@ val ChronicleScreen = FC<ChronicleScreenProps> { props ->
                             +Strings.chronicleInfoLastSyncHelp
                         }
                     }
+                    if (publication.publication?.publishedAt != null) Button {
+                        variant = mui.material.ButtonVariant.outlined
+                        sx { if (desktop) marginLeft = "auto".unsafeCast<web.cssom.MarginLeft>() }
+                        disabled = publication.busy
+                        onClick = { publications.openRepublish(props.participantId, content.view.raceNumber) }
+                        +Strings.republish
+                    }
                 }
+                ChroniclePublicationDialog { this.state = publication; this.store = publications; this.desktop = desktop }
                 Paper { sx { overflow = "hidden".unsafeCast<web.cssom.Overflow>() }
                     Box { sx { display = Display.flex; alignItems = AlignItems.center; gap = 0.px; padding = 12.px; borderBottom = Border(1.px, LineStyle.solid, rgb(0,0,0,.12)); flexWrap = "wrap".unsafeCast<web.cssom.FlexWrap>() }
                         Button { onClick = { store.setViewMode(ChronicleViewMode.CHRONICLE) }; sx { backgroundColor = if (state.viewMode == ChronicleViewMode.CHRONICLE) Color("#E9EAF2") else Color("#FFFFFF"); color = Color("#253E8B"); fontWeight = integer(600); border = Border(1.px, LineStyle.solid, rgb(0,0,0,.14)); borderRadius = "4px 0 0 4px".unsafeCast<web.cssom.BorderRadius>(); whiteSpace = "nowrap".unsafeCast<web.cssom.WhiteSpace>() }; +Strings.viewChronicle }
@@ -217,6 +226,27 @@ val ChronicleScreen = FC<ChronicleScreenProps> { props ->
                     }
                 }
             }
+        }
+    }
+}
+
+private external interface DesktopCrewHeadingProps : Props {
+    var crew: ChronicleContent.Crew
+    var onSelect: (String) -> Unit
+}
+
+private val DesktopCrewHeading = FC<DesktopCrewHeadingProps> { props ->
+    Box {
+        sx { display = Display.flex; alignItems = AlignItems.flexStart; gap = 16.px }
+        when (val crew = props.crew) {
+            is ChronicleContent.NoLog -> CrewHeading { raceNumber = crew.raceNumber; names = crew.crewName; desktop = true }
+            is ChronicleContent.Loaded -> CrewHeading { raceNumber = crew.view.raceNumber; names = crew.view.crewName; desktop = true }
+        }
+        ChronicleCrewNavigation {
+            previous = props.crew.previousCrewId
+            next = props.crew.nextCrewId
+            onSelect = props.onSelect
+            inheritColor = false
         }
     }
 }
@@ -327,12 +357,10 @@ private val EditTableRow = FC<EditTableRowProps> { p ->
                 Typography { sx { fontSize = 14.px; fontWeight = integer(600); minWidth = 0.px }; +edit.type.toLabel() }
                 Typography { variant = TypographyVariant.caption; sx { color = Color("#686868"); whiteSpace = "nowrap".unsafeCast<web.cssom.WhiteSpace>() }; +"· ${edit.recordTime}" }
             }
-            if (edit.change != org.gmautostop.hitchlogmp.domain.model.ChangeType.CREATE) {
-                edit.beforeTime?.takeIf { it != edit.afterTime }?.let { before -> EditValueDiff { label = Strings.timeChangedLabel; beforeValue = before; afterValue = edit.afterTime } }
-                if (edit.beforeText != edit.afterText) EditValueDiff { label = Strings.textChangedLabel; beforeValue = edit.beforeText; afterValue = edit.afterText }
-            }
-            edit.lateByMinutes?.takeIf { it > 0 }?.let { late ->
-                Typography { variant = TypographyVariant.caption; sx { color = Color("#93000A"); lineHeight = number(1.2) }; +Strings.lateRecordMinutes.replace("%d", late.toString()) }
+            EditDetails { this.edit = edit }
+            edit.lateByMinutes?.let { minutes ->
+                val message = if (minutes > 0) Strings.lateRecordMinutes else Strings.earlyRecordMinutes
+                Typography { variant = TypographyVariant.caption; sx { color = Color("#93000A"); lineHeight = number(1.2) }; +message.replace("%d", kotlin.math.abs(minutes).toString()) }
             }
         }
     }
@@ -351,27 +379,29 @@ private val EditChangeChip = FC<EditChangeChipProps> { p ->
 private external interface EditValueDiffProps : Props { var label: String; var beforeValue: String?; var afterValue: String? }
 private val EditValueDiff = FC<EditValueDiffProps> { p ->
     Box { sx { display = Display.flex; flexWrap = "wrap".unsafeCast<web.cssom.FlexWrap>(); alignItems = AlignItems.baseline; gap = 4.px; minWidth = 0.px }
-        Typography { variant = TypographyVariant.caption; sx { color = Color("#686868"); fontSize = 12.px }; +p.label }
+        if (p.label.isNotEmpty()) Typography { variant = TypographyVariant.caption; sx { color = Color("#686868"); fontSize = 12.px }; +p.label }
         p.beforeValue?.let { before -> Typography { variant = TypographyVariant.caption; sx { color = Color("#686868"); fontSize = 12.px; textDecoration = "line-through".unsafeCast<web.cssom.TextDecoration>() }; +before } }
         if (p.beforeValue != null && p.afterValue != null) Typography { variant = TypographyVariant.caption; sx { color = Color("#303030"); fontSize = 12.px }; +"→" }
         p.afterValue?.let { after -> Typography { variant = TypographyVariant.caption; sx { color = Color("#303030"); fontSize = 12.px }; +after } }
     }
 }
 
-private fun kotlinx.datetime.LocalDate.toRussianLongDate(): String {
+internal fun kotlinx.datetime.LocalDate.toRussianLongDate(): String {
     val days = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье")
     val months = listOf("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря")
     return "${days[dayOfWeek.ordinal]}, $day ${months[monthNumber - 1]} $year"
 }
-private external interface RecordProps : Props { var record: ChronicleRecord; var showEdits: Boolean }
-private val RecordRow = FC<RecordProps> { p ->
-    Box { sx { padding = "8px 14px".unsafeCast<web.cssom.Padding>(); borderBottom = Border(1.px, LineStyle.solid, rgb(0,0,0,.08)); display = Display.flex; alignItems = AlignItems.flexStart; gap = 12.px }
-        Typography { sx { width = 48.px; flexShrink = number(0.0); fontSize = 14.px; paddingTop = 5.px }; +"${p.record.time.hour.toString().padStart(2,'0')}:${p.record.time.minute.toString().padStart(2,'0')}" }
-        Box { sx { display = Display.flex; alignItems = AlignItems.flexStart; gap = 10.px; minWidth = 0.px; flexGrow = number(1.0) }
+internal external interface RecordProps : Props { var record: ChronicleRecord; var showEdits: Boolean }
+internal val RecordRow = FC<RecordProps> { p ->
+    val singleLine = p.record.text.isBlank() && (!p.showEdits || p.record.edits.isEmpty())
+    val alignment = if (singleLine) AlignItems.center else AlignItems.flexStart
+    Box { sx { padding = "8px 14px".unsafeCast<web.cssom.Padding>(); borderBottom = Border(1.px, LineStyle.solid, rgb(0,0,0,.08)); display = Display.flex; alignItems = alignment; gap = 12.px }
+        Typography { sx { width = 48.px; flexShrink = number(0.0); fontSize = 14.px; paddingTop = if (singleLine) 0.px else 5.px }; +"${p.record.time.hour.toString().padStart(2,'0')}:${p.record.time.minute.toString().padStart(2,'0')}" }
+        Box { sx { display = Display.flex; alignItems = alignment; gap = 10.px; minWidth = 0.px; flexGrow = number(1.0) }
             TypeMark { type = p.record.type; deleted = p.record.deleted; small = false }
             Box { sx { display = Display.flex; flexDirection = FlexDirection.column; minWidth = 0.px; flexGrow = number(1.0) }
-                Typography { sx { fontWeight = integer(500); color = if (p.record.deleted) Color("#888888") else Color("#202124"); textDecoration = if (p.record.deleted) "line-through".unsafeCast<web.cssom.TextDecoration>() else "none".unsafeCast<web.cssom.TextDecoration>() }; +p.record.type.toLabel() }
-                if (p.record.text.isNotBlank()) Typography { sx { color = if (p.record.deleted) Color("#888888") else "text.secondary".unsafeCast<Color>(); textDecoration = if (p.record.deleted) "line-through".unsafeCast<web.cssom.TextDecoration>() else "none".unsafeCast<web.cssom.TextDecoration>() }; +p.record.text }
+                Typography { sx { fontWeight = integer(500); color = if (p.record.deleted) Color("#888888") else Color("#202124"); textDecoration = if (p.record.deleted) "line-through".unsafeCast<web.cssom.TextDecoration>() else "none".unsafeCast<web.cssom.TextDecoration>() }; +listOfNotNull(p.record.type.toLabel(), p.record.suffix).joinToString(" ") }
+                if (p.record.text.isNotBlank()) Typography { sx { whiteSpace = web.cssom.WhiteSpace.preLine; overflowWrap = "anywhere".unsafeCast<web.cssom.OverflowWrap>(); color = if (p.record.deleted) Color("#888888") else "text.secondary".unsafeCast<Color>(); textDecoration = if (p.record.deleted) "line-through".unsafeCast<web.cssom.TextDecoration>() else "none".unsafeCast<web.cssom.TextDecoration>() }; +p.record.text }
                 if (p.showEdits) p.record.edits.forEach { edit -> EditRow { this.edit = edit; compact = true } }
             }
         }
@@ -390,17 +420,48 @@ private val EditRow = FC<EditProps> { p ->
             }
         }
         if (!p.compact) Typography { variant = TypographyVariant.caption; sx { color = Color("#555555"); flexShrink = number(0.0) }; +"${p.edit.type.toLabel()} · ${p.edit.recordTime}" }
-        Box { sx { backgroundColor = Color("#FFFFFF"); display = Display.flex; alignItems = AlignItems.center; gap = 5.px; flexWrap = "wrap".unsafeCast<web.cssom.FlexWrap>(); minWidth = 0.px; flexGrow = number(1.0) }
-            p.edit.beforeTime?.takeIf { it != p.edit.afterTime }?.let { before ->
-                Typography { variant = TypographyVariant.caption; sx { color = Color("#777777"); fontSize = 12.px; lineHeight = number(1.2) }; +"${Strings.timeChangedLabel} " }
-                Typography { variant = TypographyVariant.caption; sx { color = Color("#777777"); fontSize = 12.px; lineHeight = number(1.2); textDecoration = "line-through".unsafeCast<web.cssom.TextDecoration>() }; +before }
-                p.edit.afterTime?.let { after -> Typography { variant = TypographyVariant.caption; sx { color = Color("#303030"); fontSize = 12.px; lineHeight = number(1.2) }; +" → $after" } }
+        EditDetails { edit = p.edit }
+    }
+}
+
+private external interface EditDetailsProps : Props { var edit: ChronicleEdit }
+private val EditDetails = FC<EditDetailsProps> { p ->
+    val edit = p.edit
+    Box {
+        sx {
+            display = Display.flex
+            flexDirection = FlexDirection.column
+            minWidth = 0.px
+            gap = 4.px
+            whiteSpace = web.cssom.WhiteSpace.preLine
+            overflowWrap = "anywhere".unsafeCast<web.cssom.OverflowWrap>()
+        }
+        if (edit.beforeTime != null && edit.beforeTime != edit.afterTime) EditValueDiff {
+            label = Strings.timeChangedLabel
+            beforeValue = edit.beforeTime
+            afterValue = edit.afterTime
+        }
+        edit.selectionChange?.let { diff ->
+            EditValueDiff {
+                label = "${edit.type.toLabel()}:"
+                beforeValue = diff.before
+                afterValue = diff.after
             }
-            p.edit.beforeText?.takeIf { it != p.edit.afterText }?.let { before ->
-                Typography { variant = TypographyVariant.caption; sx { color = Color("#777777"); fontSize = 12.px; lineHeight = number(1.2) }; +Strings.textChangedLabel }
-                Typography { variant = TypographyVariant.caption; sx { color = Color("#777777"); fontSize = 12.px; lineHeight = number(1.2); textDecoration = "line-through".unsafeCast<web.cssom.TextDecoration>() }; +before }
-                p.edit.afterText?.let { after -> Typography { variant = TypographyVariant.caption; sx { color = Color("#303030"); fontSize = 12.px; lineHeight = number(1.2) }; +" → $after" } }
+        }
+        if (edit.markChanges.isNotEmpty()) {
+            Typography { variant = TypographyVariant.caption; +"${Strings.publicMarks}:" }
+            edit.markChanges.forEach { diff ->
+                EditValueDiff {
+                    label = ""
+                    beforeValue = diff.before
+                    afterValue = diff.after
+                }
             }
+        }
+        if (edit.beforeText != edit.afterText) EditValueDiff {
+            label = Strings.textChangedLabel
+            beforeValue = edit.beforeText
+            afterValue = edit.afterText
         }
     }
 }
@@ -448,7 +509,7 @@ private val RECORD_ICON_PATHS = mapOf(
     "FREE_TEXT" to "M19 3 H4.99 C 3.89 3 3 3.9 3 5 l0.01 14 c 0 1.1 0.89 2 1.99 2 h10 l6 -6 V5 C 21 3.9 20.1 3 19 3 Z M7 8 h10 v2 H7 V8 Z M12 14 H7 v-2 h5 V14 Z M14 19.5 V14 h5.5 L14 19.5 Z",
 )
 
-private fun org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType.toLabel(): String = when (this) {
+internal fun org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType.toLabel(): String = when (this) {
     org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType.START -> Strings.recordStart
     org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType.LIFT -> Strings.recordLift
     org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType.GET_OFF -> "Высадка"

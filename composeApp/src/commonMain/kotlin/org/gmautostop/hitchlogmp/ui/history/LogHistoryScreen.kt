@@ -57,6 +57,7 @@ import org.gmautostop.hitchlogmp.ui.designsystem.components.HLTopBar
 import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLSpacing
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLTypography
+import org.gmautostop.hitchlogmp.ui.races.ChronicleAuthor
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -66,6 +67,7 @@ fun LogHistoryScreen(
 ) {
     val stateValue by viewModel.state.collectAsStateWithLifecycle()
     val sortMode by viewModel.sortMode.collectAsStateWithLifecycle()
+    val authors by viewModel.authors.collectAsStateWithLifecycle()
 
     val numbers by viewModel.crewNumbers.collectAsStateWithLifecycle(emptyMap())
     CompositionLocalProvider(LocalHistoryNumbers provides numbers) {
@@ -73,7 +75,8 @@ fun LogHistoryScreen(
             stateValue = stateValue,
             sortMode = sortMode,
             onSortModeChange = viewModel::setSortMode,
-            navigateUp = navigateUp
+            navigateUp = navigateUp,
+            authors = authors,
         )
     }
 }
@@ -83,7 +86,8 @@ private fun LogHistoryScreen(
     stateValue: ViewState<HistoryData>,
     sortMode: SortMode,
     onSortModeChange: (SortMode) -> Unit,
-    navigateUp: () -> Unit
+    navigateUp: () -> Unit,
+    authors: Map<String, ChronicleAuthor> = emptyMap(),
 ) {
     val listState = rememberLazyListState()
 
@@ -131,12 +135,12 @@ private fun LogHistoryScreen(
                         when (sortMode) {
                             SortMode.BY_TIME -> {
                                 items(data.byTimeGroups, key = { it.date.toString() }) { group ->
-                                    FlatByTimeGroupSection(group = group)
+                                    FlatByTimeGroupSection(group, authors)
                                 }
                             }
                             SortMode.BY_RECORD -> {
                                 items(data.byRecordGroups, key = { it.recordId }) { group ->
-                                    RecordHistoryGroupItem(group = group)
+                                    RecordHistoryGroupItem(group, authors)
                                 }
                             }
                         }
@@ -173,7 +177,7 @@ private fun SegmentedToggle(sortMode: SortMode, onToggle: (SortMode) -> Unit) {
 }
 
 @Composable
-private fun FlatByTimeGroupSection(group: DateGroup) {
+private fun FlatByTimeGroupSection(group: DateGroup, authors: Map<String, ChronicleAuthor>) {
     HLSectionHeader(text = group.dateLabel.uppercase())
     Box(
         modifier = Modifier
@@ -185,7 +189,7 @@ private fun FlatByTimeGroupSection(group: DateGroup) {
     ) {
         Column {
             group.entries.forEachIndexed { index, entry ->
-                FullChangeRow(entry = entry)
+                FullChangeRow(entry, entry.authorUid?.let(authors::get))
                 if (index < group.entries.lastIndex) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -195,7 +199,7 @@ private fun FlatByTimeGroupSection(group: DateGroup) {
 }
 
 @Composable
-private fun FullChangeRow(entry: LogHistoryEntry) {
+private fun FullChangeRow(entry: LogHistoryEntry, author: ChronicleAuthor? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -221,6 +225,7 @@ private fun FullChangeRow(entry: LogHistoryEntry) {
                 )
                 ChangeTypeChip(changeType = entry.changeType, compact = true)
             }
+            author?.let { HistoryOperationAuthor(it) }
             InlineDiff(before = entry.before, after = entry.after, changeType = entry.changeType)
         }
         Text(
@@ -232,7 +237,7 @@ private fun FullChangeRow(entry: LogHistoryEntry) {
 }
 
 @Composable
-private fun RecordHistoryGroupItem(group: RecordGroup) {
+private fun RecordHistoryGroupItem(group: RecordGroup, authors: Map<String, ChronicleAuthor>) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -319,6 +324,7 @@ private fun RecordHistoryGroupItem(group: RecordGroup) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    entry.authorUid?.let(authors::get)?.let { HistoryOperationAuthor(it) }
                     InlineDiff(
                         before = entry.before,
                         after = entry.after,
@@ -363,6 +369,6 @@ private fun RecordHistoryGroupItemPreview(
     @PreviewParameter(RecordGroupProvider::class) group: RecordGroup
 ) {
     HLTheme {
-        RecordHistoryGroupItem(group = group)
+        RecordHistoryGroupItem(group, emptyMap())
     }
 }
