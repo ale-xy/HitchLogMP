@@ -13,6 +13,7 @@ import org.gmautostop.hitchlogmp.domain.model.race.FINISH_CODE
 import org.gmautostop.hitchlogmp.domain.model.race.InviteCodeOwner
 import org.gmautostop.hitchlogmp.domain.model.race.Legend
 import org.gmautostop.hitchlogmp.domain.model.race.Race
+import org.gmautostop.hitchlogmp.domain.model.race.RaceCancellation
 import org.gmautostop.hitchlogmp.domain.model.race.RacePhase
 import org.gmautostop.hitchlogmp.domain.model.race.RaceStatus
 import org.gmautostop.hitchlogmp.domain.repository.Response
@@ -92,13 +93,29 @@ class RaceSettingsTest {
         )
         val closed = draft.copy(status = RaceStatus.CLOSED).toSettingsView(finish, "u1", controlEnd)
         assertNull(closed.action)
-        assertFalse(closed.canDelete)
+        assertTrue(closed.canDelete)
     }
 
     @Test
-    fun onlyTheCreatorDeletesADraft() {
+    fun onlyTheCreatorCanRequestRaceDeletion() {
         assertFalse(draft.toSettingsView(finish, uid = "u2", now = beforeStart).canDelete)
-        assertFalse(draft.copy(status = RaceStatus.PUBLISHED).toSettingsView(finish, uid = "u1", now = beforeStart).canDelete)
+        assertTrue(draft.copy(status = RaceStatus.PUBLISHED).toSettingsView(finish, uid = "u1", now = beforeStart).canDelete)
+    }
+
+    @Test
+    fun creatorCanResumeCancellationAndDeleteAfterItFinishes() {
+        val cancellingRace = draft.copy(cancellation = RaceCancellation.IN_PROGRESS)
+        val pending = cancellingRace.toSettingsView(finish, "u1", controlEnd)
+        assertEquals(RacePhase.CANCELLING, pending.phase)
+        assertTrue(pending.canCancel)
+        assertFalse(pending.canDelete)
+        assertFalse(pending.canEnablePublicPage)
+
+        val cancelled = draft.copy(cancellation = RaceCancellation.COMPLETED).toSettingsView(finish, "u1", controlEnd)
+        assertEquals(RacePhase.CANCELLED, cancelled.phase)
+        assertFalse(cancelled.canCancel)
+        assertTrue(cancelled.canDelete)
+        assertNull(cancelled.action)
     }
 
     @Test
