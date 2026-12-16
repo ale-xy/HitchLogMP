@@ -298,6 +298,10 @@ service cloud.firestore {
           let participant = getAfter(/databases/$(database)/documents/races/$(raceId)/participants/$(data.participantId));
           return !('raceNumber' in data) || (participant != null && data.raceNumber == participant.data.get('raceNumber', null));
         }
+        function nextCrewContainsMember() {
+          let crew = getAfter(participantPath(raceId, request.resource.data.participantId));
+          return crew != null && memberUid in crew.data.memberUids;
+        }
         function previousCrewUnlinked() {
           let participantId = resource.data.participantId;
           let crew = getAfter(/databases/$(database)/documents/races/$(raceId)/participants/$(participantId));
@@ -312,6 +316,7 @@ service cloud.firestore {
           && validRaceNumber(request.resource.data)
           && raceNumberMatchesParticipant(request.resource.data)
           && notArbiterDuringWrite(raceId, memberUid)
+          && nextCrewContainsMember()
           && linkProofProves(raceId, [memberUid].toSet());
         allow update: if isManagerOf(raceData(raceId))
           && request.resource.data.keys().hasOnly(['uid', 'raceId', 'participantId', 'raceNumber'])
@@ -321,8 +326,7 @@ service cloud.firestore {
           && validRaceNumber(request.resource.data)
           && raceNumberMatchesParticipant(request.resource.data)
           && (request.resource.data.participantId == resource.data.participantId
-            || previousCrewUnlinked()
-              && memberUid in getAfter(participantPath(raceId, request.resource.data.participantId)).data.memberUids);
+            || previousCrewUnlinked() && nextCrewContainsMember());
         allow delete: if isManagerOf(raceData(raceId))
           && previousCrewUnlinked();
       }

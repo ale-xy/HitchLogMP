@@ -223,6 +223,7 @@ class EditRecordFinishLockTest {
                 verify(vm, repository)
             } finally {
                 vm.viewModelScope.cancel()
+                runCurrent()
             }
         } finally {
             Dispatchers.resetMain()

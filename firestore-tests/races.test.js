@@ -533,13 +533,20 @@ describe("races: create, update, delete", () => {
     // the account itself or another organizer cannot link
     await assertFails(linkBatch(as(PARTNER), proof(PARTNER), (batch, d) => batch.set(doc(d, memberPath(PARTNER)), membershipData(PARTNER))));
     await assertFails(linkBatch(as(ORG2), proof(PARTNER), (batch, d) => batch.set(doc(d, memberPath(PARTNER)), membershipData(PARTNER))));
-    await assertSucceeds(linkBatch(db, proof(PARTNER), addMembership(PARTNER)));
+    await assertFails(linkBatch(db, proof(PARTNER), addMembership(PARTNER)));
+    await assertSucceeds(linkBatch(db, proof(PARTNER), (batch) => {
+      batch.update(doc(db, participantPath), participantData([MEMBER, PARTNER]));
+      addMembership(PARTNER)(batch);
+    }));
     await assertSucceeds(updateDoc(doc(db, memberPath(PARTNER)), { raceNumber: 7 }));
     await assertFails(updateDoc(doc(db, memberPath(PARTNER)), { raceNumber: -1 }));
     await assertFails(updateDoc(doc(db, memberPath(PARTNER)), { raceNumber: 8 }));
-    // moving to another crew needs no new proof; unlinking deletes the membership
-    await assertSucceeds(setDoc(doc(db, memberPath(PARTNER)), membershipData(PARTNER, "p2")));
-    await assertSucceeds(deleteDoc(doc(as(ORG), memberPath(PARTNER))));
+    await assertFails(setDoc(doc(db, memberPath(PARTNER)), membershipData(PARTNER, "p2")));
+    await assertFails(deleteDoc(doc(as(ORG), memberPath(PARTNER))));
+    const unlink = writeBatch(db);
+    unlink.update(doc(db, participantPath), participantData([MEMBER]));
+    unlink.delete(doc(db, memberPath(PARTNER)));
+    await assertSucceeds(unlink.commit());
     await assertFails(deleteDoc(doc(as(MEMBER), memberPath(MEMBER))));
   });
 
@@ -1078,6 +1085,26 @@ describe("atomic crew and chronicle ownership", () => {
     unlinkPartner.update(doc(manager, logPath), { memberUids: [MEMBER] });
     await assertFails(unlinkPartner.commit());
     await assertSucceeds(getDoc(doc(as(PARTNER), historyPath)));
+  });
+
+  test("concurrent creation and unlink after start cannot both commit", async () => {
+    await seedBase({ race: { startAt: hoursFromNow(-1) } });
+    const owner = as(MEMBER);
+    const manager = as(ORG);
+    const create = writeBatch(owner);
+    create.set(doc(owner, reservationPath), { logId: LOG, participantId: PID });
+    create.set(doc(owner, logPath), raceLogData(MEMBER, [MEMBER], { chronicleReservationId: PID }));
+
+    const results = await Promise.allSettled([create.commit(), unlink(manager, MEMBER, []).commit()]);
+
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const log = await getDoc(doc(manager, logPath));
+    const crew = await getDoc(doc(manager, participantPath));
+    const reservation = await getDoc(doc(manager, reservationPath));
+    const membership = await getDoc(doc(manager, memberPath(MEMBER)));
+    expect(reservation.exists()).toBe(log.exists());
+    expect(membership.exists()).toBe(log.exists());
+    expect(crew.data().memberUids).toEqual(log.exists() ? [MEMBER] : []);
   });
 
   test("without a chronicle unlink works after start, while an unmigrated crew is protected", async () => {
