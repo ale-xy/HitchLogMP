@@ -159,9 +159,21 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
-      # Unchanged functions are skipped by the CLI. No --force: a function removed from the code
-      # makes the deploy fail instead of deleting it silently.
       - name: Deploy functions
+        shell: bash
         run: |
           npm install -g "firebase-tools@$FIREBASE_TOOLS_VERSION"
-          firebase deploy --only functions --project dev --non-interactive -m "$GITHUB_SHA"
+          deploy=(firebase deploy --project dev --non-interactive -m "$GITHUB_SHA")
+          log="$RUNNER_TEMP/firebase-functions-deploy.log"
+          # Keep deletion protection on the full deployment. Firebase CLI 15 asks
+          # for explicit consent only when a trigger first enables retries.
+          if "${deploy[@]}" --only functions 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          grep -Fq 'Pass the --force option to deploy functions with a failure policy' "$log" || exit 1
+          # Never force a stale selector after a trigger is removed or renamed.
+          for trigger in scheduleRaceChronicles scheduleParticipantChronicles; do
+            grep -Fq "export const $trigger = onDocumentWritten(" functions/src/index.ts || exit 1
+          done
+          "${deploy[@]}" --only functions:scheduleRaceChronicles,functions:scheduleParticipantChronicles --force
+          "${deploy[@]}" --only functions
