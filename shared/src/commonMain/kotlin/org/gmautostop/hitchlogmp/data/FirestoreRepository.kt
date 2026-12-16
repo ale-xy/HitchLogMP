@@ -103,10 +103,11 @@ internal class FirestoreRepository(
     }
 
 
-    override fun getLog(logId: String): Flow<Response<HitchLog>> = 
+    override fun getLog(logId: String): Flow<Response<HitchLog>> =
         flows.authenticatedSnapshot(
-            errorMessage = "getLog error"
-        ) { userId ->
+            errorMessage = "getLog error",
+            retryAfterSnapshot = false,
+        ) {
             logsRef.document(logId).snapshots
                 .map { snapshot ->
                     if (!snapshot.exists) throw NotFoundException(logId)

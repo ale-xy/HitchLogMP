@@ -244,8 +244,7 @@ internal class FirestoreRaceRepository(
             "The race still has linked chronicles"
         }
 
-        val crews = participantsRef(raceId).get().documents
-        check(crews.all { it.data<FirestoreParticipant>().chronicleReservationsReady }) {
+        check(participantsRef(raceId).get().documents.all { it.data<FirestoreParticipant>().chronicleReservationsReady }) {
             "Chronicle reservations must be migrated before deleting the race"
         }
 
@@ -255,7 +254,7 @@ internal class FirestoreRaceRepository(
         firestore.batch().updateFields(raceRef(raceId)) { "deleting" to true }.commit()
 
         // Keep every crew with its memberships and stay within the rules' document access limit.
-        for (group in crews.chunked(4)) {
+        for (group in participantsRef(raceId).get().documents.chunked(3)) {
             var batch = firestore.batch()
             for (crew in group) {
                 batch = batch.delete(crew.reference).delete(contactRef(raceId, crew.id))

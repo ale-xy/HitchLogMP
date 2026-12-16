@@ -29,6 +29,7 @@ import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.lighthousegames.logging.KmLogging
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -70,6 +71,35 @@ class EditRecordFinishLockTest {
         runCurrent()
         assertEquals(listOf(lift.copy(text = "Personal note")), repository.saved)
         assertEquals(0, repository.recordListReads)
+    }
+
+    @Test
+    fun returnedChronicleClearsRaceLockAndKeepsTheDraft() = verifyEditor(raceId = "race") { vm, repository ->
+        repository.records.value = Response.Success(listOf(lift, finish))
+        runCurrent()
+        assertFalse(vm.uiState.value.canSave)
+        vm.updateText("Черновик")
+        val original = (repository.chronicle.value as Response.Success).data
+        repository.chronicle.value = Response.Success(original.copy(raceId = ""))
+        runCurrent()
+        assertEquals("", vm.uiState.value.raceId)
+        assertTrue(vm.uiState.value.canSave)
+        vm.save()
+        runCurrent()
+        assertEquals(listOf(lift.copy(text = "Черновик")), repository.saved)
+    }
+
+    @Test
+    fun anOpenEditorDisablesWritesWhenAccessIsRevoked() = verifyEditor(raceId = "race") { vm, repository ->
+        repository.chronicle.value = Response.Failure(AppError.NotFound)
+        runCurrent()
+        vm.updateText("Черновик")
+        vm.save()
+        vm.delete()
+        runCurrent()
+        assertFalse(vm.uiState.value.canSave)
+        assertEquals(emptyList(), repository.saved)
+        assertEquals(emptyList(), repository.deleted)
     }
 
     @Test
@@ -202,7 +232,9 @@ class EditRecordFinishLockTest {
     }
 
     private class RecordRepository(raceId: String, private val existing: HitchLogRecord?) : Repository {
-        private val log = HitchLog(id = "log", raceId = raceId, timeZone = "UTC")
+        val chronicle = MutableStateFlow<Response<HitchLog>>(
+            Response.Success(HitchLog(id = "log", raceId = raceId, timeZone = "UTC")),
+        )
         val records = MutableStateFlow<Response<List<HitchLogRecord>>>(Response.Success(listOf(lift)))
         val saved = mutableListOf<HitchLogRecord>()
         val deleted = mutableListOf<HitchLogRecord>()
@@ -210,7 +242,7 @@ class EditRecordFinishLockTest {
         var recordListReads = 0
             private set
 
-        override fun getLog(logId: String) = flowOf(Response.Success(log))
+        override fun getLog(logId: String) = chronicle
         override fun getLogRecords(logId: String) = records.also { recordListReads++ }
         override fun getRecord(logId: String, recordId: String) = flowOf(Response.Success(checkNotNull(existing)))
         override fun saveRecord(logId: String, record: HitchLogRecord) = saveResult.also { saved.add(record) }
