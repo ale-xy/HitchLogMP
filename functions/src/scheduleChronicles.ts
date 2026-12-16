@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Timestamp, type DocumentReference } from "firebase-admin/firestore";
+import type { DocumentReference } from "firebase-admin/firestore";
 import * as logger from "firebase-functions/logger";
 import { canPublishRace, raceDeadline } from "./publishChronicles";
 
