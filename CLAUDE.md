@@ -64,11 +64,20 @@ and `asStateFlow()`. Avoid explicit backing fields for computed and delegated pr
 - Web builds default to production. Set `FIREBASE_ENV=dev` for development.
   Android debug falls back to production without `composeApp/src/debug/google-services.json`.
 
-## Tests
+## Work modes and tests
 
-- Batch related edits and run the smallest relevant test suite once before handoff. Run tests
-  earlier when diagnosing a specific failure. Run the full suite for changes that cut across
-  modules or when the task or project requires it.
+- Infer the mode from the request. Explicit user instructions take precedence. Keep output short,
+  bound command output and reuse context while files remain unchanged.
+- Iterative UI feedback — use one low-reasoning worker in Codex when available. Build and install
+  on request. Defer tests until the series ends or just before a requested commit, whichever comes
+  first. Run the smallest relevant suite once. Skip tests when requested.
+- Ordinary tasks — use one implementer. Batch edits and run the smallest relevant suite once
+  before handoff. Run earlier for diagnosis. Run the full suite for cross-module changes or when
+  required. After fixes, repeat affected checks only.
+- Autonomous batches (including overnight requests) — in Codex use `$autonomous-development`
+  from `~/.codex/skills/autonomous-development/SKILL.md`. Delegate independent groups to workers
+  with fresh context, serialize overlapping changes and run one integrated regression. Continue
+  unblocked tasks. If the skill is unavailable, follow these same grouping and verification rules.
 - In Codex, delegate each test batch to the `test_runner` agent using `gpt-6-luna` with `low`
   reasoning effort. Pass the exact commands and working directory without additional task history
   when supported. If the custom agent is unavailable, spawn a test-only subagent with the same
