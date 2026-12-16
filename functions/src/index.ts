@@ -22,6 +22,7 @@ import { type BillingClient, CloudBillingRestClient } from "./killSwitch/billing
 import { DEFAULT_MAX_EVENT_AGE_HOURS, DEFAULT_THRESHOLD, loadKillSwitchConfig } from "./killSwitch/decision";
 import { EmulatorBillingClient } from "./killSwitch/emulatorBillingClient";
 import { handleBudgetMessage } from "./killSwitch/handler";
+import { manageChroniclePublication } from "./manageChroniclePublication";
 import { manageChronicleSharing } from "./manageChronicleSharing";
 import { publishDueRaceChronicles } from "./publishChronicles";
 
@@ -111,6 +112,14 @@ export const publishChronicles = onSchedule(
   async () => {
     if (getApps().length === 0) initializeApp();
     await publishDueRaceChronicles(getFirestore());
+  },
+);
+
+export const chroniclePublication = onCall(
+  { serviceAccount: "publish-chronicles@", memory: "256MiB" },
+  async (request) => {
+    if (getApps().length === 0) initializeApp();
+    return manageChroniclePublication(getFirestore(), request.auth?.uid, request.data);
   },
 );
 
