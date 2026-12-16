@@ -183,8 +183,15 @@ class EditRecordViewModel(
                     combine(observeCheckpoints(chronicle.raceId), repository.getLogRecords(logId)) { legend, records ->
                         val points = (legend as? Response.Success)?.data ?: return@combine null
                         val checkpoints = sortCheckpointsForLegend(points.filter { it.code != FINISH_CODE })
-                        val activeRecords = (records as? Response.Success)?.data
-                        checkpoints to activeRecords?.let { suggestNextCheckpoints(checkpoints, it) }
+                        val entries = (records as? Response.Success)?.data
+                        val originalId = entries?.firstOrNull { it.id == recordId }?.checkpointId
+                        val history = entries?.filterNot { it.id == recordId }
+                        val visitedIds = history.orEmpty()
+                            .filter { !it.deleted && it.type == HitchLogRecordType.CHECKPOINT }
+                            .mapNotNull { it.checkpointId }
+                            .toSet()
+                        val available = checkpoints.filter { it.id == originalId || it.id !in visitedIds }
+                        available to history?.let { suggestNextCheckpoints(available, it) }
                     }.collect { result ->
                         if (result != null) {
                             val (checkpoints, suggestions) = result

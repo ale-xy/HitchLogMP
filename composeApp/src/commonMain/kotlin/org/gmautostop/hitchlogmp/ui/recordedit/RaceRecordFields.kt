@@ -143,7 +143,11 @@ internal fun MarksSummaryField(marks: List<CheckpointMark>, participants: List<P
         trailing = Icons.Default.ChevronRight,
         onClick = onClick,
     ) {
-        Text(stringResource(Res.string.record_marks), style = MaterialTheme.typography.bodyLarge)
+        Text(
+            stringResource(Res.string.record_marks).uppercase(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         if (marks.isEmpty()) {
             Text(stringResource(Res.string.record_marks_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

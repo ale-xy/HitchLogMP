@@ -238,7 +238,7 @@ private fun EditRecordContent(
                         }
                     }
 
-                    if (showsMarks && !raceCheckpoint) {
+                    if (showsMarks) {
                         MarksSummaryField(state.record.marks, state.publishedParticipants) { marksEditorOpen = true }
                     }
                     NoteFieldRow(
@@ -252,10 +252,6 @@ private fun EditRecordContent(
                         modifier = Modifier.fillMaxWidth(),
                         readOnly = !canEditRecordDetails && !(raceFinish && isEditMode),
                     )
-
-                    if (showsMarks && raceCheckpoint) {
-                        MarksSummaryField(state.record.marks, state.publishedParticipants) { marksEditorOpen = true }
-                    }
 
                     // Bottom padding to ensure content can scroll above keyboard
                     Spacer(modifier = Modifier.height(HLSpacing.xxxl))

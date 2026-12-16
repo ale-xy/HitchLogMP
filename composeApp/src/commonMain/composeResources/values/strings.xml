@@ -419,9 +419,7 @@
     <string name="record_manual_number_hint">Номер, например 18</string>
     <string name="record_done">Готово</string>
     <string name="record_choose_checkpoint">Выбрать КП</string>
-    <string name="record_checkpoint_sheet_title">КП из легенды</string>
-    <string name="record_checkpoints_available_now">Допустимые сейчас</string>
-    <string name="record_checkpoints_later">Позже по легенде</string>
+    <string name="record_checkpoint_sheet_title">Невзятые КП</string>
     <string name="record_checkpoint_floating">плавающий</string>
     <string name="record_marks">Марки</string>
     <string name="record_marks_empty">не заполнено</string>
