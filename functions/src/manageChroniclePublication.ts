@@ -14,6 +14,9 @@ function requireArbiter(race: DocumentSnapshot, uid: string) {
   if (!race.exists || race.get("deleting") === true) {
     throw new HttpsError("not-found", "Race not found");
   }
+  if (race.get("cancellation")) {
+    throw new HttpsError("failed-precondition", "Race cancellation has started");
+  }
   const arbiters: unknown = race.get("arbiters");
   if (!Array.isArray(arbiters) || !arbiters.includes(uid)) {
     throw new HttpsError("permission-denied", "Race arbiter access required");
