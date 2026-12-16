@@ -157,13 +157,12 @@ internal fun RecordItem(
                         }
                     }
                 }
-                val detail = checkpoint?.description?.takeIf(String::isNotBlank)
+                val description = checkpoint?.description?.takeIf(String::isNotBlank)
                     ?: finishDescription?.takeIf { editableFinish && it.isNotBlank() }
-                    ?: record.text
-                if (detail.isNotEmpty()) {
+                if (description != null && description.trim() != record.text.trim()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = detail,
+                        text = description,
                         style = HLTypography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -180,6 +179,16 @@ internal fun RecordItem(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+                if (record.text.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = record.text,
+                        style = HLTypography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (editableFinish) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
 

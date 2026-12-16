@@ -42,13 +42,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.gmautostop.hitchlogmp.ui.designsystem.tokens.RecordColor
+import org.gmautostop.hitchlogmp.ui.designsystem.tokens.recordChipColors
 import hitchlogmp.composeapp.generated.resources.*
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.format
 import kotlinx.datetime.format.byUnicodePattern
 import org.gmautostop.hitchlogmp.domain.model.CheckpointMark
 import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
-import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
 import org.gmautostop.hitchlogmp.domain.model.race.PublicParticipant
 import org.gmautostop.hitchlogmp.timeFormat
 import org.gmautostop.hitchlogmp.ui.designsystem.components.HLBottomSheet
@@ -77,26 +79,30 @@ internal fun FinishClosureNotice() {
 }
 
 @Composable
-internal fun FinishLegendRow(checkpoint: Checkpoint, mode: FinishMode) {
+internal fun FinishLegendRow(checkpoint: Checkpoint) {
+    val colors = recordChipColors(RecordColor.BLUE, end = false)
     RaceRecordField(
         leading = {
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                Modifier.widthIn(min = 40.dp).heightIn(min = 40.dp).clip(CircleShape)
+                    .background(colors.bg).padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(checkpoint.code, color = MaterialTheme.colorScheme.onPrimary)
+                Text(checkpoint.code, color = colors.fg, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
         },
         trailing = Icons.Default.Lock,
     ) {
         Text(
-            stringResource(if (mode == FinishMode.CONDITION) Res.string.record_finish_by_legend else Res.string.finish),
+            stringResource(Res.string.finish),
             style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
+            fontSize = 18.sp,
         )
         if (checkpoint.description.isNotBlank()) Text(
             checkpoint.description,
             style = MaterialTheme.typography.bodyMedium,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -161,8 +167,15 @@ internal fun markSummaryText(mark: CheckpointMark, crewNumber: String?): String 
     (crewNumber ?: mark.rawNumber)?.let { stringResource(Res.string.record_crew_number, it) },
     listOfNotNull(mark.date?.format(compactMarkDate), mark.time?.format(timeFormat)).joinToString(" ")
         .takeIf(String::isNotEmpty),
-    mark.restUsed?.let { stringResource(Res.string.record_mark_rest_summary, it.asMarkRest()) },
+    markRestSummary(mark),
 ).joinToString(" · ")
+
+@Composable
+internal fun markRestSummary(mark: CheckpointMark): String? {
+    val duration = mark.restUsed?.asMarkRest()
+    val value = mark.restParts?.let { "${duration ?: "—"}/$it" } ?: duration ?: return null
+    return stringResource(Res.string.record_mark_rest_summary, value)
+}
 
 @Composable
 internal fun RaceRecordField(
@@ -189,6 +202,7 @@ internal fun RaceRecordField(
 @Composable
 internal fun MeetingParticipantSheet(
     participants: List<PublicParticipant>,
+    isOwnCrewNumber: (String) -> Boolean,
     onDismiss: () -> Unit,
     onSelect: (participantId: String?, rawNumber: String?) -> Unit,
 ) {
@@ -258,7 +272,7 @@ internal fun MeetingParticipantSheet(
                         )
                         Button(
                             onClick = { onSelect(null, manualNumber.trim()) },
-                            enabled = manualNumber.isNotBlank(),
+                            enabled = manualNumber.isNotBlank() && !isOwnCrewNumber(manualNumber),
                         ) { Text(stringResource(Res.string.record_done)) }
                     }
                 }

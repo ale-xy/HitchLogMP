@@ -98,6 +98,11 @@ data class EditRecordUiState(
     // Derived validation state
     val canSave: Boolean = false
 ) {
+    internal fun isOwnCrewNumber(rawNumber: String?): Boolean {
+        val number = rawNumber?.trim()?.removePrefix("№")?.trim()?.toIntOrNull() ?: return false
+        return publishedParticipants.any { it.id == ownParticipantId && it.raceNumber == number }
+    }
+
     val finishMode: FinishMode?
         get() = finishCheckpoint?.let { it.finishMode ?: FinishMode.CHECKPOINT }
 }
@@ -159,8 +164,33 @@ class EditRecordViewModel(
     private fun observeRaceRecord(chronicle: HitchLog) {
         if (!chronicle.isRaceLog) return
         viewModelScope.launch {
+            repository.getLogRecords(logId).collect { response ->
+                if (response is Response.Success) {
+                    val finished = response.data.any { !it.deleted && it.type == HitchLogRecordType.FINISH }
+                    uiState.update { it.copy(raceFinished = finished) }
+                    validateAndUpdateState()
+                }
+            }
+        }
+        viewModelScope.launch {
             val type = uiState.first { !it.isLoading }.record.type
-            launch { observeRaceProgress(chronicle.raceId, type) }
+            if (type == HitchLogRecordType.CHECKPOINT) {
+                launch {
+                    combine(observeCheckpoints(chronicle.raceId), repository.getLogRecords(logId)) { legend, records ->
+                        val points = (legend as? Response.Success)?.data ?: return@combine null
+                        val checkpoints = sortCheckpointsForLegend(points.filter { it.code != FINISH_CODE })
+                        val activeRecords = (records as? Response.Success)?.data
+                        checkpoints to activeRecords?.let { suggestNextCheckpoints(checkpoints, it) }
+                    }.collect { result ->
+                        if (result != null) {
+                            val (checkpoints, suggestions) = result
+                            uiState.update { state ->
+                                state.copy(checkpoints = checkpoints, suggestedCheckpoints = suggestions.orEmpty())
+                            }
+                        }
+                    }
+                }
+            }
             if (type == HitchLogRecordType.FINISH) {
                 launch {
                     observeCheckpoints(chronicle.raceId).collect { response ->
@@ -187,32 +217,6 @@ class EditRecordViewModel(
         }
     }
 
-    private suspend fun observeRaceProgress(raceId: String, type: HitchLogRecordType) {
-        val legend = if (type == HitchLogRecordType.CHECKPOINT) {
-            observeCheckpoints(raceId)
-        } else {
-            flowOf(Response.Success(emptyList<Checkpoint>()))
-        }
-        combine(repository.getLogRecords(logId), legend) { records, checkpoints ->
-            records to checkpoints
-        }.collect { (records, checkpoints) ->
-            uiState.update { state ->
-                val activeRecords = (records as? Response.Success)?.data
-                val options = (checkpoints as? Response.Success)?.data?.let { points ->
-                    sortCheckpointsForLegend(points.filter { it.code != FINISH_CODE })
-                } ?: state.checkpoints
-                state.copy(
-                    raceFinished = activeRecords?.any { !it.deleted && it.type == HitchLogRecordType.FINISH }
-                        ?: state.raceFinished,
-                    checkpoints = options,
-                    suggestedCheckpoints = activeRecords?.let { suggestNextCheckpoints(options, it) }
-                        ?: state.suggestedCheckpoints,
-                )
-            }
-            validateAndUpdateState()
-        }
-    }
-
     override fun selectCheckpoint(checkpointId: String) {
         uiState.update { state ->
             if (state.raceFinished || state.record.type != HitchLogRecordType.CHECKPOINT ||
@@ -223,7 +227,11 @@ class EditRecordViewModel(
     }
 
     override fun updateMeeting(participantId: String?, rawNumber: String?) {
-        uiState.update { it.copy(record = it.record.copy(meetParticipantId = participantId, meetRawNumber = rawNumber)) }
+        uiState.update { state ->
+            if (participantId != null && participantId == state.ownParticipantId) return@update state
+            if (state.isOwnCrewNumber(rawNumber)) return@update state
+            state.copy(record = state.record.copy(meetParticipantId = participantId, meetRawNumber = rawNumber))
+        }
     }
 
     override fun updateMarks(marks: List<CheckpointMark>) {

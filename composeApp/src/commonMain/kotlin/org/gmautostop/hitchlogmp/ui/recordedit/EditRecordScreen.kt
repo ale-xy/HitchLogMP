@@ -213,34 +213,37 @@ private fun EditRecordContent(
                         }
                     }
                     if (raceFinish) {
-                        val checkpoint = state.finishCheckpoint
-                        val mode = state.finishMode
-                        if (checkpoint != null && mode != null) FinishLegendRow(checkpoint, mode)
+                        state.finishCheckpoint?.let { FinishLegendRow(it) }
                     }
 
                     if (raceCheckpoint) {
-                        CheckpointField(selectedCheckpoint) {
-                            if (canEditRecordDetails) checkpointSheetOpen = true
-                        }
+                        CheckpointField(selectedCheckpoint, onClick = if (canEditRecordDetails) {
+                            { checkpointSheetOpen = true }
+                        } else null)
                         if (selectedCheckpoint == null && canEditRecordDetails) {
                             CheckpointShortcuts(state.suggestedCheckpoints, callbacks::selectCheckpoint)
                         }
                     }
 
+                    if (showsMarks && !raceCheckpoint) {
+                        MarksSummaryField(state.record.marks, state.publishedParticipants) { marksEditorOpen = true }
+                    }
                     NoteFieldRow(
                         placeholder = stringResource(
-                            if (raceFinish || raceCheckpoint) Res.string.record_race_comment else recordFieldLabel(state.record.type)
+                            if (raceFinish || raceMeeting || raceCheckpoint) Res.string.record_race_comment
+                            else recordFieldLabel(state.record.type)
                         ),
                         text = state.record.text,
                         onTextChange = { callbacks.updateText(it) },
                         focusRequester = focusRequester,
                         modifier = Modifier.fillMaxWidth(),
-                        readOnly = !canEditRecordDetails,
+                        readOnly = !canEditRecordDetails && !(raceFinish && isEditMode),
                     )
-                    if (showsMarks) {
+
+                    if (showsMarks && raceCheckpoint) {
                         MarksSummaryField(state.record.marks, state.publishedParticipants) { marksEditorOpen = true }
                     }
-                    
+
                     // Bottom padding to ensure content can scroll above keyboard
                     Spacer(modifier = Modifier.height(HLSpacing.xxxl))
                 }
@@ -284,7 +287,8 @@ private fun EditRecordContent(
         }
         if (meetingSheetOpen && canEditRecordDetails) {
             MeetingParticipantSheet(
-                participants = state.publishedParticipants,
+                participants = state.publishedParticipants.filterNot { it.id == state.ownParticipantId },
+                isOwnCrewNumber = state::isOwnCrewNumber,
                 onDismiss = { meetingSheetOpen = false },
                 onSelect = { id, number ->
                     callbacks.updateMeeting(id, number)

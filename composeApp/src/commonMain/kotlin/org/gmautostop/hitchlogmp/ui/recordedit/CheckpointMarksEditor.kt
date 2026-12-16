@@ -2,10 +2,14 @@ package org.gmautostop.hitchlogmp.ui.recordedit
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,24 +33,27 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -54,10 +61,17 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.PopupProperties
 import hitchlogmp.composeapp.generated.resources.*
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -74,7 +88,7 @@ import org.jetbrains.compose.resources.stringResource
 private data class MarkDraft(
     val participantId: String?,
     val rawNumber: String?,
-    val date: LocalDate?,
+    val dateText: String,
     val timeText: String,
     val restText: String,
     val partsText: String,
@@ -82,19 +96,21 @@ private data class MarkDraft(
     constructor(mark: CheckpointMark) : this(
         mark.participantId,
         mark.rawNumber,
-        mark.date,
+        mark.date?.let(dateFormat::format).orEmpty(),
         mark.time?.let(timeFormat::format).orEmpty(),
-        mark.restUsed?.asMarkRest().orEmpty(),
+        mark.restUsed?.asMarkRest()?.padStart(5, '0').orEmpty(),
         mark.restParts?.toString().orEmpty(),
     )
 
+    private val date get() = dateFormat.parseOrNull(formatMarkDate(dateText))
+    val dateInvalid get() = dateText.isNotBlank() && date == null
     private val time get() = parseFlexibleTime(timeText)
-    private val restMinutes get() = parseMarkRest(restText)
+    private val restMinutes get() = parseFlexibleTime(restText)?.let { it.hour * 60 + it.minute }
     private val restParts get() = partsText.toIntOrNull()?.takeIf { it >= 0 }
     val timeInvalid get() = timeText.isNotBlank() && time == null
     val restInvalid get() = restText.isNotBlank() && restMinutes == null
     val partsInvalid get() = partsText.isNotBlank() && restParts == null
-    val valid get() = !timeInvalid && !restInvalid && !partsInvalid
+    val valid get() = !dateInvalid && !timeInvalid && !restInvalid && !partsInvalid
 
     fun toMark(): CheckpointMark = CheckpointMark(
         participantId = participantId,
@@ -106,13 +122,39 @@ private data class MarkDraft(
     )
 }
 
-private fun parseMarkRest(value: String): Int? {
-    val parts = value.trim().split(':')
-    if (parts.size != 2) return null
-    val hours = parts[0].toLongOrNull()?.takeIf { it in 0..(Int.MAX_VALUE / 60) } ?: return null
-    val minutes = parts[1].toIntOrNull()?.takeIf { it in 0..59 } ?: return null
-    return (hours * 60 + minutes).takeIf { it <= Int.MAX_VALUE }?.toInt()
+private fun formatMarkDate(text: String): String =
+    if (text.all(Char::isDigit)) listOf(text.take(2), text.drop(2).take(2), text.drop(4))
+        .filter(String::isNotEmpty).joinToString(".") else text
+
+private val markTimeFormat = markFormat {
+    if (it.length == 4 && it.all(Char::isDigit)) it.take(2) + ":" + it.takeLast(2) else it
 }
+
+private fun markFormat(format: (String) -> String) = VisualTransformation { input ->
+    val formatted = format(input.text)
+    if (formatted == input.text) return@VisualTransformation TransformedText(input, OffsetMapping.Identity)
+    val positions = formatted.indices.filter { formatted[it].isDigit() }.takeLast(input.length)
+    TransformedText(AnnotatedString(formatted), object : OffsetMapping {
+        override fun originalToTransformed(offset: Int) = positions.getOrNull(offset) ?: formatted.length
+        override fun transformedToOriginal(offset: Int) = positions.count { it < offset }
+    })
+}
+
+private enum class MarkField { NUMBER, DATE, TIME, REST, PARTS }
+
+private class MarkFocus(count: Int) {
+    private val fields = List(count * MarkField.entries.size) { FocusRequester() }
+
+    fun modifier(card: Int, field: MarkField): Modifier {
+        val index = card * MarkField.entries.size + field.ordinal
+        return Modifier.focusRequester(fields[index]).focusProperties {
+            previous = fields.getOrNull(index - 1) ?: FocusRequester.Default
+            next = fields.getOrNull(index + 1) ?: FocusRequester.Default
+        }
+    }
+}
+
+private val nextNumber = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
 
 @Composable
 internal fun CheckpointMarksEditor(
@@ -124,12 +166,13 @@ internal fun CheckpointMarksEditor(
     onClose: () -> Unit,
     onDone: (List<CheckpointMark>) -> Unit,
 ) {
-    var drafts by remember { mutableStateOf(initialMarks.map(::MarkDraft)) }
+    var drafts by remember { mutableStateOf(initialMarks.ifEmpty { listOf(CheckpointMark()) }.map(::MarkDraft)) }
     var pickerIndex by remember { mutableStateOf<Int?>(null) }
     var dateIndex by remember { mutableStateOf<Int?>(null) }
     val available = remember(participants, ownParticipantId) {
         participants.filter { it.id != ownParticipantId && it.raceNumber != null }.sortedBy { it.raceNumber }
     }
+    val focus = remember(drafts.size) { MarkFocus(drafts.size) }
     val canFinish = drafts.all { it.valid }
     val done = { onDone(drafts.map(MarkDraft::toMark).filter { it != CheckpointMark() }) }
 
@@ -138,11 +181,7 @@ internal fun CheckpointMarksEditor(
             Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
                 .systemBarsPadding().imePadding(),
         ) {
-            HLTopBar(title, onNavigateUp = onClose, barHeight = 64.dp, actions = {
-                TextButton(onClick = done, enabled = canFinish) {
-                    Text(stringResource(Res.string.record_done))
-                }
-            })
+            HLTopBar(title, onNavigateUp = onClose, barHeight = 64.dp)
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -154,6 +193,8 @@ internal fun CheckpointMarksEditor(
                     }
 
                     MarkDraftCard(
+                        focus = focus,
+                        lastCard = index == drafts.lastIndex,
                         index = index,
                         draft = draft,
                         participants = available,
@@ -161,8 +202,18 @@ internal fun CheckpointMarksEditor(
                         today = today,
                         choosingParticipant = pickerIndex == index,
                         choosingDate = dateIndex == index,
-                        onParticipantMenu = { pickerIndex = if (it) index else null },
-                        onDateMenu = { dateIndex = if (it) index else null },
+                        onParticipantMenu = {
+                            if (it) {
+                                dateIndex = null
+                                pickerIndex = index
+                            } else if (pickerIndex == index) pickerIndex = null
+                        },
+                        onDateMenu = {
+                            if (it) {
+                                pickerIndex = null
+                                dateIndex = index
+                            } else if (dateIndex == index) dateIndex = null
+                        },
                         onChange = ::update,
                         onDelete = {
                             pickerIndex = null
@@ -173,7 +224,7 @@ internal fun CheckpointMarksEditor(
                 }
                 AddMarkButton { drafts += MarkDraft(CheckpointMark()) }
             }
-            HLSaveBar(stringResource(Res.string.record_done), enabled = canFinish, onClick = done)
+            HLSaveBar(stringResource(Res.string.save), enabled = canFinish, onClick = done)
         }
     }
 }
@@ -205,6 +256,8 @@ private fun AddMarkButton(onClick: () -> Unit) {
 
 @Composable
 private fun MarkDraftCard(
+    focus: MarkFocus,
+    lastCard: Boolean,
     index: Int,
     draft: MarkDraft,
     participants: List<PublicParticipant>,
@@ -222,7 +275,7 @@ private fun MarkDraftCard(
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface),
     ) {
-        Box {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
             Row(
                 Modifier.fillMaxWidth().height(52.dp).padding(start = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -234,18 +287,42 @@ private fun MarkDraftCard(
                 ) {
                     Text((index + 1).toString(), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelSmall)
                 }
-                Text(
-                    crewNumber?.let { stringResource(Res.string.record_crew_number, it) }
-                        ?: stringResource(Res.string.record_choose_participant),
-                    Modifier.weight(1f).clickable { onParticipantMenu(true) }.padding(vertical = 12.dp),
-                    color = MaterialTheme.colorScheme.primary,
+                val colors = MaterialTheme.colorScheme
+                val interaction = rememberMenuInteraction(onParticipantMenu)
+                BasicTextField(
+                    value = crewNumber.orEmpty(),
+                    onValueChange = { number ->
+                        onChange(draft.copy(participantId = null, rawNumber = number.ifBlank { null }))
+                    },
+                    modifier = Modifier.weight(1f).then(focus.modifier(index, MarkField.NUMBER))
+                        .onFocusChanged { onParticipantMenu(it.isFocused) }
+                        .padding(vertical = 12.dp),
+                    interactionSource = interaction,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.primary),
+                    cursorBrush = SolidColor(colors.primary),
+                    singleLine = true,
+                    keyboardOptions = nextNumber,
+                    decorationBox = { inner ->
+                        Box(Modifier.fillMaxWidth()) {
+                            if (crewNumber.isNullOrEmpty()) {
+                                Text(stringResource(Res.string.record_choose_participant), color = colors.primary)
+                            }
+                            Row {
+                                if (!crewNumber.isNullOrEmpty()) {
+                                    Text(stringResource(Res.string.record_crew_number, ""), color = colors.primary)
+                                }
+                                inner()
+                            }
+                        }
+                    },
                 )
                 IconButton(onClick = onDelete) {
                     Icon(Icons.Default.Delete, stringResource(Res.string.delete), tint = MaterialTheme.colorScheme.error)
                 }
             }
             MarkParticipantMenu(
-                expanded = choosingParticipant,
+                expanded = choosingParticipant && participants.isNotEmpty(),
+                modifier = Modifier.width(maxWidth),
                 participants = participants,
                 chosenIds = chosenIds,
                 onDismiss = { onParticipantMenu(false) },
@@ -256,57 +333,73 @@ private fun MarkDraftCard(
             )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerLow)
-        Row(Modifier.fillMaxWidth().height(56.dp)) {
-            Box(Modifier.weight(1f)) {
-                Row(
-                    Modifier.fillMaxSize().clickable { onDateMenu(true) }.padding(horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Default.DateRange, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Column {
-                        Text(
-                            stringResource(Res.string.record_mark_date),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            draft.date?.let(dateFormat::format) ?: stringResource(Res.string.record_mark_date_hint),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    }
-                }
-                DropdownMenu(expanded = choosingDate, onDismissRequest = { onDateMenu(false) }) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cardWidth = maxWidth
+            Row(Modifier.fillMaxWidth().height(56.dp)) {
+                MarkTextField(
+                    draft.dateText, { onChange(draft.copy(dateText = it)) },
+                    stringResource(Res.string.record_mark_date), stringResource(Res.string.record_mark_date_hint),
+                    Icons.Default.DateRange, draft.dateInvalid, Modifier.weight(1f),
+                    focusModifier = focus.modifier(index, MarkField.DATE),
+                    transformation = markFormat(::formatMarkDate),
+                    onDateMenu = onDateMenu,
+                )
+                MarkFieldDivider()
+                MarkTextField(
+                    draft.timeText, { onChange(draft.copy(timeText = it)) },
+                    stringResource(Res.string.record_mark_time), stringResource(Res.string.record_mark_time_hint),
+                    Icons.Default.Schedule, draft.timeInvalid, Modifier.weight(1f),
+                    focusModifier = focus.modifier(index, MarkField.TIME),
+                    transformation = markTimeFormat,
+                )
+            }
+            DropdownMenu(
+                expanded = choosingDate,
+                properties = PopupProperties(focusable = false),
+                onDismissRequest = { onDateMenu(false) },
+                modifier = Modifier.width(cardWidth),
+                shape = RoundedCornerShape(8.dp),
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val colors = MaterialTheme.colorScheme
                     listOf(today, today.minus(1, DateTimeUnit.DAY)).forEach { date ->
-                        DropdownMenuItem(
-                            text = { Text(dateFormat.format(date)) },
-                            onClick = {
-                                onChange(draft.copy(date = date))
-                                onDateMenu(false)
-                            },
-                        )
+                        Box(
+                            Modifier.weight(1f).height(44.dp).clip(CircleShape)
+                                .background(if (date == today) colors.primary else colors.surfaceContainerLow)
+                                .clickable {
+                                    onChange(draft.copy(dateText = dateFormat.format(date)))
+                                    onDateMenu(false)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                dateFormat.format(date),
+                                color = if (date == today) colors.onPrimary else colors.primary,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }
-            MarkFieldDivider()
-            MarkTextField(
-                draft.timeText, { onChange(draft.copy(timeText = it)) },
-                stringResource(Res.string.record_mark_time), stringResource(Res.string.record_mark_time_hint),
-                Icons.Default.Schedule, draft.timeInvalid, Modifier.weight(1f),
-            )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerLow)
         Row(Modifier.fillMaxWidth().height(56.dp)) {
             MarkTextField(
                 draft.restText, { onChange(draft.copy(restText = it)) },
-                stringResource(Res.string.record_mark_rest), stringResource(Res.string.record_mark_rest_hint),
+                stringResource(Res.string.record_mark_rest), stringResource(Res.string.record_mark_time_hint),
                 Icons.Default.Hotel, draft.restInvalid, Modifier.weight(1f),
+                focusModifier = focus.modifier(index, MarkField.REST),
+                transformation = markTimeFormat,
             )
             MarkFieldDivider()
             MarkTextField(
-                draft.partsText, { onChange(draft.copy(partsText = it)) },
+                draft.partsText, { onChange(draft.copy(partsText = it.filter(Char::isDigit))) },
                 stringResource(Res.string.record_mark_parts), "—",
-                null, draft.partsInvalid, Modifier.weight(1f),
+                null, draft.partsInvalid, Modifier.width(96.dp),
+                focusModifier = focus.modifier(index, MarkField.PARTS),
+                keyboard = if (lastCard) nextNumber.copy(imeAction = ImeAction.Done) else nextNumber,
             )
         }
     }
@@ -321,24 +414,36 @@ private fun MarkTextField(
     icon: ImageVector?,
     invalid: Boolean,
     modifier: Modifier,
+    focusModifier: Modifier,
+    keyboard: KeyboardOptions = nextNumber,
+    transformation: VisualTransformation = VisualTransformation.None,
+    onDateMenu: ((Boolean) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        modifier.fillMaxHeight().padding(horizontal = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodySmall, color = if (invalid) colors.error else colors.onSurfaceVariant)
-            BasicTextField(
-                value = text,
-                onValueChange = onChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (invalid) colors.error else colors.onSurface),
-                keyboardOptions = KeyboardOptions(keyboardType = if (icon == null) KeyboardType.Number else KeyboardType.Text),
-                cursorBrush = SolidColor(colors.primary),
-                decorationBox = { inner ->
+    BasicTextField(
+        modifier = modifier.fillMaxHeight().then(focusModifier)
+            .onFocusChanged { onDateMenu?.invoke(it.isFocused) },
+        interactionSource = onDateMenu?.let { rememberMenuInteraction(it) },
+        visualTransformation = transformation,
+        value = text,
+        onValueChange = onChange,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (invalid) colors.error else colors.onSurface),
+        keyboardOptions = keyboard,
+        cursorBrush = SolidColor(colors.primary),
+        decorationBox = { inner ->
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (invalid) colors.error else colors.onSurfaceVariant,
+                    )
                     Box(Modifier.fillMaxWidth()) {
                         if (text.isEmpty()) Text(
                             hint,
@@ -347,10 +452,10 @@ private fun MarkTextField(
                         )
                         inner()
                     }
-                },
-            )
-        }
-    }
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -359,42 +464,62 @@ private fun MarkFieldDivider() {
 }
 
 @Composable
+private fun rememberMenuInteraction(onMenu: (Boolean) -> Unit): MutableInteractionSource {
+    val source = remember { MutableInteractionSource() }
+    LaunchedEffect(source) {
+        source.interactions.collect { if (it is PressInteraction.Release) onMenu(true) }
+    }
+    return source
+}
+
+@Composable
 private fun MarkParticipantMenu(
     expanded: Boolean,
+    modifier: Modifier,
     participants: List<PublicParticipant>,
     chosenIds: Set<String>,
     onDismiss: () -> Unit,
     onSelect: (participantId: String?, rawNumber: String?) -> Unit,
 ) {
-    var manualNumber by remember(expanded) { mutableStateOf("") }
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 12.dp)) {
+    val colors = MaterialTheme.colorScheme
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = false),
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        containerColor = colors.surface,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             participants.chunked(4).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { crew ->
-                        val alreadyChosen = crew.id in chosenIds
-                        FilterChip(
-                            selected = alreadyChosen,
-                            onClick = { onSelect(crew.id, null) },
-                            label = { Text(stringResource(Res.string.record_crew_number, crew.raceNumber.toString())) },
-                            leadingIcon = if (alreadyChosen) ({
-                                Icon(Icons.Default.Check, null, Modifier.size(14.dp))
-                            }) else null,
-                        )
+                        val chosen = crew.id in chosenIds
+                        Box(Modifier.weight(1f).height(40.dp).alpha(if (chosen) 0.45f else 1f)) {
+                            Box(
+                                Modifier.fillMaxSize().clip(CircleShape).background(colors.surfaceContainerLow)
+                                    .clickable { onSelect(crew.id, null) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    stringResource(Res.string.record_crew_number, crew.raceNumber.toString()),
+                                    color = colors.primary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            if (chosen) Icon(
+                                Icons.Default.Check, null,
+                                Modifier.align(Alignment.TopEnd).padding(top = 1.dp, end = 1.dp).size(14.dp)
+                                    .background(colors.primary, CircleShape).padding(2.dp),
+                                tint = colors.onPrimary,
+                            )
+                        }
                     }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-            OutlinedTextField(
-                value = manualNumber,
-                onValueChange = { manualNumber = it },
-                placeholder = { Text(stringResource(Res.string.record_manual_number_hint)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-            )
-            TextButton(
-                onClick = { onSelect(null, manualNumber.trim()) },
-                enabled = manualNumber.isNotBlank(),
-            ) { Text(stringResource(Res.string.record_done)) }
         }
     }
 }

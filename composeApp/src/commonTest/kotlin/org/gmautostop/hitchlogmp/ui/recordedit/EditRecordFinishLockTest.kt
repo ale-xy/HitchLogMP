@@ -143,11 +143,13 @@ class EditRecordFinishLockTest {
         assertEquals(AppError.RaceChronicleFinished, vm.uiState.value.error)
 
         vm.updateMarks(emptyList())
+        vm.updateText("Новый комментарий")
         vm.adjustTime(1)
         vm.save()
         runCurrent()
         val saved = repository.saved.single()
         assertEquals(LocalTime(18, 1), saved.time.time)
+        assertEquals("Новый комментарий", saved.text)
         assertNull(saved.checkpointId)
     }
 

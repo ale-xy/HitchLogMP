@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material3.DropdownMenu
@@ -237,7 +236,7 @@ private fun HitchLog(
                 onNavigateUp = navigateUp,
                 barHeight = if (chronicleLocked) 64.dp else 56.dp,
                 actions = {
-                    if (!chronicleLocked) ChronicleHistoryAction(isEmpty, false, navigateToLogHistory)
+                    if (!chronicleLocked) ChronicleHistoryAction(isEmpty, navigateToLogHistory)
 
                     // Export icon with menu
                     Box {
@@ -289,7 +288,7 @@ private fun HitchLog(
                             )
                         }
                     }
-                    if (chronicleLocked) ChronicleHistoryAction(isEmpty, true, navigateToLogHistory)
+                    if (chronicleLocked) ChronicleHistoryAction(isEmpty, navigateToLogHistory)
                 }
             )
         }
@@ -425,10 +424,10 @@ private fun HitchLog(
 }
 
 @Composable
-private fun ChronicleHistoryAction(isEmpty: Boolean, locked: Boolean, onClick: () -> Unit) {
+private fun ChronicleHistoryAction(isEmpty: Boolean, onClick: () -> Unit) {
     IconButton(onClick = onClick, enabled = !isEmpty) {
         Icon(
-            imageVector = if (locked) Icons.Default.MoreVert else Icons.Default.History,
+            imageVector = Icons.Default.History,
             contentDescription = stringResource(Res.string.history_menu),
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isEmpty) 0.38f else 1f),
         )

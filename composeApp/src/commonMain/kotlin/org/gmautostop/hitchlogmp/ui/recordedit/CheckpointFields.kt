@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.race_checkpoint_title
 import hitchlogmp.composeapp.generated.resources.record_checkpoint_floating
@@ -46,7 +48,7 @@ import org.gmautostop.hitchlogmp.ui.designsystem.components.HLBottomSheet
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun CheckpointField(checkpoint: Checkpoint?, onClick: () -> Unit) {
+internal fun CheckpointField(checkpoint: Checkpoint?, onClick: (() -> Unit)?) {
     RaceRecordField(
         leading = {
             if (checkpoint == null) {
@@ -62,10 +64,17 @@ internal fun CheckpointField(checkpoint: Checkpoint?, onClick: () -> Unit) {
             if (checkpoint == null) stringResource(Res.string.record_choose_checkpoint)
             else stringResource(Res.string.race_checkpoint_title, checkpoint.code),
             style = MaterialTheme.typography.bodyLarge,
+            fontSize = 18.sp,
             color = if (checkpoint == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
         )
         if (checkpoint != null && checkpoint.description.isNotBlank()) {
-            Text(checkpoint.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                checkpoint.description,
+                style = MaterialTheme.typography.bodyMedium,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -77,7 +86,7 @@ internal fun CheckpointShortcuts(checkpoints: List<Checkpoint>, onSelect: (Strin
         Modifier.fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         checkpoints.forEach { checkpoint ->
@@ -89,7 +98,7 @@ internal fun CheckpointShortcuts(checkpoints: List<Checkpoint>, onSelect: (Strin
                         else Modifier.background(MaterialTheme.colorScheme.primaryContainer)
                     )
                     .clickable(role = Role.Button) { onSelect(checkpoint.id) }
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -100,6 +109,7 @@ internal fun CheckpointShortcuts(checkpoints: List<Checkpoint>, onSelect: (Strin
             }
         }
     }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
@@ -151,7 +161,7 @@ private fun CheckpointSectionLabel(text: String) {
 private fun CheckpointOption(checkpoint: Checkpoint, selected: Boolean, later: Boolean, onSelect: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onSelect)
-            .heightIn(min = 68.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+            .heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -186,11 +196,12 @@ private fun CheckpointCodeBadge(checkpoint: Checkpoint, muted: Boolean = false) 
     val floating = checkpoint.groupInfo().isFloating
     val colors = MaterialTheme.colorScheme
     Box(
-        Modifier.size(36.dp).clip(CircleShape)
+        Modifier.widthIn(min = 40.dp).height(40.dp).clip(CircleShape)
             .then(
                 if (floating) Modifier.border(1.dp, colors.outline, CircleShape)
                 else Modifier.background(if (muted) colors.surfaceContainerHigh else colors.primaryContainer)
-            ),
+            )
+            .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
