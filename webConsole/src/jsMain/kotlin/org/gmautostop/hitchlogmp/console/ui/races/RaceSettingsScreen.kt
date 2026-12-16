@@ -9,6 +9,7 @@ import mui.material.Alert
 import mui.material.AlertTitle
 import mui.material.Avatar
 import mui.material.Box
+import org.gmautostop.hitchlogmp.domain.model.race.RacePhase
 import mui.material.Button
 import mui.material.ButtonColor
 import mui.material.ButtonVariant
@@ -92,7 +93,9 @@ val RaceSettingsScreen = FC<RaceSettingsScreenProps> { props ->
             RaceNavigation.create {
                 raceId = v.raceId
                 number = v.number
-                showChronicles = v.arbiters.any { it.uid == props.userId }
+                showChronicles = !v.deleting &&
+                    v.phase !in setOf(RacePhase.CANCELLING, RacePhase.CANCELLED) &&
+                    v.arbiters.any { it.uid == props.userId }
                 showPublicPage = v.publicPage
                 name = v.name
                 caption = listOfNotNull(v.startDate, Strings.phase(v.phase)).joinToString(" · ")
@@ -272,7 +275,19 @@ private val SettingsSections = FC<SectionsProps> { props ->
             }
         }
 
-        // ----- delete -----
+        if (view.canCancel) {
+            Button {
+                variant = ButtonVariant.outlined
+                color = ButtonColor.error
+                disabled = busy
+                onClick = { store.requestCancellation() }
+                if (view.phase == RacePhase.CANCELLING) {
+                    +Strings.resumeCancellation
+                } else {
+                    +Strings.cancelRace
+                }
+            }
+        }
         if (view.canDelete) {
             Paper {
                 variant = PaperVariant.outlined
@@ -288,7 +303,7 @@ private val SettingsSections = FC<SectionsProps> { props ->
                     }
                     Typography {
                         sx { flexGrow = number(1.0); fontSize = 15.px }
-                        +Strings.deleteDraft
+                        if (view.deleting) +Strings.resumeRaceDeletion else +Strings.deleteDraft
                     }
                     Button {
                         variant = ButtonVariant.outlined

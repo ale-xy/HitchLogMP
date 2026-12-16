@@ -18,6 +18,7 @@ import org.gmautostop.hitchlogmp.domain.model.race.PublicRaceInfo
 import org.gmautostop.hitchlogmp.domain.model.race.PublicRaceSnapshot
 import org.gmautostop.hitchlogmp.domain.model.race.RACE_TIME_ZONE
 import org.gmautostop.hitchlogmp.domain.model.race.Race
+import org.gmautostop.hitchlogmp.domain.model.race.RaceCancellation
 import org.gmautostop.hitchlogmp.domain.model.race.RaceKind
 import org.gmautostop.hitchlogmp.domain.model.race.RaceMembership
 import org.gmautostop.hitchlogmp.domain.model.race.RaceStatus
@@ -131,6 +132,7 @@ internal data class FirestoreRace(
     val legend: FirestoreLegend = FirestoreLegend(),
     /** True while the race is being deleted; hides it from lists until cleanup finishes. */
     val deleting: Boolean = false,
+    val cancellation: String? = null,
     /** Optimistic fence for writes that rebuild the public snapshot. Older documents read as 0. */
     val snapshotVersion: Int = 0,
     /** Lease owner while publicParticipants is replaced in multiple batches. */
@@ -170,6 +172,7 @@ internal data class FirestoreRace(
         participantsPublishedAt = participantsPublishedAt?.toKotlinInstant(),
         legend = legend.toLegend(),
         deleting = deleting,
+        cancellation = RaceCancellation.entries.firstOrNull { it.name == cancellation },
     )
 }
 

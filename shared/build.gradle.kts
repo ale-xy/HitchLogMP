@@ -62,6 +62,7 @@ kotlin {
             api(libs.koin.core)
 
             implementation(libs.gitlive.firebase.auth)
+            implementation(libs.gitlive.firebase.functions)
             implementation(libs.logging)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.multiplatform.settings.no.arg)

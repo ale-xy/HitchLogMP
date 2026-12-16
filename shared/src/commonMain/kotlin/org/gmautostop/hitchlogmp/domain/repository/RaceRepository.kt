@@ -53,6 +53,8 @@ interface RaceRepository {
     fun setRaceStatus(raceId: String, status: RaceStatus): Flow<Response<Unit>>
 
     /** Creator: deletes a DRAFT race with its checkpoints and participants. */
+    fun linkedChronicleCount(raceId: String): Flow<Response<Int>>
+    fun cancelRace(raceId: String): Flow<Response<Unit>>
     fun deleteRace(raceId: String): Flow<Response<Unit>>
 
     /**

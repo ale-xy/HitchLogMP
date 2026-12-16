@@ -21,7 +21,7 @@ const RACE_PAGE_SIZE = 50;
 
 function canPublishRace(race: DocumentSnapshot): boolean {
   const status: unknown = race.get("status");
-  return race.exists && race.get("deleting") !== true && (status === "PUBLISHED" || status === "CLOSED");
+  return race.exists && race.get("deleting") !== true && !race.get("cancellation") && (status === "PUBLISHED" || status === "CLOSED");
 }
 
 function raceDeadline(race: DocumentSnapshot, crews: QueryDocumentSnapshot[]): Timestamp | null {
@@ -174,7 +174,7 @@ export async function publishDueRaceChronicles(db: Firestore, now = Timestamp.no
   let page = await races.get();
   while (!page.empty) {
     for (const race of page.docs) {
-      if (race.get("chroniclesPublishedAt") || race.get("deleting") === true) continue;
+      if (race.get("chroniclesPublishedAt") || race.get("deleting") === true || race.get("cancellation")) continue;
       const explicit: unknown = race.get("chroniclesPublicAt");
       if (explicit instanceof Timestamp && !deadlineHasPassed(explicit, now)) continue;
       try {
@@ -203,7 +203,7 @@ export async function republishChronicle(race: DocumentReference, participantId:
 
   return race.firestore.runTransaction(async (tx) => {
     const latest = await tx.get(race);
-    if (latest.get("chroniclesPublishedRunId") !== runId) return "not-published";
+    if (!canPublishRace(latest) || latest.get("chroniclesPublishedRunId") !== runId) return "not-published";
     const published = race.collection(COLLECTION).doc(participantId);
     if (!snapshot) {
       tx.delete(published);

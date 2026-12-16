@@ -68,16 +68,27 @@ val RaceSettingsDialogs = FC<RaceSettingsDialogsProps> { props ->
         }
     }
 
-    // «Удалить черновик «…»?» (design: RaceDeleteDialog, m-RaceDialog).
+    val lifecycle = dialog as? SettingsDialog.Lifecycle
     Dialog {
-        open = dialog == SettingsDialog.Delete
+        open = lifecycle != null
         onClose = { _, _ -> store.closeDialog() }
         maxWidth = "xs"
         fullWidth = true
-        if (dialog == SettingsDialog.Delete && view != null) {
-            DialogTitle { +Strings.deleteDialogTitle(Strings.raceTitle(view.number, view.name)) }
+        if (lifecycle != null && view != null) {
+            val title = Strings.raceTitle(view.number, view.name)
+            DialogTitle {
+                if (lifecycle.cancel) +Strings.cancelRaceTitle(title) else +Strings.deleteDialogTitle(title)
+            }
             DialogContent {
-                DialogContentText { +Strings.deleteDialogText }
+                DialogContentText {
+                    +Strings.linkedChronicles(lifecycle.count)
+                    +" "
+                    when {
+                        lifecycle.cancel -> +Strings.cancelRaceText
+                        lifecycle.count == 0 -> +Strings.deleteDialogText
+                        else -> +Strings.deleteRaceWithChronicles
+                    }
+                }
             }
             DialogActions {
                 Button {
@@ -87,9 +98,9 @@ val RaceSettingsDialogs = FC<RaceSettingsDialogsProps> { props ->
                 }
                 Button {
                     color = ButtonColor.error
-                    disabled = busy
-                    onClick = { store.confirmDelete() }
-                    +Strings.delete
+                    disabled = busy || (!lifecycle.cancel && lifecycle.count != 0)
+                    onClick = { if (lifecycle.cancel) store.confirmCancellation() else store.confirmDelete() }
+                    if (lifecycle.cancel) +Strings.cancelRace else +Strings.delete
                 }
             }
         }

@@ -110,6 +110,8 @@ object Strings {
         RacePhase.RUNNING -> "Идёт"
         RacePhase.JUDGING -> "Судейство"
         RacePhase.CLOSED -> "Завершена"
+        RacePhase.CANCELLING -> "Отмена гонки"
+        RacePhase.CANCELLED -> "Отменена"
     }
 
     // New race (design: NewRace, m-NewRace)
@@ -160,9 +162,16 @@ object Strings {
     const val removeArbiter = "Убрать арбитра"
     const val addArbiter = "Добавить арбитра"
     const val deleteSection = "Удаление"
-    const val deleteDraft = "Удалить черновик гонки"
+    const val deleteDraft = "Удалить гонку"
+    const val cancelRace = "Отменить гонку"
+    const val resumeCancellation = "Продолжить отмену"
+    const val resumeRaceDeletion = "Продолжить удаление"
+    fun cancelRaceTitle(raceTitle: String) = "Отменить «$raceTitle»?"
+    fun linkedChronicles(count: Int) = "Привязанных хроник — $count."
+    const val cancelRaceText = "Публичная страница и судейство будут закрыты. Хроники вместе с записями и историей вернутся владельцам."
+    const val deleteRaceWithChronicles = "Сначала отмените гонку, чтобы вернуть хроники владельцам."
     const val delete = "Удалить"
-    fun deleteDialogTitle(raceTitle: String) = "Удалить черновик «$raceTitle»?"
+    fun deleteDialogTitle(raceTitle: String) = "Удалить «$raceTitle»?"
     const val deleteDialogText = "Легенда и участники будут удалены."
 
     // Legend (design: Legend, LegendEdit, LegendNew, LegendDialog, LegendText; phone: m-Legend, m-LegendEdit, m-LegendNew, m-LegendDialog, m-LegendText)

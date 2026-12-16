@@ -15,7 +15,7 @@ enum class RaceKind { SOLO, PAIR, TEAM }
 enum class RaceStatus { DRAFT, PUBLISHED, CLOSED }
 
 /** Status shown to people: stored [RaceStatus] plus the phases derived from time. */
-enum class RacePhase { DRAFT, PUBLISHED, RUNNING, JUDGING, CLOSED }
+enum class RacePhase { DRAFT, PUBLISHED, RUNNING, JUDGING, CLOSED, CANCELLING, CANCELLED }
 
 /**
  * A race (`races/{raceId}`). [startAt] and [controlEndsAt] are moments: the start, and the end of
@@ -44,6 +44,7 @@ data class Race(
     val legend: Legend = Legend(),
     /** True while the race is being deleted; hides it from lists until cleanup finishes. */
     val deleting: Boolean = false,
+    val cancellation: RaceCancellation? = null,
 ) {
     val displayNumber: Int? get() = displayNumberFromName(name)
     val publicArbiters: List<ArbiterInfo> get() = arbiters.mapNotNull { arbiterInfo[it] }
@@ -51,6 +52,8 @@ data class Race(
     fun isManager(uid: String): Boolean = uid == createdBy || uid in arbiters
     fun isArbiter(uid: String): Boolean = uid in arbiters
 }
+
+enum class RaceCancellation { IN_PROGRESS, COMPLETED }
 
 private val raceNumberPattern = Regex("[0-9]+")
 

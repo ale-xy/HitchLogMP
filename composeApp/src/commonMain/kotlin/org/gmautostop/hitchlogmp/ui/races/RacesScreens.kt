@@ -130,7 +130,7 @@ private fun RaceStatusBadge(phase: RacePhase) {
         RacePhase.DRAFT -> Triple(Icons.Default.Flag, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
         RacePhase.PUBLISHED -> Triple(Icons.Default.Flag, Color(0xFFFFF0A0), Color(0xFF1A1400))
         RacePhase.RUNNING -> Triple(Icons.Default.Timer, Color(0xFFD9E2FF), Color(0xFF001258))
-        RacePhase.JUDGING, RacePhase.CLOSED -> Triple(Icons.Default.Flag, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+        RacePhase.JUDGING, RacePhase.CLOSED, RacePhase.CANCELLING, RacePhase.CANCELLED -> Triple(Icons.Default.Flag, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
     }
     HLStatusBadge(icon, stringResource(raceStatusResource(phase)), background, foreground)
 }
@@ -196,7 +196,14 @@ private fun RaceScreen(
                 Column(Modifier.fillMaxSize().padding(padding)) {
                     HLTopBar(title = title, subtitle = route?.let { "$it · $status" } ?: status, onNavigateUp = onBack)
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        MyCrewCard(d.header.participantNumber, d.crew, d.raceLog, d.hasCheckedRaceLogs, onOpenLinkSheet, onOpenLog)
+                        MyCrewCard(
+                            d.header.participantNumber,
+                            d.crew,
+                            d.raceLog,
+                            d.hasCheckedRaceLogs && d.race?.cancellation == null,
+                            onOpenLinkSheet,
+                            onOpenLog,
+                        )
                         TabRow(selectedTabIndex = d.tab.ordinal) {
                             Tab(d.tab == RaceTab.LEGEND, { onSelectTab(RaceTab.LEGEND) }, text = { Text(stringResource(Res.string.race_tab_legend), style = RaceText.tab) })
                             Tab(d.tab == RaceTab.PARTICIPANTS, { onSelectTab(RaceTab.PARTICIPANTS) }, text = { Text(stringResource(Res.string.race_tab_participants), style = RaceText.tab) })
@@ -515,4 +522,6 @@ private fun raceStatusResource(phase: RacePhase): StringResource = when (phase) 
     RacePhase.RUNNING -> Res.string.race_status_running
     RacePhase.JUDGING -> Res.string.race_status_judging
     RacePhase.CLOSED -> Res.string.race_status_closed
+    RacePhase.CANCELLING -> Res.string.race_status_cancelling
+    RacePhase.CANCELLED -> Res.string.race_status_cancelled
 }
