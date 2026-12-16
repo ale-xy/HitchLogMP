@@ -606,6 +606,7 @@ private fun HitchLogScreenPreview(
                         snackbarHostState = remember { SnackbarHostState() },
                         onToggleRest = {},
                         onExport = {},
+                        onOpenSharing = null,
                     )
                 }
             }
