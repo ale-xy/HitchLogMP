@@ -144,7 +144,11 @@ internal fun MarksSummaryField(marks: List<CheckpointMark>, participants: List<P
         trailing = Icons.Default.ChevronRight.takeIf { onClick != null },
         onClick = onClick,
     ) {
-        Text(stringResource(Res.string.record_marks), style = MaterialTheme.typography.bodyLarge)
+        Text(
+            stringResource(Res.string.record_marks).uppercase(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         if (marks.isEmpty()) {
             Text(stringResource(Res.string.record_marks_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -178,7 +182,7 @@ internal fun markRestSummary(mark: CheckpointMark): String? {
 }
 
 @Composable
-private fun RaceRecordField(
+internal fun RaceRecordField(
     leading: @Composable () -> Unit,
     trailing: ImageVector?,
     onClick: (() -> Unit)? = null,

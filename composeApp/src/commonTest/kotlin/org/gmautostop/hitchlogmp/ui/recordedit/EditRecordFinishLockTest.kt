@@ -204,6 +204,72 @@ class EditRecordFinishLockTest {
         assertNull(vm.uiState.value.error)
     }
 
+    @Test
+    fun checkpointSuggestionsFollowRaceProgressAndLaterPointsStillSave() = verifyEditor(
+        raceId = "race",
+        existing = null,
+        itemType = HitchLogRecordType.CHECKPOINT,
+        checkpoints = listOf(
+            Checkpoint(id = "1", code = "1"),
+            Checkpoint(id = "2a", code = "2А"),
+            Checkpoint(id = "2b", code = "2Б"),
+            Checkpoint(id = "floating", code = "А"),
+            Checkpoint(id = "finish", code = FINISH_CODE),
+        ),
+    ) { vm, repository ->
+        assertEquals(listOf("1", "2a", "2b", "floating"), vm.uiState.value.checkpoints.map { it.id })
+        assertEquals(listOf("1", "floating"), vm.uiState.value.suggestedCheckpoints.map { it.id })
+
+        vm.selectCheckpoint("finish")
+        assertNull(vm.uiState.value.record.checkpointId)
+        vm.selectCheckpoint("2b")
+        val mark = CheckpointMark(rawNumber = "7", time = LocalTime(9, 0))
+        vm.updateText("Марку записали")
+        vm.updateMarks(listOf(mark))
+
+        repository.records.value = Response.Success(
+            listOf(lift.copy(type = HitchLogRecordType.CHECKPOINT, checkpointId = "1")),
+        )
+        runCurrent()
+        assertEquals(listOf("2a", "2b", "floating"), vm.uiState.value.suggestedCheckpoints.map { it.id })
+        assertEquals("2b", vm.uiState.value.record.checkpointId)
+
+        vm.save()
+        runCurrent()
+        val saved = repository.saved.single()
+        assertEquals("2b", saved.checkpointId)
+        assertEquals("Марку записали", saved.text)
+        assertEquals(listOf(mark), saved.marks)
+    }
+
+    @Test
+    fun existingTextOnlyCheckpointCanBeEditedWithoutChangingItsReference() = verifyEditor(
+        raceId = "race",
+        existing = lift.copy(type = HitchLogRecordType.CHECKPOINT, text = "Переправа"),
+        checkpoints = listOf(Checkpoint(id = "1", code = "1")),
+    ) { vm, repository ->
+        vm.adjustTime(1)
+        vm.save()
+        runCurrent()
+        val saved = repository.saved.single()
+        assertEquals("Переправа", saved.text)
+        assertNull(saved.checkpointId)
+    }
+
+    @Test
+    fun personalCheckpointDoesNotUseRaceLegend() = verifyEditor(
+        raceId = "",
+        existing = lift.copy(type = HitchLogRecordType.CHECKPOINT, text = "КП у моста"),
+        checkpoints = listOf(Checkpoint(id = "1", code = "1")),
+    ) { vm, repository ->
+        assertTrue(vm.uiState.value.checkpoints.isEmpty())
+        vm.selectCheckpoint("1")
+        vm.save()
+        runCurrent()
+        assertEquals("КП у моста", repository.saved.single().text)
+        assertNull(repository.saved.single().checkpointId)
+    }
+
     private fun verifyEditor(
         raceId: String,
         existing: HitchLogRecord? = lift,

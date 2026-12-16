@@ -43,6 +43,8 @@ import hitchlogmp.composeapp.generated.resources.race_chronicle_finished
 import hitchlogmp.composeapp.generated.resources.race_chronicle_published
 import hitchlogmp.composeapp.generated.resources.record_waiting_for_sync
 import hitchlogmp.composeapp.generated.resources.race_finish_mode_unavailable
+import hitchlogmp.composeapp.generated.resources.race_checkpoint_title
+import hitchlogmp.composeapp.generated.resources.checkpoint
 import hitchlogmp.composeapp.generated.resources.finish
 import hitchlogmp.composeapp.generated.resources.record_race_comment
 import hitchlogmp.composeapp.generated.resources.save
@@ -75,7 +77,7 @@ fun EditRecordScreen(
     
     LaunchedEffect(uiState.isLoading, uiState.canEditFields) {
         val raceEditor = uiState.raceId.isNotBlank() && uiState.record.type in setOf(
-            HitchLogRecordType.FINISH, HitchLogRecordType.MEET,
+            HitchLogRecordType.FINISH, HitchLogRecordType.MEET, HitchLogRecordType.CHECKPOINT,
         )
         if (!uiState.isLoading && !raceEditor && uiState.canEditFields) focusRequester.requestFocus()
     }
@@ -105,12 +107,16 @@ private fun EditRecordContent(
     val raceFinish = state.raceId.isNotBlank() && state.record.type == HitchLogRecordType.FINISH
     val raceMeeting = state.raceId.isNotBlank() && state.record.type == HitchLogRecordType.MEET
     val canEditRecordDetails = state.canEditFields && !state.isWriting
-    val showsMarks = raceFinish && state.finishMode == FinishMode.CHECKPOINT
+    val raceCheckpoint = state.raceId.isNotBlank() && state.record.type == HitchLogRecordType.CHECKPOINT
+    val selectedCheckpoint = state.checkpoints.firstOrNull { it.id == state.record.checkpointId }
+    val showsMarks = raceCheckpoint || (raceFinish && state.finishMode == FinishMode.CHECKPOINT)
+    var checkpointSheetOpen by remember { mutableStateOf(false) }
     var meetingSheetOpen by remember { mutableStateOf(false) }
     var marksEditorOpen by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     LaunchedEffect(canEditRecordDetails) {
         if (!canEditRecordDetails) {
+            checkpointSheetOpen = false
             meetingSheetOpen = false
             marksEditorOpen = false
             focusManager.clearFocus()
@@ -136,7 +142,7 @@ private fun EditRecordContent(
                 title = title,
                 onNavigateUp = onClose,
                 navigationIcon = Icons.Default.Close,
-                barHeight = if (raceFinish || raceMeeting) 64.dp else 56.dp,
+                barHeight = if (raceFinish || raceMeeting || raceCheckpoint) 64.dp else 56.dp,
                 actions = {
                     if (isEditMode && state.record.edited) {
                         IconButton(onClick = onHistory) {
@@ -233,6 +239,15 @@ private fun EditRecordContent(
                         state.finishCheckpoint?.let { FinishLegendRow(it) }
                     }
 
+                    if (raceCheckpoint) {
+                        CheckpointField(selectedCheckpoint, onClick = if (canEditRecordDetails) {
+                            { checkpointSheetOpen = true }
+                        } else null)
+                        if (selectedCheckpoint == null && canEditRecordDetails) {
+                            CheckpointShortcuts(state.suggestedCheckpoints, callbacks::selectCheckpoint)
+                        }
+                    }
+
                     if (showsMarks) {
                         MarksSummaryField(
                             state.record.marks, state.publishedParticipants,
@@ -241,7 +256,7 @@ private fun EditRecordContent(
                     }
                     NoteFieldRow(
                         placeholder = stringResource(
-                            if (raceFinish || raceMeeting) Res.string.record_race_comment
+                            if (raceFinish || raceMeeting || raceCheckpoint) Res.string.record_race_comment
                             else recordFieldLabel(state.record.type)
                         ),
                         text = state.record.text,
@@ -250,7 +265,7 @@ private fun EditRecordContent(
                         modifier = Modifier.fillMaxWidth(),
                         readOnly = !canEditRecordDetails,
                     )
-                    
+
                     // Bottom padding to ensure content can scroll above keyboard
                     Spacer(modifier = Modifier.height(HLSpacing.xxxl))
                 }
@@ -281,6 +296,18 @@ private fun EditRecordContent(
             }
         }
         
+        if (checkpointSheetOpen && canEditRecordDetails) {
+            CheckpointPickerSheet(
+                checkpoints = state.checkpoints,
+                suggested = state.suggestedCheckpoints,
+                selectedId = state.record.checkpointId,
+                onDismiss = { checkpointSheetOpen = false },
+                onSelect = { id ->
+                    callbacks.selectCheckpoint(id)
+                    checkpointSheetOpen = false
+                },
+            )
+        }
         if (meetingSheetOpen && canEditRecordDetails) {
             MeetingParticipantSheet(
                 participants = state.publishedParticipants.filterNot { it.id == state.ownParticipantId },
@@ -294,7 +321,11 @@ private fun EditRecordContent(
         }
         if (marksEditorOpen && showsMarks && canEditRecordDetails) {
             CheckpointMarksEditor(
-                title = stringResource(Res.string.finish),
+                title = when {
+                    raceFinish -> stringResource(Res.string.finish)
+                    selectedCheckpoint != null -> stringResource(Res.string.race_checkpoint_title, selectedCheckpoint.code)
+                    else -> stringResource(Res.string.checkpoint)
+                },
                 initialMarks = state.record.marks,
                 participants = state.publishedParticipants,
                 ownParticipantId = state.ownParticipantId,

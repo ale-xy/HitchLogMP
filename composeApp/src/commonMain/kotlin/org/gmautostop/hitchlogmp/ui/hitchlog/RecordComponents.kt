@@ -47,6 +47,8 @@ import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLTypography
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.recordChipColors
 import org.gmautostop.hitchlogmp.ui.recordedit.markSummaryText
+import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
+import hitchlogmp.composeapp.generated.resources.race_checkpoint_title
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -60,6 +62,7 @@ fun RecordGroupCard(
     chronicleLocked: Boolean = false,
     chroniclesPublished: Boolean = false,
     finishDescription: String? = null,
+    checkpointsById: Map<String, Checkpoint> = emptyMap(),
     markCrewNumbers: Map<String, String> = emptyMap(),
     editRecord: (String) -> Unit,
 ) {
@@ -78,6 +81,9 @@ fun RecordGroupCard(
                 locked = chroniclesPublished || (chronicleLocked && record.type != HitchLogRecordType.FINISH),
                 editableFinish = chronicleLocked && !chroniclesPublished && record.type == HitchLogRecordType.FINISH,
                 finishDescription = finishDescription,
+                checkpoint = if (record.type == HitchLogRecordType.CHECKPOINT) {
+                    record.checkpointId?.let(checkpointsById::get)
+                } else null,
                 markCrewNumbers = markCrewNumbers,
                 onClick = { editRecord(record.id) },
             )
@@ -92,12 +98,14 @@ internal fun RecordItem(
     locked: Boolean = false,
     editableFinish: Boolean = false,
     finishDescription: String? = null,
+    checkpoint: Checkpoint? = null,
     markCrewNumbers: Map<String, String> = emptyMap(),
     onClick: () -> Unit,
 ) {
     val recordTypeUi = record.type.toUi()
     val chipColors = recordChipColors(recordTypeUi.color, recordTypeUi.end)
-    val label = stringResource(record.type.toStringResource())
+    val label = if (checkpoint == null) stringResource(record.type.toStringResource())
+    else stringResource(Res.string.race_checkpoint_title, checkpoint.code)
 
     Column(
         Modifier
@@ -150,7 +158,8 @@ internal fun RecordItem(
                         }
                     }
                 }
-                val description = finishDescription?.takeIf { record.type == HitchLogRecordType.FINISH && it.isNotBlank() }
+                val description = checkpoint?.description?.takeIf(String::isNotBlank)
+                    ?: finishDescription?.takeIf { record.type == HitchLogRecordType.FINISH && it.isNotBlank() }
                 if (description != null && description.trim() != record.text.trim()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -161,7 +170,7 @@ internal fun RecordItem(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (record.type == HitchLogRecordType.FINISH) record.marks.forEach { mark ->
+                if (record.type == HitchLogRecordType.FINISH || record.type == HitchLogRecordType.CHECKPOINT) record.marks.forEach { mark ->
                     val summary = markSummaryText(mark, mark.participantId?.let(markCrewNumbers::get))
                     if (summary.isNotBlank()) {
                         Text(
