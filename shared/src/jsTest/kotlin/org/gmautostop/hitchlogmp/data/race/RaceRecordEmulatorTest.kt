@@ -16,6 +16,7 @@ import org.gmautostop.hitchlogmp.domain.model.ChangeType
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.loadTimeZoneDatabase
+import kotlin.time.Clock
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -111,7 +112,7 @@ class RaceRecordEmulatorTest {
     }
 
     @Test
-    fun rejectedQueuedEditLeavesNeitherChangeNorHistory() = raceEmulatorTest {
+    fun publicationRejectsQueuedEditAndLeavesHistoryUnchanged() = raceEmulatorTest {
         val crew = linkedCrew()
         val logId = crew.leader.races.createRaceLog(storedRace(crew.raceId), crew.participant).success()
         crew.leader.records.addRecord(logId, record).success()
@@ -122,7 +123,7 @@ class RaceRecordEmulatorTest {
                 val stored = crew.partner.firestore.collection(path).get(Source.CACHE).documents.single()
                 crew.partner.firestore.disableNetwork()
                 val cached = crew.partner.records.getRecord(logId, stored.id).success()
-                val changed = cached.copy(text = "Правка после отвязки")
+                val changed = cached.copy(text = "Офлайн-правка до публикации")
                 val pending = this@writes.async { crew.partner.records.updateRecord(logId, changed).failure() }
                 crew.partner.firestore.document("$path/${stored.id}").snapshots.first {
                     it.exists && it.data<FirestoreHitchLogRecord>().text == changed.text
@@ -131,7 +132,10 @@ class RaceRecordEmulatorTest {
                 stored.id to pending
             }
 
-            crew.organizer.races.unlinkMember(crew.raceId, crew.participant.id, crew.participant.memberId(1)).success()
+            // Apply the publication marker while the writer is still offline.
+            admin.document("races/${crew.raceId}").updateFields {
+                "chroniclesPublishedAt" to Clock.System.now().toFirestoreTimestamp()
+            }
             crew.partner.firestore.enableNetwork()
             assertTrue(edit.await().isPermissionDenied())
 
