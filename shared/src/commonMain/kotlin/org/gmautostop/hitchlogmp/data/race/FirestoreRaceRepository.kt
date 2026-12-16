@@ -489,11 +489,11 @@ internal class FirestoreRaceRepository(
                 val snapshot = get(memberRef)
                 memberRef to (if (snapshot.exists) snapshot.data<FirestoreRaceMember>() else null)
             }
-            if (removed.isNotEmpty()) {
-                val chronicle = readCrewChronicle(raceId, id)
-                syncAccountNames(raceId, toStore)
-                updateCrewChronicle(chronicle, toStore.memberUids)
-            }
+            val chronicle = if (stored != null && stored.memberUids != toStore.memberUids) {
+                readCrewChronicle(raceId, id)
+            } else null
+            if (removed.isNotEmpty()) syncAccountNames(raceId, toStore)
+            updateCrewChronicle(chronicle, toStore.memberUids)
             val reservationsReady = !snapshot.exists || snapshot.data<FirestoreParticipant>().chronicleReservationsReady
             set(ref, FirestoreParticipant(toStore, reservationsReady))
             memberships.values.forEach { (memberRef, membership) ->

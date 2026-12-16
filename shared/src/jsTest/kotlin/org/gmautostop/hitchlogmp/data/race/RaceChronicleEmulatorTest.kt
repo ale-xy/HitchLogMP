@@ -90,7 +90,10 @@ class RaceChronicleEmulatorTest {
         val race = storedRace(crew.raceId)
         val id = crew.leader.races.createRaceLog(race, crew.participant, "Оригинал").success()
         val reference = admin.document("logs/$id")
+        val reordered = crew.participant.copy(members = crew.participant.members.reversed())
+        crew.organizer.races.saveParticipant(race.id, reordered).success()
         val original = reference.get(Source.SERVER).data<HitchLog>()
+        assertEquals(reordered.memberUids, original.memberUids)
         val leaderSlot = crew.participant.members.first { it.uid == crew.leader.uid }
 
         crew.organizer.races.linkMemberByCode(race.id, crew.participant.id, leaderSlot.id, replacement.code!!).success()
