@@ -72,7 +72,9 @@ test("retries a failed generation, publishes once and can refresh just one crew"
 });
 
 test("keeps publication pending when a staged record changed, then locks even with the public page off", async () => {
-  const race = db.collection("races").doc();
+  // Only the explicit retry below may publish this fixture. Keep it outside the
+  // races collection watched by scheduling triggers and scanned by the sweep.
+  const race = db.collection("publicationRetryFixtures").doc();
   await race.set({ status: "PUBLISHED", publicPage: false, chroniclesPublicAt: new Timestamp(1, 0) });
   await addCrew(race, "a", 1);
   const log = await addLog(race, "a", "first", 1);
