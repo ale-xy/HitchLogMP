@@ -34,5 +34,6 @@ data class HitchLogState(
     val raceCrew: String? = null,
     val finishCheckpoint: Checkpoint? = null,
     val ownerUid: String = "",
+    val checkpointsById: Map<String, Checkpoint> = emptyMap(),
     val markCrewNumbers: Map<String, String> = emptyMap(),
 )
