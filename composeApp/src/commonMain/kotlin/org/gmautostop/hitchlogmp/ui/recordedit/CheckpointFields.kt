@@ -39,8 +39,6 @@ import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.race_checkpoint_title
 import hitchlogmp.composeapp.generated.resources.record_checkpoint_floating
 import hitchlogmp.composeapp.generated.resources.record_checkpoint_sheet_title
-import hitchlogmp.composeapp.generated.resources.record_checkpoints_available_now
-import hitchlogmp.composeapp.generated.resources.record_checkpoints_later
 import hitchlogmp.composeapp.generated.resources.record_choose_checkpoint
 import org.gmautostop.hitchlogmp.domain.logic.groupInfo
 import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
@@ -122,38 +120,20 @@ internal fun CheckpointPickerSheet(
 ) {
     val suggestedIds = suggested.map(Checkpoint::id).toSet()
     val later = checkpoints.filterNot { it.id in suggestedIds }
-    val availableTitle = stringResource(Res.string.record_checkpoints_available_now)
-    val laterTitle = stringResource(Res.string.record_checkpoints_later)
     HLBottomSheet(
         open = true,
         title = stringResource(Res.string.record_checkpoint_sheet_title),
         onClose = onDismiss,
         content = {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 430.dp).padding(bottom = 12.dp)) {
-                if (suggested.isNotEmpty()) {
-                    item { CheckpointSectionLabel(availableTitle) }
-                    items(suggested, key = { it.id }) { checkpoint ->
-                        CheckpointOption(checkpoint, selectedId == checkpoint.id, later = false) { onSelect(checkpoint.id) }
-                    }
+                items(suggested, key = { it.id }) { checkpoint ->
+                    CheckpointOption(checkpoint, selectedId == checkpoint.id, later = false) { onSelect(checkpoint.id) }
                 }
-                if (later.isNotEmpty()) {
-                    item { CheckpointSectionLabel(laterTitle) }
-                    items(later, key = { it.id }) { checkpoint ->
-                        CheckpointOption(checkpoint, selectedId == checkpoint.id, later = true) { onSelect(checkpoint.id) }
-                    }
+                items(later, key = { it.id }) { checkpoint ->
+                    CheckpointOption(checkpoint, selectedId == checkpoint.id, later = true) { onSelect(checkpoint.id) }
                 }
             }
         },
-    )
-}
-
-@Composable
-private fun CheckpointSectionLabel(text: String) {
-    Text(
-        text.uppercase(),
-        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 4.dp),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
