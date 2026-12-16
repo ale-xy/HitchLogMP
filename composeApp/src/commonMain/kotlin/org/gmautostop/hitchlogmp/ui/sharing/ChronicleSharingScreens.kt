@@ -60,7 +60,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import hitchlogmp.composeapp.generated.resources.Res
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import org.gmautostop.hitchlogmp.dateFormat
 import org.gmautostop.hitchlogmp.formatDateLocale
 import org.gmautostop.hitchlogmp.domain.logic.InviteCode
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
@@ -98,6 +97,7 @@ import hitchlogmp.composeapp.generated.resources.share_people
 import hitchlogmp.composeapp.generated.resources.share_people_access
 import hitchlogmp.composeapp.generated.resources.share_race_finished
 import hitchlogmp.composeapp.generated.resources.share_race_locked
+import hitchlogmp.composeapp.generated.resources.share_race_number
 import hitchlogmp.composeapp.generated.resources.share_remove_viewer
 import hitchlogmp.composeapp.generated.resources.share_retry
 import hitchlogmp.composeapp.generated.resources.share_send
@@ -337,8 +337,12 @@ private fun SharedChronicleCard(entry: SharedChronicleItem, onOpen: (SharedChron
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(summary.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            val date = summary.creationTime?.let { dateFormat.format(Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.UTC).date) }
-            val details = listOfNotNull(summary.ownerName.takeIf(String::isNotBlank), date).joinToString(" · ")
+            val race = summary.raceNumber?.let { stringResource(Res.string.share_race_number, it.toString()) }
+            val date = summary.creationTime?.let {
+                val zone = if (summary.isRace) TimeZone.of("Europe/Moscow") else TimeZone.currentSystemDefault()
+                formatDateLocale(Instant.fromEpochMilliseconds(it).toLocalDateTime(zone).date, includeWeekday = false)
+            }
+            val details = listOfNotNull(summary.ownerName.takeIf(String::isNotBlank), race ?: date).joinToString(" · ")
             if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         ShareBadge(
@@ -360,7 +364,9 @@ internal fun SharedChronicleScreen(
     val zone = remember(chronicle?.timeZone) {
         chronicle?.timeZone?.let { runCatching { TimeZone.of(it) }.getOrNull() } ?: TimeZone.currentSystemDefault()
     }
-    val date = chronicle?.creationTime?.let { formatDateLocale(Instant.fromEpochMilliseconds(it).toLocalDateTime(zone).date) }
+    val date = chronicle?.creationTime?.let {
+        formatDateLocale(Instant.fromEpochMilliseconds(it).toLocalDateTime(zone).date, includeWeekday = false)
+    }
     val zoneLabel = if (zone.id == "Europe/Moscow") stringResource(Res.string.share_moscow_time) else zone.id
     val subtitle = listOfNotNull(date, zoneLabel.takeIf { chronicle != null }).joinToString(" · ")
     Column {

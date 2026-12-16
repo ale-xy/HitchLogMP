@@ -42,12 +42,20 @@ class FinishLockTest {
         )
         assertEquals(
             FinishLockDecision.LOCKED,
-            checkFinishLock(records, finish.copy(text = "new details"), deleting = false, FinishMode.CHECKPOINT),
+            checkFinishLock(records, lift.copy(text = "new details"), deleting = false, FinishMode.CHECKPOINT),
         )
         assertEquals(
             FinishLockDecision.LOCKED,
             checkFinishLock(records, finish.copy(checkpointId = "different"), deleting = false, FinishMode.CHECKPOINT),
         )
+    }
+
+    @Test
+    fun finishCommentCanChangeInBothModes() {
+        val proposal = finish.copy(text = "new details")
+        for (mode in FinishMode.entries) {
+            assertEquals(FinishLockDecision.ALLOW, checkFinishLock(listOf(finish), proposal, false, mode))
+        }
     }
 
     @Test

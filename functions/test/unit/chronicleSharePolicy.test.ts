@@ -19,11 +19,12 @@ describe("chronicle sharing policy", () => {
     expect(chronicleCanBeShared(log, { ...race, status: "DRAFT" }, end)).toBe(false);
   });
 
-  it("accepts personal owners and current race crew members, excluding removed members and arbiters", () => {
+  it("allows only the creator and requires active membership for race chronicles", () => {
     expect(canManageChronicleSharing({ userId: "owner" }, undefined, "owner")).toBe(true);
     const raceLog = { userId: "removed", raceId: "race", memberUids: ["removed", "current"] };
     const crew = { memberUids: ["current"] };
-    expect(canManageChronicleSharing(raceLog, crew, "current")).toBe(true);
+    expect(canManageChronicleSharing(raceLog, crew, "current")).toBe(false);
+    expect(canManageChronicleSharing({ ...raceLog, userId: "current" }, crew, "current")).toBe(true);
     expect(canManageChronicleSharing(raceLog, crew, "removed")).toBe(false);
     expect(canManageChronicleSharing(raceLog, crew, "arbiter")).toBe(false);
   });

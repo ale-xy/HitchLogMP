@@ -30,7 +30,7 @@ val dataModule = module {
 
     singleOf(::FirestoreSyncTracker)
     singleOf(::FirestoreFlows)
-    singleOf(::FirestoreRepository).bind<Repository>()
+    single { FirestoreRepository(get()) }.bind<Repository>()
     single { FirestoreRaceRepository(get()) }.bind<RaceRepository>()
     singleOf(::FirestoreProfileRepository).bind<ProfileRepository>()
     singleOf(::FirestoreRoleRepository).bind<RoleRepository>()

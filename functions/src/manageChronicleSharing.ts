@@ -68,8 +68,9 @@ async function loadChronicle(tx: Transaction, log: DocumentReference) {
   const data = (await tx.get(log)).data();
   if (!data) unavailable();
   const race = data.raceId ? log.firestore.collection("races").doc(documentId(data.raceId)) : null;
-  const canShare = chronicleCanBeShared(data, race ? (await tx.get(race)).data() : undefined, Timestamp.now());
-  return { data, race, canShare };
+  const raceData = race ? (await tx.get(race)).data() : undefined;
+  const canShare = chronicleCanBeShared(data, raceData, Timestamp.now());
+  return { data, race, raceData, canShare };
 }
 
 async function manageShare(
@@ -88,7 +89,7 @@ async function manageShare(
       ? (await tx.get(race.collection("participants").doc(documentId(data.participantId)))).data()
       : undefined;
     if (!canManageChronicleSharing(data, crew, caller)) {
-      throw new HttpsError("permission-denied", "Chronicle owner or current crew access required");
+      throw new HttpsError("permission-denied", "Chronicle owner access required");
     }
 
     const logInfo = { name: publicLabel(data.name), isRace: race !== null };
@@ -122,8 +123,8 @@ async function manageShare(
       const match = (await tx.get(db.collection("userCodes").doc(code))).data();
       const uid: unknown = match?.uid;
       if (typeof uid !== "string") throw new HttpsError("not-found", "Invite code not found");
-      if (canManageChronicleSharing(data, crew, uid)) {
-        throw new HttpsError("invalid-argument", "Chronicle owners already have access");
+      if (data.userId === uid || (Array.isArray(crew?.memberUids) && crew.memberUids.includes(uid))) {
+        throw new HttpsError("invalid-argument", "Chronicle owner and crew already have access");
       }
       if (!viewers.some((viewer) => viewer.uid === uid)) {
         if (viewers.length >= MAX_CHRONICLE_VIEWERS) {
@@ -176,10 +177,10 @@ async function readShare(db: Firestore, uid: string | undefined, input: Record<s
       unavailable();
     }
     const log = db.collection("logs").doc(logId);
-    const { data, canShare } = await loadChronicle(tx, log);
+    const { data, raceData, canShare } = await loadChronicle(tx, log);
     if (!canShare || !isSameChronicleShareScope(settings?.scope, data)) unavailable();
     const metadata = await sharedMetadata(tx, data, db);
-    if (summary) return metadata;
+    if (summary) return { ...metadata, raceName: publicLabel(raceData?.name) };
     const records = await tx.get(log.collection("records").orderBy("timestamp").limit(MAX_SCANNED_RECORDS + 1));
     if (records.size > MAX_SCANNED_RECORDS) {
       throw new HttpsError("resource-exhausted", "Shared chronicle is too large");
@@ -211,7 +212,7 @@ async function listShares(db: Firestore, uid: string, after: unknown) {
       const race = logData.raceId
         ? (await tx.get(db.collection("races").doc(documentId(logData.raceId)))).data() : undefined;
       if (!chronicleCanBeShared(logData, race, Timestamp.now())) return null;
-      return { logId: share.id, ...(await sharedMetadata(tx, logData, db)) };
+      return { logId: share.id, ...(await sharedMetadata(tx, logData, db)), raceName: publicLabel(race?.name) };
     }));
     return {
       items: items.filter((item) => item !== null),

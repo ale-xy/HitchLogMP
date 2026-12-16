@@ -35,7 +35,7 @@ Full table: `docs/RACE_SERVICE_ARCHITECTURE.md` §5.9.
 `roles/{uid}` is readable only by its owner and is never written by clients — roles are set in the Firebase Console or via Admin SDK.
 Any new collection is closed until rules and tests are added.
 Published chronicle snapshots are looked up by participant ID after the race's server-managed publication marker. Reads also require `publicPage` and a matching publication generation. Server code writes the snapshots and publication metadata.
-`chronicleSharing` mediates all share operations. The callable checks source ownership/current crew membership on
+`chronicleSharing` mediates all share operations. The callable checks source ownership/active crew membership for race owners on
 management writes and checks both the current grant and race end on reads. A named viewer uses their signed-in UID.
 A link reader supplies the token without signing in. Switching away from link mode deletes its token in the same
 transaction. Changing a log's source context invalidates its old settings. Customers never read these collections

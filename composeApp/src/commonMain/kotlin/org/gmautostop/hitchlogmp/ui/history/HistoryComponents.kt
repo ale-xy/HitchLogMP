@@ -30,7 +30,6 @@ import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.change_type_create
 import hitchlogmp.composeapp.generated.resources.change_type_delete
 import hitchlogmp.composeapp.generated.resources.change_type_update
-import hitchlogmp.composeapp.generated.resources.history_record_created
 import hitchlogmp.composeapp.generated.resources.history_record_deleted
 import kotlinx.datetime.LocalDateTime
 import org.gmautostop.hitchlogmp.domain.model.ChangeType
@@ -202,15 +201,16 @@ fun InlineDiff(before: RecordFields?, after: RecordFields?, changeType: ChangeTy
                         )
                     }
                 }
-                if (!timeChanged && !typeChanged && !textChanged) {
+                if (!timeChanged && !typeChanged && !textChanged && before?.marks == after?.marks) {
                     Text(
-                        text = stringResource(Res.string.history_record_created),
+                        text = stringResource(Res.string.change_type_update),
                         style = HLTypography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         }
+        MarkChanges(before, after)
     }
 }
 

@@ -264,6 +264,7 @@ fun HitchLogApp(navController: NavHostController, initialShareToken: String? = n
                             navController.navigate(Screen.LogHistory(hitchLog.logId))
                         },
                         onOpenRace = { raceId -> navController.navigate(Screen.Race(raceId)) },
+                        currentUserUid = currentUser?.id,
                         onOpenSharing = { navController.navigate(Screen.ShareSettings(hitchLog.logId)) }
                     )
                 }

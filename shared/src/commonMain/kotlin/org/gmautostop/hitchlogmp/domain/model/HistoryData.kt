@@ -62,7 +62,8 @@ data class CurrentRecord(
     val type: HitchLogRecordType,
     val formattedTime: String,
     val text: String,
-    val isDeleted: Boolean
+    val isDeleted: Boolean,
+    val marks: List<CheckpointMark> = emptyList(),
 )
 
 data class HistoryData(

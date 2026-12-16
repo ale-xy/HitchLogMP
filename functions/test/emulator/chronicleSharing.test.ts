@@ -72,27 +72,30 @@ test("named viewers can list and read a grant, and lose access after it is remov
   await expect(read("named-viewer")).rejects.toMatchObject({ code: "not-found" });
 });
 
-test("race managers cannot open distribution before the deadline or after leaving their crew", async () => {
+test("only the current race owner can open sharing after the deadline", async () => {
   const race = db.collection("races").doc();
   const now = Date.now();
   await race.set({
-    status: "PUBLISHED", startAt: Timestamp.fromMillis(now - 60_000),
+    name: "187 соревнования Гильдии", status: "PUBLISHED", startAt: Timestamp.fromMillis(now - 60_000),
     controlEndsAt: Timestamp.fromMillis(now + 60_000), arbiters: ["arbiter"],
   });
   const crew = race.collection("participants").doc("crew");
-  await crew.set({ memberUids: ["crew-owner"] });
+  await crew.set({ memberUids: ["crew-owner", "partner"] });
   const log = db.collection("logs").doc();
   await log.set({
     name: "Race", userId: "crew-owner", raceId: race.id, participantId: crew.id,
-    memberUids: ["crew-owner"], creationTime: Timestamp.fromMillis(now),
+    memberUids: ["crew-owner", "partner"], creationTime: Timestamp.fromMillis(now),
   });
   const request = { action: "setMode", logId: log.id, mode: "LINK" };
   await expect(manageChronicleSharing(db, "arbiter", request)).rejects.toMatchObject({ code: "permission-denied" });
   await expect(manageChronicleSharing(db, "crew-owner", request))
     .rejects.toMatchObject({ code: "failed-precondition" });
   await race.update({ controlEndsAt: Timestamp.fromMillis(now - 1) });
+  await expect(manageChronicleSharing(db, "partner", request)).rejects.toMatchObject({ code: "permission-denied" });
   const settings = await manageChronicleSharing(db, "crew-owner", request);
   expect(settings).toMatchObject({ mode: "LINK", canShare: true });
+  await expect(manageChronicleSharing(db, undefined, { action: "summary", token: settings.linkToken }))
+    .resolves.toMatchObject({ isRace: true, raceName: "187 соревнования Гильдии" });
   await crew.update({ memberUids: [] });
   await expect(manageChronicleSharing(db, "crew-owner", request))
     .rejects.toMatchObject({ code: "permission-denied" });

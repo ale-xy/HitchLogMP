@@ -2,6 +2,7 @@ package org.gmautostop.hitchlogmp.domain.repository
 
 import kotlinx.serialization.Serializable
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
+import org.gmautostop.hitchlogmp.domain.model.race.displayNumberFromName
 
 @Serializable
 enum class ChronicleShareMode { PRIVATE, USERS, LINK }
@@ -26,7 +27,10 @@ data class SharedChronicleSummary(
     val ownerName: String,
     val creationTime: Long?,
     val isRace: Boolean,
-)
+    val raceName: String = "",
+) {
+    val raceNumber: Int? get() = displayNumberFromName(raceName)
+}
 
 @Serializable
 data class SharedChroniclePage(val items: List<SharedChronicleSummary>, val nextCursor: String?)

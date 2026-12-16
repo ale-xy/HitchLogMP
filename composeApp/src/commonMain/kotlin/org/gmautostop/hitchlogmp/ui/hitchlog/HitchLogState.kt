@@ -5,6 +5,7 @@ import org.gmautostop.hitchlogmp.domain.logic.LiveState
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.domain.model.LogColor
+import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
 
 data class SummaryCardState(
     val lifts: Int,
@@ -31,4 +32,7 @@ data class HitchLogState(
     val raceId: String = "",
     val raceTitle: UiText? = null,
     val raceCrew: String? = null,
+    val finishCheckpoint: Checkpoint? = null,
+    val ownerUid: String = "",
+    val markCrewNumbers: Map<String, String> = emptyMap(),
 )

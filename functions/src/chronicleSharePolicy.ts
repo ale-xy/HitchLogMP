@@ -20,7 +20,8 @@ export function chronicleCanBeShared(log: DocumentData, race: DocumentData | und
 }
 
 export function canManageChronicleSharing(log: DocumentData, crew: DocumentData | undefined, uid: string): boolean {
-  if (!log.raceId) return log.userId === uid;
+  if (log.userId !== uid) return false;
+  if (!log.raceId) return true;
   const currentMembers: unknown = crew?.memberUids;
   const logMembers: unknown = log.memberUids;
   return Array.isArray(currentMembers) && currentMembers.includes(uid) &&
