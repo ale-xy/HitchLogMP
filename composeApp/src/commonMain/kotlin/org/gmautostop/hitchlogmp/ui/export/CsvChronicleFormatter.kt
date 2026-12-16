@@ -1,11 +1,10 @@
 package org.gmautostop.hitchlogmp.ui.export
 
-import org.gmautostop.hitchlogmp.domain.model.displayText
-
 import org.gmautostop.hitchlogmp.dateFormat
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordHistoryEntry
+import org.gmautostop.hitchlogmp.domain.model.displayText
 import org.gmautostop.hitchlogmp.export.ChronicleFormatter
 import org.gmautostop.hitchlogmp.timeFormatForDisplay
 
