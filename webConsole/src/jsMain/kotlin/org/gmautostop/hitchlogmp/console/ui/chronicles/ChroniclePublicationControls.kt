@@ -63,7 +63,7 @@ internal val ChroniclePublicationStatus = FC<ChroniclePublicationStatusProps> { 
             }
         }
         Typography { sx { fontWeight = integer(500); fontSize = (if (props.desktop) 16 else 14).px }; +Strings.publicationLabel }
-        Typography { sx { fontSize = (if (props.desktop) 18 else 14).px }; +(data.scheduledAt?.formatIn(zone) ?: Strings.noValue) }
+        Typography { sx { fontSize = (if (props.desktop) 18 else 14).px }; +((data.publishedAt ?: data.scheduledAt)?.formatIn(zone) ?: Strings.noValue) }
         if (data.publishedAt != null || data.scheduledAt != null) Chip {
             size = Size.small
             label = ReactNode(if (data.publishedAt != null) Strings.published else Strings.scheduled)

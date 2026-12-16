@@ -9,7 +9,7 @@ import mui.material.PaperVariant
 import mui.material.Typography
 import mui.system.sx
 import org.gmautostop.hitchlogmp.console.Strings
-import org.gmautostop.hitchlogmp.console.chronicles.formatChronicleTime
+import org.gmautostop.hitchlogmp.console.chronicles.toChronicleRecord
 import org.gmautostop.hitchlogmp.console.di.inject
 import org.gmautostop.hitchlogmp.console.di.publicRaceStore
 import org.gmautostop.hitchlogmp.console.publicrace.PublicChronicleRead
@@ -17,12 +17,11 @@ import org.gmautostop.hitchlogmp.console.publicrace.PublicChroniclesStore
 import org.gmautostop.hitchlogmp.console.publicrace.PublicRaceState
 import org.gmautostop.hitchlogmp.console.routing.ConsoleRoute
 import org.gmautostop.hitchlogmp.console.ui.BackIcon
-import org.gmautostop.hitchlogmp.console.ui.chronicles.toLabel
+import org.gmautostop.hitchlogmp.console.ui.chronicles.RecordRow
 import org.gmautostop.hitchlogmp.console.ui.chronicles.toRussianLongDate
 import org.gmautostop.hitchlogmp.console.ui.useFlow
 import org.gmautostop.hitchlogmp.console.ui.useIsDesktop
 import org.gmautostop.hitchlogmp.console.ui.useStateFlow
-import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.domain.model.race.PublicParticipant
 import org.gmautostop.hitchlogmp.domain.model.race.PublicRaceSnapshot
 import org.gmautostop.hitchlogmp.domain.repository.PublishedChronicle
@@ -34,7 +33,6 @@ import web.cssom.AlignItems
 import web.cssom.Border
 import web.cssom.Color
 import web.cssom.Display
-import web.cssom.Flex
 import web.cssom.GridTemplateColumns
 import web.cssom.JustifyContent
 import web.cssom.MarginLeft
@@ -241,8 +239,9 @@ private external interface ChronicleRecordsProps : Props {
 }
 
 private val PublicChronicleRecords = FC<ChronicleRecordsProps> { props ->
-    val records = if (props.preview) props.chronicle.records.take(if (props.desktop) 8 else 4) else props.chronicle.records
-    val checkpointCodes = props.snapshot.checkpoints.associate { it.id to it.code }
+    val visible = props.chronicle.records.filterNot { it.deleted }
+    val records = if (props.preview) visible.take(if (props.desktop) 8 else 4) else visible
+    val checkpoints = props.snapshot.checkpoints.associateBy { it.id }
     val participantNumbers = props.snapshot.participants.associate { it.id to it.raceNumber }
     records.groupBy { it.time.date }.forEach { (day, entries) ->
         Typography {
@@ -253,45 +252,9 @@ private val PublicChronicleRecords = FC<ChronicleRecordsProps> { props ->
             +day.toRussianLongDate()
         }
         entries.forEach { record ->
-            val label = when (record.type) {
-                HitchLogRecordType.CHECKPOINT -> listOfNotNull(record.type.toLabel(), checkpointCodes[record.checkpointId]).joinToString(" ")
-                HitchLogRecordType.REST_ON, HitchLogRecordType.REST_OFF -> Strings.legendRestValue
-                else -> record.type.toLabel()
-            }
-            val marks = record.marks.mapNotNull { mark ->
-                val number = mark.participantId?.let(participantNumbers::get)?.toString() ?: mark.rawNumber
-                val time = mark.time?.let { it.toString().take(5) }
-                listOfNotNull(number?.let { "№$it" }, time).joinToString(" ").takeIf(String::isNotBlank)
-            }
-            val note = listOfNotNull(record.text.takeIf(String::isNotBlank),
-                marks.takeIf(List<String>::isNotEmpty)?.let { "${Strings.publicMarks}: ${it.joinToString(", ")}" })
-                .joinToString(" · ")
-            Box {
-                sx {
-                    display = Display.grid
-                    gridTemplateColumns = (if (props.desktop) "64px 106px minmax(0, 1fr)" else "48px minmax(0, 1fr)").unsafeCast<GridTemplateColumns>()
-                    gap = 8.px; padding = (if (props.desktop) "10px 20px" else "10px 16px").unsafeCast<Padding>()
-                    backgroundColor = Color("#fff"); borderBottom = "1px solid #E4E5F0".unsafeCast<Border>()
-                }
-                Typography { sx { fontWeight = integer(500); fontSize = 14.px }; +formatChronicleTime(record.time) }
-                Box {
-                    sx { display = Display.flex; gap = 6.px; alignItems = AlignItems.flexStart; flexWrap = web.cssom.FlexWrap.wrap }
-                    val (background, color) = when (record.type) {
-                        HitchLogRecordType.START, HitchLogRecordType.CHECKPOINT -> "#1A3A8F" to "#fff"
-                        HitchLogRecordType.FINISH, HitchLogRecordType.LIFT -> "#FFCC00" to "#1A1400"
-                        HitchLogRecordType.GET_OFF -> "#FFF0A0" to "#1A1400"
-                        else -> "#E4E5F0" to "#44464F"
-                    }
-                    Typography {
-                        sx {
-                            padding = "3px 8px".unsafeCast<Padding>(); backgroundColor = Color(background); this.color = Color(color)
-                            borderRadius = 4.px; fontSize = 12.px; fontWeight = integer(500); flex = "0 0 auto".unsafeCast<Flex>()
-                        }
-                        +label
-                    }
-                    if (!props.desktop && note.isNotBlank()) Typography { sx { fontSize = 14.px; whiteSpace = WhiteSpace.preLine }; +note }
-                }
-                if (props.desktop) Typography { sx { fontSize = 14.px; whiteSpace = WhiteSpace.preLine }; +note }
+            RecordRow {
+                this.record = record.toChronicleRecord(checkpoints, participantNumbers)
+                showEdits = false
             }
         }
     }

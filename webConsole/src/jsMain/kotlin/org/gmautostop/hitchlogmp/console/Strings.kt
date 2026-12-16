@@ -377,6 +377,7 @@ object Strings {
     const val chronicleInfoRecords = "Записей"
     const val chronicleInfoLastSync = "Последняя синхронизация"
     const val lateRecord = "создана в %s"
+    const val earlyRecordMinutes = "на %d мин раньше времени записи"
     const val lateRecordMinutes = "на %d мин позже времени записи"
     const val deletedRecord = "удалена"
     const val recordDeleted = "Удалена"

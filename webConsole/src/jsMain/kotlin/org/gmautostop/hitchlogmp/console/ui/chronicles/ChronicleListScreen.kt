@@ -16,6 +16,7 @@ import mui.material.Typography
 import mui.material.styles.TypographyVariant
 import mui.system.sx
 import org.gmautostop.hitchlogmp.console.Strings
+import org.gmautostop.hitchlogmp.console.chronicles.raceCaption
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleListItem
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleListState
 import org.gmautostop.hitchlogmp.console.chronicles.ChronicleListStore
@@ -64,6 +65,9 @@ val ChronicleListScreen = FC<ChronicleListScreenProps> { props ->
     val desktop = useIsDesktop()
     val denied = state is ChronicleListState.NoAccess ||
         (state as? ChronicleListState.Error)?.error == org.gmautostop.hitchlogmp.console.chronicles.ChronicleListError.PermissionDenied
+    val pendingRace = props.managedRaces.firstOrNull {
+        it.id == props.raceId && it.isArbiter(props.userId)
+    }?.takeIf { state is ChronicleListState.Loading }
     ConsoleLayout {
         userLabel = props.userLabel
         onSignOut = props.onSignOut
@@ -72,7 +76,8 @@ val ChronicleListScreen = FC<ChronicleListScreenProps> { props ->
             is ChronicleListState.Loaded -> Triple(state.raceNumber, state.raceName, state.raceCaption)
             is ChronicleListState.Empty -> Triple(state.raceNumber, state.raceName, state.raceCaption)
             is ChronicleListState.NoAccess -> Triple(state.raceNumberLabel, state.raceName, "")
-            else -> Triple(null, "", "")
+            ChronicleListState.Loading -> Triple(pendingRace?.displayNumber, pendingRace?.name.orEmpty(), pendingRace?.let(::raceCaption).orEmpty())
+            is ChronicleListState.Error -> Triple(null, "", "")
         }
         mobileSubtitle = header.second.trim().takeIf(String::isNotBlank)
         navigation = RaceNavigation.create {
@@ -81,12 +86,12 @@ val ChronicleListScreen = FC<ChronicleListScreenProps> { props ->
             number = header.first
             name = header.second
             caption = header.third
-            showChronicles = state is ChronicleListState.Loaded || state is ChronicleListState.Empty
+            showChronicles = pendingRace != null || state is ChronicleListState.Loaded || state is ChronicleListState.Empty
             showPublicPage = when (state) {
                 is ChronicleListState.Loaded -> state.publicPage
                 is ChronicleListState.Empty -> state.publicPage
                 is ChronicleListState.NoAccess -> state.publicPage
-                else -> false
+                else -> pendingRace?.publicPage == true
             }
         }
         navigationLabel = Strings.raceSectionsLabel
