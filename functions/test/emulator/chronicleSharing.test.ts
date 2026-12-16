@@ -94,6 +94,7 @@ test("only the current race owner can open sharing after the deadline", async ()
   await expect(manageChronicleSharing(db, "partner", request)).rejects.toMatchObject({ code: "permission-denied" });
   const settings = await manageChronicleSharing(db, "crew-owner", request);
   expect(settings).toMatchObject({ mode: "LINK", canShare: true });
+  if (!("linkToken" in settings) || !settings.linkToken) throw new Error("Expected a sharing link");
   await expect(manageChronicleSharing(db, undefined, { action: "summary", token: settings.linkToken }))
     .resolves.toMatchObject({ isRace: true, raceName: "187 соревнования Гильдии" });
   await crew.update({ memberUids: [] });
