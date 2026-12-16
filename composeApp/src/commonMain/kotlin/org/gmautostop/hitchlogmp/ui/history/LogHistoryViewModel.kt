@@ -1,6 +1,5 @@
 package org.gmautostop.hitchlogmp.ui.history
 
-import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
