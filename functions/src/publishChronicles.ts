@@ -25,12 +25,12 @@ function publicChronicleDirectory(race: DocumentReference) {
   return race.collection("publicChronicleDirectory").doc("current");
 }
 
-function canPublishRace(race: DocumentSnapshot): boolean {
+export function canPublishRace(race: DocumentSnapshot): boolean {
   const status: unknown = race.get("status");
-  return race.exists && race.get("deleting") !== true && (status === "PUBLISHED" || status === "CLOSED");
+  return race.exists && !race.get("cancellation") && race.get("deleting") !== true && (status === "PUBLISHED" || status === "CLOSED");
 }
 
-function raceDeadline(race: DocumentSnapshot, crews: QueryDocumentSnapshot[]): Timestamp | null {
+export function raceDeadline(race: DocumentSnapshot, crews: QueryDocumentSnapshot[]): Timestamp | null {
   return resolvePublicationDeadline(
     calculatePublicationDeadline(
       race.get("startAt"), race.get("kind"), race.get("legend"), crews.map((crew) => crew.data()),
@@ -149,18 +149,22 @@ function clearLease() {
 }
 
 /** Trusted server operation. Publication and a competing call are coordinated by a race lease. */
-export async function publishRaceChronicles(race: DocumentReference) {
+export async function publishRaceChronicles(race: DocumentReference, taskId?: string) {
   const runId = randomUUID();
   const participants = race.collection("participants");
   const claim = await race.firestore.runTransaction(async (tx) => {
     const current = await tx.get(race);
     if (!canPublishRace(current)) return "not-due";
     if (current.get("chroniclesPublishedAt")) return "already-published";
+    if (taskId && current.get("chroniclesTaskId") !== taskId) return "stale";
     const expires: unknown = current.get("chroniclesPublicationExpiresAt");
     if (expires instanceof Timestamp && expires.toMillis() > Date.now()) return "busy";
     const roster = await tx.get(participants);
-    if (!deadlineHasPassed(raceDeadline(current, roster.docs), Timestamp.now())) return "not-due";
+    const deadline = raceDeadline(current, roster.docs);
+    if (!deadlineHasPassed(deadline, Timestamp.now())) return "not-due";
+    if (taskId && !deadline.isEqual(current.get("chroniclesTaskAt"))) return "stale";
     tx.update(race, {
+      chroniclesEffectiveAt: deadline,
       chroniclesPublicationOwner: runId,
       chroniclesPublicationExpiresAt: leaseExpiresAt(),
     });
@@ -195,11 +199,12 @@ export async function publishRaceChronicles(race: DocumentReference) {
       const latest = await tx.get(participants);
       const deadline = raceDeadline(current, latest.docs);
       if (!deadlineHasPassed(deadline, Timestamp.now()) ||
+          (taskId && (current.get("chroniclesTaskId") !== taskId || !deadline.isEqual(current.get("chroniclesTaskAt")))) ||
           !sameDocuments(claim.roster, latest.docs) ||
           current.get("timeZone") !== claim.raceTimeZone) {
         throw new Error(`Race ${race.id} changed during chronicle publication`);
       }
-      // A crew may still edit until this transaction commits. Re-read the staged inputs
+      // Privileged writes can still change staged inputs. Re-read the staged inputs
       // in the transaction so the marker cannot expose an older generation of the records.
       const latestLogs = await chooseLogs(race, undefined, tx);
       for (let offset = 0; offset < latest.docs.length; offset += SOURCE_CHECK_BATCH_SIZE) {
@@ -210,6 +215,7 @@ export async function publishRaceChronicles(race: DocumentReference) {
       tx.set(publicChronicleDirectory(race), { runId, participantIds });
       tx.update(race, {
         ...clearLease(),
+        chroniclesEffectiveAt: deadline,
         chroniclesPublicAt: deadline,
         chroniclesPublishedAt: FieldValue.serverTimestamp(),
         chroniclesPublishedRunId: runId,
@@ -235,11 +241,13 @@ export async function publishRaceChronicles(race: DocumentReference) {
 }
 
 /** The hourly sweep checks eligible races in bounded pages. One bad race does not block others. */
-export async function publishDueRaceChronicles(db: Firestore, now = Timestamp.now()): Promise<void> {
+export async function publishDueRaceChronicles(
+  db: Firestore,
+  now = Timestamp.now(),
+  reconcile?: (race: DocumentReference) => Promise<Timestamp | null>,
+): Promise<void> {
   const races = db.collection("races")
     .where("status", "in", ["PUBLISHED", "CLOSED"])
-    .where("startAt", "<=", now)
-    .orderBy("startAt")
     .limit(RACE_PAGE_SIZE);
   let page = await races.get();
   while (!page.empty) {
@@ -251,8 +259,14 @@ export async function publishDueRaceChronicles(db: Firestore, now = Timestamp.no
             await backfillChronicleDirectory(race.ref);
           }
         } else {
-          const explicit: unknown = race.get("chroniclesPublicAt");
-          if (explicit instanceof Timestamp && !deadlineHasPassed(explicit, now)) continue;
+          if (reconcile) {
+            try {
+              if (!deadlineHasPassed(await reconcile(race.ref), now)) continue;
+            } catch (error) {
+              // Cloud Tasks may be unavailable. Still try the independent publication path.
+              logger.error("Could not schedule race publication", { raceId: race.id, error });
+            }
+          }
           await publishRaceChronicles(race.ref);
         }
       } catch (error) {

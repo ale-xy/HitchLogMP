@@ -1,6 +1,7 @@
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
 import { getFirestore, Timestamp, type DocumentReference, type Firestore } from "firebase-admin/firestore";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { reconcilePublication, type PublicationQueue } from "../../src/scheduleChronicles";
 import { manageChroniclePublication } from "../../src/manageChroniclePublication";
 import { publishDueRaceChronicles, publishRaceChronicles, republishChronicle } from "../../src/publishChronicles";
 
@@ -215,4 +216,76 @@ test("authorized republish updates one existing generation and backfills its pub
   expect((await race.collection("publicChronicleDirectory").doc("current").get()).data()).toEqual({
     runId: "previous-release", participantIds: ["b", "a"],
   });
+});
+
+function fakeQueue() {
+  return {
+    enqueue: vi.fn<PublicationQueue["enqueue"]>().mockResolvedValue(undefined),
+    delete: vi.fn<PublicationQueue["delete"]>().mockResolvedValue(undefined),
+  };
+}
+
+test("schedules future starts within the horizon and replaces a task when the roster changes", async () => {
+  const queue = fakeQueue();
+  const race = db.collection("races").doc();
+  const now = Date.now();
+  const day = 86400_000;
+  const startAt = Timestamp.fromMillis(now + 31 * day);
+  await race.set({ status: "PUBLISHED", kind: "PAIR", startAt, legend: { controlTimeMinutes: 90 } });
+  const crew = race.collection("participants").doc("crew");
+  await crew.set({ members: [{ sex: "M" }, { sex: "M" }] });
+  await reconcilePublication(race, queue, now);
+  expect(queue.enqueue).not.toHaveBeenCalled();
+  expect((await race.get()).get("chroniclesEffectiveAt").toMillis()).toBe(startAt.toMillis() + 100 * 60_000);
+
+  await reconcilePublication(race, queue, now + 2 * day);
+  await reconcilePublication(race, queue, now + 2 * day);
+  expect(queue.enqueue).toHaveBeenCalledTimes(1);
+  const [first, options] = queue.enqueue.mock.calls[0];
+  expect(options.scheduleTime.getTime()).toBe(startAt.toMillis() + 100 * 60_000);
+  await crew.update({ members: [{ sex: "F" }, { sex: "F" }] });
+  await reconcilePublication(race, queue, now + 2 * day);
+  expect(queue.delete).toHaveBeenCalledWith(first.taskId);
+  expect(queue.enqueue).toHaveBeenCalledTimes(2);
+  expect(await publishRaceChronicles(race, first.taskId)).toBe("stale");
+  await race.update({ cancellation: "IN_PROGRESS" });
+  await reconcilePublication(race, queue);
+  expect(queue.delete).toHaveBeenCalledWith(queue.enqueue.mock.calls[1][0].taskId);
+  expect((await race.get()).get("chroniclesEffectiveAt")).toBeNull();
+  await race.delete();
+  await reconcilePublication(race, queue);
+  expect((await race.get()).exists).toBe(false);
+});
+
+test("a lost enqueue response reuses the task ID and repeated deliveries publish once", async () => {
+  const queue = fakeQueue();
+  const race = db.collection("races").doc();
+  await race.set({ status: "CLOSED", publicPage: false, chroniclesPublicAt: new Timestamp(1, 0) });
+  queue.enqueue.mockRejectedValueOnce(new Error("timeout"))
+    .mockRejectedValueOnce({ code: "functions/task-already-exists" });
+  await expect(reconcilePublication(race, queue)).rejects.toThrow("timeout");
+  const { taskId } = queue.enqueue.mock.calls[0][0];
+  await reconcilePublication(race, queue);
+  expect(queue.enqueue.mock.calls[1][0].taskId).toBe(taskId);
+  expect(await publishRaceChronicles(race, taskId)).toBe("published");
+  expect(await publishRaceChronicles(race, taskId)).toBe("already-published");
+  await reconcilePublication(race, queue);
+  expect((await race.get()).get("chroniclesTaskId")).toBeNull();
+});
+
+test("postponing publication updates the lock immediately and invalidates the old delivery", async () => {
+  const queue = fakeQueue();
+  const race = db.collection("races").doc();
+  const startAt = Timestamp.fromMillis(Date.now() + 60_000);
+  await race.set({ status: "PUBLISHED", kind: "SOLO", arbiters: ["judge"], startAt,
+    legend: { controlTimeMinutes: 10 } });
+  await reconcilePublication(race, queue);
+  const old = queue.enqueue.mock.calls[0][0];
+  const publishAt = startAt.toMillis() + 3600_000;
+  await manageChroniclePublication(db, "judge", { action: "schedule", raceId: race.id, publishAt });
+  expect((await race.get()).get("chroniclesEffectiveAt").toMillis()).toBe(publishAt);
+  await reconcilePublication(race, queue);
+  expect(queue.delete).toHaveBeenCalledWith(old.taskId);
+  expect(queue.enqueue.mock.calls[1][1].scheduleTime.getTime()).toBe(publishAt);
+  expect(await publishRaceChronicles(race, old.taskId)).toBe("stale");
 });

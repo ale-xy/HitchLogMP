@@ -75,16 +75,23 @@ const hoursFromNow = (h) => Timestamp.fromMillis(Date.now() + h * 3600 * 1000);
 
 describe("published race chronicles", () => {
   const publishedPath = `${racePath}/publishedChronicles/${PID}`;
+  const directoryPath = `${racePath}/publicChronicleDirectory/current`;
   const snapshot = { runId: "completed-run", participantId: PID, records: [] };
 
   test("until the trusted completion marker the public and arbiters cannot see staged records", async () => {
     await seedBase({ race: { status: "PUBLISHED", publicPage: true, chroniclesPublicAt: hoursFromNow(-1) } });
-    await seed({ [publishedPath]: snapshot });
+    const missing = await assertSucceeds(getDoc(doc(unauth(), directoryPath)));
+    expect(missing.exists()).toBe(false);
+    await seed({ [publishedPath]: snapshot, [directoryPath]: { runId: snapshot.runId, participantIds: [PID] } });
+    await assertFails(getDoc(doc(unauth(), directoryPath)));
     await assertFails(getDoc(doc(unauth(), publishedPath)));
     await assertFails(getDoc(doc(as(ARB), publishedPath)));
     await assertFails(updateDoc(doc(as(ARB), racePath), {
       chroniclesPublishedAt: hoursFromNow(-1), chroniclesPublishedRunId: snapshot.runId,
     }));
+    for (const field of ["chroniclesEffectiveAt", "chroniclesTaskAt", "chroniclesTaskId", "chroniclesTaskPending"]) {
+      await assertFails(updateDoc(doc(as(ORG), racePath), { [field]: null }));
+    }
     await assertFails(updateDoc(doc(as(ORG), racePath), { chroniclesPublicAt: hoursFromNow(-2) }));
   });
 
@@ -99,17 +106,27 @@ describe("published race chronicles", () => {
     await seedBase({ race: published, withLog: true });
     await seed({
       [publishedPath]: snapshot,
+      [directoryPath]: { runId: snapshot.runId, participantIds: [PID] },
       [`${racePath}/publishedChronicles/stale`]: { ...snapshot, runId: "failed-run" },
     });
     await assertSucceeds(getDoc(doc(unauth(), publishedPath)));
+    await assertSucceeds(getDoc(doc(unauth(), directoryPath)));
+    await assertFails(getDocs(collection(unauth(), `${racePath}/publicChronicleDirectory`)));
+    await assertFails(updateDoc(doc(as(ARB), directoryPath), { participantIds: ["forged"] }));
+    await assertFails(updateDoc(doc(as(ARB), racePath), { chroniclesDirectoryRunId: snapshot.runId }));
     await assertFails(getDoc(doc(unauth(), `${racePath}/publishedChronicles/stale`)));
     await assertFails(getDocs(collection(unauth(), `${racePath}/publishedChronicles`)));
     await assertFails(getDoc(doc(unauth(), logPath)));
     await assertFails(setDoc(doc(as(ARB), publishedPath), { ...snapshot, records: ["forged"] }));
     await assertFails(deleteDoc(doc(as(ORG), publishedPath)));
 
-    await seed({ [racePath]: raceData({ ...published, publicPage: false }) });
+    await seed({ [racePath]: raceData({ ...published, publicPage: false, arbiters: [ARB] }) });
+    await assertFails(getDoc(doc(unauth(), directoryPath)));
     await assertFails(getDoc(doc(unauth(), publishedPath)));
+    await assertSucceeds(getDoc(doc(as(ARB), directoryPath)));
+    await assertSucceeds(getDoc(doc(as(ARB), publishedPath)));
+    await assertFails(getDoc(doc(as(ARB), `${racePath}/publishedChronicles/stale`)));
+    await assertFails(getDoc(doc(as(ORG), publishedPath)));
     await seed({ [racePath]: raceData({ ...published, chroniclesPublicAt: hoursFromNow(1) }) });
     await assertFails(getDoc(doc(unauth(), publishedPath)));
   });
@@ -941,7 +958,7 @@ describe("race chronicles (logs)", () => {
       participantUids: [MEMBER, STRANGER], withLog: true,
       race: {
         status: "PUBLISHED", publicPage: false, startAt: hoursFromNow(-2), controlEndsAt: hoursFromNow(-1),
-        chroniclesPublicAt: hoursFromNow(-1), chroniclesPublicationOwner: "incomplete",
+        chroniclesEffectiveAt: hoursFromNow(1),
       },
     });
     await seed({
@@ -950,12 +967,17 @@ describe("race chronicles (logs)", () => {
     });
 
     const member = as(MEMBER);
-    await assertSucceeds(updateDoc(doc(member, recordPath), { text: "до завершения публикации" }));
+    await assertSucceeds(updateDoc(doc(member, recordPath), { text: "до срока публикации" }));
     await assertSucceeds(setDoc(doc(member, historyPath), { text: "ранняя версия" }));
 
     await env.withSecurityRulesDisabled((ctx) => {
       const db = ctx.firestore();
-      return updateDoc(doc(db, racePath), { chroniclesPublishedAt: serverTimestamp() });
+      return updateDoc(doc(db, racePath), { chroniclesEffectiveAt: hoursFromNow(-1) });
+    });
+    await assertFails(updateDoc(doc(member, recordPath), { text: "публикация ещё не завершена" }));
+    await assertFails(setDoc(doc(member, `${recordPath}/history/late`), { text: "поздняя версия" }));
+    await env.withSecurityRulesDisabled((ctx) => {
+      return updateDoc(doc(ctx.firestore(), racePath), { chroniclesPublishedAt: serverTimestamp() });
     });
 
     for (const uid of [MEMBER, STRANGER]) {
