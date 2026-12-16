@@ -307,8 +307,8 @@ service cloud.firestore {
             ));
       }
 
-      function chronicleIsPublished(data, race) {
-        return race.get('publicPage', false) == true
+      function canReadPublishedChronicle(data, race) {
+        return (race.get('publicPage', false) == true || isArbiterOf(race))
           && race.get('chroniclesPublicAt', null) is timestamp
           && race.chroniclesPublicAt <= request.time
           && race.get('chroniclesPublishedAt', null) is timestamp
@@ -318,12 +318,12 @@ service cloud.firestore {
       }
 
       match /publishedChronicles/{participantId} {
-        allow get: if resource != null && chronicleIsPublished(resource.data, raceData(raceId));
+        allow get: if resource != null && canReadPublishedChronicle(resource.data, raceData(raceId));
       }
 
       match /publicChronicleDirectory/current {
         allow get: if (resource == null && raceData(raceId).get('publicPage', false) == true)
-          || (resource != null && chronicleIsPublished(resource.data, raceData(raceId)));
+          || (resource != null && canReadPublishedChronicle(resource.data, raceData(raceId)));
       }
 
       match /participants/{participantId} {

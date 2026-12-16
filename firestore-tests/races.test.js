@@ -120,6 +120,10 @@ describe("published race chronicles", () => {
     await seed({ [racePath]: raceData({ ...published, publicPage: false }) });
     await assertFails(getDoc(doc(unauth(), directoryPath)));
     await assertFails(getDoc(doc(unauth(), publishedPath)));
+    await assertSucceeds(getDoc(doc(as(ARB), directoryPath)));
+    await assertSucceeds(getDoc(doc(as(ARB), publishedPath)));
+    await assertFails(getDoc(doc(as(ARB), `${racePath}/publishedChronicles/stale`)));
+    await assertFails(getDoc(doc(as(ORG), publishedPath)));
     await seed({ [racePath]: raceData({ ...published, chroniclesPublicAt: hoursFromNow(1) }) });
     await assertFails(getDoc(doc(unauth(), publishedPath)));
   });
