@@ -117,7 +117,7 @@ describe("published race chronicles", () => {
     await assertFails(setDoc(doc(as(ARB), publishedPath), { ...snapshot, records: ["forged"] }));
     await assertFails(deleteDoc(doc(as(ORG), publishedPath)));
 
-    await seed({ [racePath]: raceData({ ...published, publicPage: false }) });
+    await seed({ [racePath]: raceData({ ...published, publicPage: false, arbiters: [ARB] }) });
     await assertFails(getDoc(doc(unauth(), directoryPath)));
     await assertFails(getDoc(doc(unauth(), publishedPath)));
     await assertSucceeds(getDoc(doc(as(ARB), directoryPath)));
