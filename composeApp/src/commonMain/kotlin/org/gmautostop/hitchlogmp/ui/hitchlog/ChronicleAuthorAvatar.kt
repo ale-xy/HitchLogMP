@@ -30,6 +30,8 @@ internal fun ChronicleAuthorAvatar(author: ChronicleAuthor, size: Dp, fontSize: 
             text = authorInitials(author.name),
             color = if (author.isLeader) colors.onPrimaryContainer else colors.onSecondaryContainer,
             fontSize = fontSize,
+            lineHeight = fontSize,
+            maxLines = 1,
             fontWeight = FontWeight.Bold,
         )
     }
