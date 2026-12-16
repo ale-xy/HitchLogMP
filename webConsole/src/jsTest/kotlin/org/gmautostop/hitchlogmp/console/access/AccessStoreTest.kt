@@ -27,9 +27,9 @@ class AccessStoreTest {
 
     @Test
     fun arbiterGetsInWithoutRole() {
-        assertEquals(AccessState.Granted(isOrganizer = false), accessStateOf(Response.Success(false), Response.Success(listOf(race))))
+        assertEquals(AccessState.Granted(isOrganizer = false, managedRaces = listOf(race)), accessStateOf(Response.Success(false), Response.Success(listOf(race))))
         // The role could not be read, races are enough.
-        assertEquals(AccessState.Granted(isOrganizer = false), accessStateOf(denied, Response.Success(listOf(race))))
+        assertEquals(AccessState.Granted(isOrganizer = false, managedRaces = listOf(race)), accessStateOf(denied, Response.Success(listOf(race))))
     }
 
     @Test
@@ -71,9 +71,9 @@ class AccessStoreTest {
         assertEquals(AccessState.Denied, states.last())
 
         races.managedRaces.value = Response.Success(listOf(race))
-        assertEquals(AccessState.Granted(isOrganizer = false), states.last())
+        assertEquals(AccessState.Granted(isOrganizer = false, managedRaces = listOf(race)), states.last())
 
         roles.organizer.value = Response.Success(true)
-        assertEquals(AccessState.Granted(isOrganizer = true), states.last())
+        assertEquals(AccessState.Granted(isOrganizer = true, managedRaces = listOf(race)), states.last())
     }
 }

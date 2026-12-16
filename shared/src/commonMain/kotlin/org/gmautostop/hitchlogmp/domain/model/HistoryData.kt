@@ -18,6 +18,11 @@ data class RecordFields(
     val checkpointId: String? = null,
     val meetParticipantId: String? = null,
     val meetRawNumber: String? = null,
+    val checkpointCode: String? = null,
+    val checkpointDescription: String? = null,
+    val finishCondition: String? = null,
+    val meetNumber: String? = null,
+    val meetNames: String? = null,
     val marks: List<CheckpointMark> = emptyList(),
 )
 
@@ -70,3 +75,9 @@ data class HistoryData(
     val byTimeGroups: List<DateGroup>,
     val byRecordGroups: List<RecordGroup>
 )
+
+val RecordFields.selectionText: String
+    get() = formatRecordSelection(checkpointCode, checkpointDescription, finishCondition, meetNumber ?: meetRawNumber, meetNames)
+
+val RecordFields.displayText: String
+    get() = listOf(selectionText, marks.displayText(), text.orEmpty()).filter(String::isNotBlank).joinToString("\n")

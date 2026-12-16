@@ -158,10 +158,13 @@ internal class RaceWorld private constructor(
 
 /** A test body with a fresh [RaceWorld]; returns the Promise Mocha waits for (real time, not runTest's). */
 @OptIn(DelicateCoroutinesApi::class)
-internal fun raceEmulatorTest(body: suspend RaceWorld.() -> Unit): Promise<Unit> = GlobalScope.promise {
+internal fun raceEmulatorTest(
+    timeoutMs: Long = RaceEmulator.TEST_TIMEOUT_MS,
+    body: suspend RaceWorld.() -> Unit,
+): Promise<Unit> = GlobalScope.promise {
     val world = RaceWorld.create()
     try {
-        withTimeout(RaceEmulator.TEST_TIMEOUT_MS) { world.body() }
+        withTimeout(timeoutMs) { world.body() }
     } finally {
         world.close()
     }

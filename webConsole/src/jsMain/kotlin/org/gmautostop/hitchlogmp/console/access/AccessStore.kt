@@ -20,7 +20,7 @@ sealed interface AccessState {
     data object Loading : AccessState
 
     /** An organizer (may create races) or an arbiter/creator of at least one race. */
-    data class Granted(val isOrganizer: Boolean) : AccessState
+    data class Granted(val isOrganizer: Boolean, val managedRaces: List<Race> = emptyList()) : AccessState
 
     /** Signed in, but neither an organizer nor a manager of any race. */
     data object Denied : AccessState
@@ -34,13 +34,13 @@ sealed interface AccessState {
  */
 fun accessStateOf(organizer: Response<Boolean>, races: Response<List<Race>>): AccessState {
     val isOrganizer = (organizer as? Response.Success)?.data
-    val managesRaces = (races as? Response.Success)?.data?.isNotEmpty()
+    val managed = (races as? Response.Success)?.data
     return when {
-        isOrganizer == true -> AccessState.Granted(isOrganizer = true)
-        managesRaces == true -> AccessState.Granted(isOrganizer = false)
+        isOrganizer == true -> AccessState.Granted(isOrganizer = true, managedRaces = managed.orEmpty())
+        !managed.isNullOrEmpty() -> AccessState.Granted(isOrganizer = false, managedRaces = managed)
         organizer is Response.Failure -> AccessState.Error(organizer.error.toConsoleError())
         races is Response.Failure -> AccessState.Error(races.error.toConsoleError())
-        isOrganizer == false && managesRaces == false -> AccessState.Denied
+        isOrganizer == false && managed != null -> AccessState.Denied
         else -> AccessState.Loading
     }
 }

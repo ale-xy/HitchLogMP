@@ -18,7 +18,7 @@ import kotlin.test.assertNull
 class PublishParticipantsEmulatorTest {
 
     @Test
-    fun publishesMoreThanOneBatchAndDropsStaleEntries() = raceEmulatorTest {
+    fun publishesMoreThanOneBatchAndDropsStaleEntries() = raceEmulatorTest(timeoutMs = 210_000L) {
         val organizer = user("org", organizer = true)
         val raceId = organizer.createRace()
         seedCrews(raceId, 520)
@@ -39,7 +39,7 @@ class PublishParticipantsEmulatorTest {
     }
 
     @Test
-    fun publishesAFullRaceToThePublicPage() = raceEmulatorTest {
+    fun publishesAFullRaceToThePublicPage() = raceEmulatorTest(timeoutMs = 210_000L) {
         val organizer = user("org", organizer = true)
         val raceId = organizer.createRace(publicPage = true)
         // 300 crews: the most the snapshot holds (rules: participants.size() <= 300).

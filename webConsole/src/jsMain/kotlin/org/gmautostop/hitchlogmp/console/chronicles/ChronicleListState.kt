@@ -3,6 +3,7 @@ package org.gmautostop.hitchlogmp.console.chronicles
 import kotlinx.datetime.LocalDateTime
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
+import org.gmautostop.hitchlogmp.domain.model.race.RACE_TIME_ZONE
 
 data class ChronicleListItem(
     val participantId: String,
@@ -23,8 +24,8 @@ sealed interface ChronicleListError {
 
 sealed interface ChronicleListState {
     data object Loading : ChronicleListState
-    data class Empty(val raceNumber: Int?, val raceName: String, val raceCaption: String, val publicPage: Boolean = false) : ChronicleListState
-    data class Loaded(val items: List<ChronicleListItem>, val raceNumber: Int?, val raceName: String, val raceCaption: String, val publicPage: Boolean = false) : ChronicleListState
+    data class Empty(val raceNumber: Int?, val raceName: String, val raceCaption: String, val publicPage: Boolean = false, val timeZone: String = RACE_TIME_ZONE) : ChronicleListState
+    data class Loaded(val items: List<ChronicleListItem>, val raceNumber: Int?, val raceName: String, val raceCaption: String, val publicPage: Boolean = false, val timeZone: String = RACE_TIME_ZONE) : ChronicleListState
     data class Error(val error: ChronicleListError) : ChronicleListState
     data class NoAccess(val raceName: String, val raceNumberLabel: Int?, val publicPage: Boolean = false) : ChronicleListState
 }
