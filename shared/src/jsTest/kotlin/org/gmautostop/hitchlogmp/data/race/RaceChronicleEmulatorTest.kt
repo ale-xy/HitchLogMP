@@ -84,6 +84,26 @@ class RaceChronicleEmulatorTest {
     }
 
     @Test
+    fun replacingTheCreatorReturnsTheSameChronicleToPersonalUse() = raceEmulatorTest {
+        val crew = linkedCrew()
+        val replacement = user("replacement")
+        val race = storedRace(crew.raceId)
+        val id = crew.leader.races.createRaceLog(race, crew.participant, "Оригинал").success()
+        val reference = admin.document("logs/$id")
+        val original = reference.get(Source.SERVER).data<HitchLog>()
+        val leaderSlot = crew.participant.members.first { it.uid == crew.leader.uid }
+
+        crew.organizer.races.linkMemberByCode(race.id, crew.participant.id, leaderSlot.id, replacement.code!!).success()
+
+        assertEquals(original.copy(raceId = "", participantId = null, memberUids = emptyList(), chronicleReservationId = null),
+            reference.get(Source.SERVER).data<HitchLog>())
+        val updated = storedParticipant(race.id, crew.participant.id)!!
+        assertEquals(setOf(replacement.uid, crew.partner.uid), updated.memberUids.toSet())
+        val reservation = admin.document("races/${race.id}/participants/${crew.participant.id}/raceChronicle/reservation")
+        assertTrue(!reservation.get(Source.SERVER).exists)
+    }
+
+    @Test
     fun concurrentCreateAndAttachResolveToOneChronicleForBothCrewMembers() = raceEmulatorTest {
         val crew = linkedCrew()
         val race = storedRace(crew.raceId)

@@ -240,20 +240,35 @@ internal class FirestoreRaceRepository(
         val race = readRace(raceId)
         check(canDeleteRace(race, uid)) { "Race $raceId can be deleted only by its creator and only as a draft" }
 
+        check(logsRef.where { "raceId" equalTo raceId }.get().documents.isEmpty()) {
+            "The race still has linked chronicles"
+        }
+
+        val crews = participantsRef(raceId).get().documents
+        check(crews.all { it.data<FirestoreParticipant>().chronicleReservationsReady }) {
+            "Chronicle reservations must be migrated before deleting the race"
+        }
+
         // Step 1: Mark the race as "deleting" so it disappears from lists immediately.
         // If the process crashes here, the race has deleting=true and won't appear in queries.
         // A retry or cleanup job can finish the remaining work.
         firestore.batch().updateFields(raceRef(raceId)) { "deleting" to true }.commit()
 
-        val participantIds = participantsRef(raceId).get().documents.map { it.id }
+        // Keep every crew with its memberships and stay within the rules' document access limit.
+        for (group in crews.chunked(4)) {
+            var batch = firestore.batch()
+            for (crew in group) {
+                batch = batch.delete(crew.reference).delete(contactRef(raceId, crew.id))
+                for (memberUid in crew.data<FirestoreParticipant>().memberUids) {
+                    batch = batch.delete(membersRef(raceId).document(memberUid))
+                }
+            }
+            batch.commit()
+        }
         val refs = buildList {
             membersRef(raceId).get().documents.forEach { add(it.reference) }
             checkpointsRef(raceId).get().documents.forEach { add(it.reference) }
             publicParticipantsRef(raceId).get().documents.forEach { add(it.reference) }
-            participantIds.forEach { id ->
-                add(contactRef(raceId, id))
-                add(participantsRef(raceId).document(id))
-            }
             add(linkProofRef(raceId))
             add(publicRaceRef(raceId))
         }
@@ -466,7 +481,8 @@ internal class FirestoreRaceRepository(
         // A transaction: accounts come from the stored document as it is at commit time, by member
         // id, so a link made meanwhile by another arbiter is kept (keepLinkedAccounts).
         firestore.runTransaction {
-            val stored = if (participant.id.isBlank()) null else get(ref).toParticipantOrNull()
+            val snapshot = get(ref)
+            val stored = snapshot.toParticipantOrNull()
             val toStore = keepLinkedAccounts(edited, stored)
             val removed = stored?.memberUids.orEmpty() - toStore.memberUids.toSet()
             val memberships = toStore.memberUids.associateWith { uid ->
@@ -474,8 +490,13 @@ internal class FirestoreRaceRepository(
                 val snapshot = get(memberRef)
                 memberRef to (if (snapshot.exists) snapshot.data<FirestoreRaceMember>() else null)
             }
-            if (removed.isNotEmpty()) syncAccountNames(raceId, toStore)
-            set(ref, FirestoreParticipant(toStore))
+            if (removed.isNotEmpty()) {
+                val chronicle = readCrewChronicle(raceId, id)
+                syncAccountNames(raceId, toStore)
+                updateCrewChronicle(chronicle, toStore.memberUids)
+            }
+            val reservationsReady = !snapshot.exists || snapshot.data<FirestoreParticipant>().chronicleReservationsReady
+            set(ref, FirestoreParticipant(toStore, reservationsReady))
             memberships.values.forEach { (memberRef, membership) ->
                 if (membership?.participantId == toStore.id && membership.raceNumber != toStore.raceNumber) {
                     set(memberRef, membership.copy(raceNumber = toStore.raceNumber))
@@ -495,6 +516,7 @@ internal class FirestoreRaceRepository(
             val race = get(raceRef(raceId)).data<FirestoreRace>()
             check(!race.participantsPublishingNow()) { "The published participant list is being replaced; retry shortly" }
             val stored = get(ref).toParticipantOrNull()
+            updateCrewChronicle(readCrewChronicle(raceId, participantId), emptyList())
             delete(contactRef(raceId, participantId))
             delete(publicParticipantsRef(raceId).document(participantId))
             delete(ref)
@@ -521,8 +543,8 @@ internal class FirestoreRaceRepository(
             if (owner.uid in race.data<FirestoreRace>().arbiters) {
                 throw RaceRoleConflictException(Role.ARBITER)
             }
-            val participant = get(participantsRef(raceId).document(participantId)).toParticipantOrNull()
-                ?: throw NotFoundException(participantId)
+            val snapshot = get(participantsRef(raceId).document(participantId))
+            val participant = snapshot.toParticipantOrNull() ?: throw NotFoundException(participantId)
             val memberIndex = participant.memberIndexOf(memberId)
             val member = participant.members[memberIndex]
             if (member.uid == owner.uid) {
@@ -533,7 +555,11 @@ internal class FirestoreRaceRepository(
                 "Account is already linked to a crew of race $raceId"
             }
             // Replaces a previously linked account in the same commit (one added uid, with the proof).
-            writeMemberUid(raceId, participant, memberIndex, owner, normalized)
+            writeMemberUid(
+                raceId, participant, memberIndex,
+                snapshot.data<FirestoreParticipant>().chronicleReservationsReady,
+                owner, normalized,
+            )
         }
     }
 
@@ -541,14 +567,47 @@ internal class FirestoreRaceRepository(
         flows.repositoryFlow(isWrite = true) {
             flows.requireAuth()
             firestore.runTransaction {
-                val participant = get(participantsRef(raceId).document(participantId)).toParticipantOrNull()
-                    ?: throw NotFoundException(participantId)
+                val snapshot = get(participantsRef(raceId).document(participantId))
+                val participant = snapshot.toParticipantOrNull() ?: throw NotFoundException(participantId)
                 val memberIndex = participant.memberIndexOf(memberId)
                 if (participant.members[memberIndex].uid != null) {
-                    writeMemberUid(raceId, participant, memberIndex, owner = null)
+                    writeMemberUid(
+                        raceId, participant, memberIndex,
+                        snapshot.data<FirestoreParticipant>().chronicleReservationsReady,
+                        owner = null,
+                    )
                 }
             }
         }
+
+    private suspend fun Transaction.readCrewChronicle(
+        raceId: String,
+        participantId: String,
+    ): Pair<DocumentReference, DocumentSnapshot>? {
+        val reservation = chronicleReservationRef(raceId, participantId)
+        val snapshot = get(reservation)
+        if (!snapshot.exists) return null
+        val logId = snapshot.get<String>("logId")
+        return reservation to get(logsRef.document(logId))
+    }
+
+    private fun Transaction.updateCrewChronicle(
+        chronicle: Pair<DocumentReference, DocumentSnapshot>?,
+        memberUids: List<String>,
+    ) {
+        val (reservation, log) = chronicle ?: return
+        if (log.get<String>("userId") in memberUids) {
+            updateFields(log.reference) { "memberUids" to memberUids }
+        } else {
+            updateFields(log.reference) {
+                "raceId" to ""
+                "participantId" to FieldValue.delete
+                "chronicleReservationId" to FieldValue.delete
+                "memberUids" to FieldValue.delete
+            }
+            delete(reservation)
+        }
+    }
 
     // Read the manager-only document before any transaction writes, so concurrent phone edits
     // and links for other crew members survive retries. Crew-readable data contains only the UID.
@@ -571,6 +630,7 @@ internal class FirestoreRaceRepository(
         raceId: String,
         participant: Participant,
         memberIndex: Int,
+        reservationsReady: Boolean,
         owner: InviteCodeOwner?,
         code: String? = null,
     ) {
@@ -579,11 +639,13 @@ internal class FirestoreRaceRepository(
         val updated = participant.copy(
             members = participant.members.mapIndexed { i, m -> if (i == memberIndex) m.copy(uid = uid) else m }
         )
+        val chronicle = readCrewChronicle(raceId, participant.id)
         syncAccountNames(raceId, updated, owner)
+        updateCrewChronicle(chronicle, updated.memberUids)
         if (uid != null) {
             set(linkProofRef(raceId), linkProofData(uid, requireNotNull(code)))
         }
-        set(participantsRef(raceId).document(participant.id), FirestoreParticipant(updated))
+        set(participantsRef(raceId).document(participant.id), FirestoreParticipant(updated, reservationsReady))
         if (uid != null) {
             set(membersRef(raceId).document(uid), FirestoreRaceMember(uid = uid, raceId = raceId, participantId = participant.id, raceNumber = participant.raceNumber))
         }

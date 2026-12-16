@@ -39,3 +39,15 @@ CI deploys rules and indexes to dev on pushes to `develop`. For manual rules dep
 ## Rules tests
 
 - Firestore rules tests: `cd firestore-tests && npm install && npm test` (needs Java 21+, starts the Firestore emulator)
+
+## Миграция резервов хроник (3.10–3.11)
+
+Новый экипаж получает `chronicleReservationsReady: true` при создании. Для существующего экипажа этот признак выставляет Admin SDK только после проверки его хроники и резерва. Пока признак отсутствует, правила отклоняют изменение связанных аккаунтов, удаление экипажа и создание нового резерва.
+
+После включения соответствующих правил запустить из `functions/` с учётными данными Admin SDK:
+
+```sh
+node scripts/backfillChronicleReservations.mjs --project hitchlogmp-dev
+```
+
+Для local emulator передать `FIRESTORE_EMULATOR_HOST` и ID demo-проекта. Операция повторяемая. При неоднозначном оригинале, несогласованном резерве или уже отвязанном владельце экипаж остаётся закрытым для смены состава. Такие экипажи нужно сверить по пути документа и повторить миграцию. Скрипт не меняет записи и историю. Списки хроник экипажа читаются по копии `memberUids`, которая меняется в той же транзакции, что и состав.

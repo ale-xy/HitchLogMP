@@ -231,14 +231,16 @@ internal data class FirestoreParticipant(
     /** Derived from members[].sex. */
     val category: String = CrewCategory.MIXED.name,
     val chronicleMode: String = ChronicleMode.APP.name,
+    val chronicleReservationsReady: Boolean = false,
 ) {
-    constructor(from: Participant) : this(
+    constructor(from: Participant, chronicleReservationsReady: Boolean = true) : this(
         id = from.id,
         raceNumber = from.raceNumber,
         members = from.members.map(::FirestoreCrewMember),
         memberUids = from.memberUids,
         category = from.category.name,
         chronicleMode = from.chronicleMode.name,
+        chronicleReservationsReady = chronicleReservationsReady,
     )
 
     fun toParticipant(documentId: String = id) = Participant(

@@ -408,6 +408,7 @@ object Strings {
     const val publish = "Опубликовать"
     const val publishList = "Опубликовать список"
     const val publishAgain = "Опубликовать снова"
+    const val crewAccountRemovalLocked = "Гонка началась, и у экипажа есть хроника. Отвязка, замена аккаунта и удаление экипажа недоступны."
     const val deleteCrew = "Удалить экипаж"
     const val categoryMale = "Мужская"
     const val categoryFemale = "Женская"
