@@ -104,7 +104,11 @@ data class EditRecordUiState(
     }
 
     val finishMode: FinishMode?
-        get() = finishCheckpoint?.let { it.finishMode ?: FinishMode.CHECKPOINT }
+        get() = when {
+            record.finishCondition != null -> FinishMode.CONDITION
+            record.checkpointCode != null -> FinishMode.CHECKPOINT
+            else -> finishCheckpoint?.let { it.finishMode ?: FinishMode.CHECKPOINT }
+        }
 }
 
 class EditRecordViewModel(
@@ -146,7 +150,7 @@ class EditRecordViewModel(
                             raceId = chronicle.raceId,
                             ownParticipantId = chronicle.participantId,
                             today = now().date,
-                            finishLegendLoading = chronicle.isRaceLog && itemType == HitchLogRecordType.FINISH,
+                            finishLegendLoading = chronicle.isRaceLog && itemType == HitchLogRecordType.FINISH && recordId.isNullOrBlank(),
                         )
                     }
                     loadRecord()
@@ -220,9 +224,14 @@ class EditRecordViewModel(
     override fun selectCheckpoint(checkpointId: String) {
         uiState.update { state ->
             if (state.raceFinished || state.record.type != HitchLogRecordType.CHECKPOINT ||
-                state.checkpoints.none { it.id == checkpointId }
+                state.record.checkpointId == checkpointId
             ) return@update state
-            state.copy(record = state.record.copy(checkpointId = checkpointId))
+            val checkpoint = state.checkpoints.firstOrNull { it.id == checkpointId } ?: return@update state
+            state.copy(record = state.record.copy(
+                checkpointId = checkpoint.id,
+                checkpointCode = checkpoint.code,
+                checkpointDescription = checkpoint.description,
+            ))
         }
     }
 
@@ -230,7 +239,16 @@ class EditRecordViewModel(
         uiState.update { state ->
             if (participantId != null && participantId == state.ownParticipantId) return@update state
             if (state.isOwnCrewNumber(rawNumber)) return@update state
-            state.copy(record = state.record.copy(meetParticipantId = participantId, meetRawNumber = rawNumber))
+            if (state.record.meetParticipantId == participantId && state.record.meetRawNumber == rawNumber) {
+                return@update state
+            }
+            val crew = state.publishedParticipants.firstOrNull { it.id == participantId }
+            state.copy(record = state.record.copy(
+                meetParticipantId = participantId,
+                meetRawNumber = rawNumber,
+                meetNumber = crew?.raceNumber?.toString(),
+                meetNames = crew?.personNames()?.joinToString("\n"),
+            ))
         }
     }
 
@@ -470,7 +488,20 @@ class EditRecordViewModel(
             val selectedFinish = current.finishCheckpoint?.takeIf {
                 record.type == HitchLogRecordType.FINISH && record.id.isBlank()
             }
-            record.copy(time = dateTime, checkpointId = selectedFinish?.id ?: record.checkpointId)
+            if (selectedFinish == null) record.copy(time = dateTime)
+            else when (selectedFinish.finishMode ?: FinishMode.CHECKPOINT) {
+                FinishMode.CHECKPOINT -> record.copy(
+                    time = dateTime,
+                    checkpointId = selectedFinish.id,
+                    checkpointCode = selectedFinish.code,
+                    checkpointDescription = selectedFinish.description,
+                )
+                FinishMode.CONDITION -> record.copy(
+                    time = dateTime,
+                    checkpointId = selectedFinish.id,
+                    finishCondition = selectedFinish.description,
+                )
+            }
         } catch (e: IllegalArgumentException) {
             log.e(err = e) { "Failed to parse date/time: ${current.dateText} ${current.timeValue.text}" }
             uiState.update { it.copy(isLoading = false, error = AppError.ParseError("date/time")) }

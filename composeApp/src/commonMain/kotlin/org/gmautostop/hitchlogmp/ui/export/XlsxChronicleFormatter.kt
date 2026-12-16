@@ -1,5 +1,7 @@
 package org.gmautostop.hitchlogmp.ui.export
 
+import org.gmautostop.hitchlogmp.domain.model.displayText
+
 import org.gmautostop.hitchlogmp.dateFormat
 import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.domain.logic.computeRestDivisions
@@ -43,7 +45,7 @@ class XlsxChronicleFormatter(private val timeZoneNames: TimeZoneNames) : Chronic
                         dateFormat.format(record.time.date),
                         timeFormatForDisplay.format(record.time),
                         exportStrings.recordTypeLabels[record.type]!!,
-                        record.text
+                        record.displayText
                     )
                 }
             }

@@ -19,7 +19,7 @@ publicRaces/{raceId}               public page snapshot: race, legend, checkpoin
   └── publishedChronicles/{participantId} → public crew chronicle snapshot
 ```
 - Logs: query by `userId`, order by `creationTime DESC`
-- Records: order by `timestamp ASC`
+- Records: order by `timestamp ASC`. Необязательные поля `checkpointCode`, `checkpointDescription`, `finishCondition`, `meetNumber`, `meetNames` и `marks[].crewNumber` хранят подписи на момент выбора. В `meetNames` публичные имена разделены переводом строки. Подписи сохраняются в версиях истории и серверном снимке публикации.
 
 ## Queries and access
 

@@ -109,8 +109,7 @@ internal fun FinishLegendRow(checkpoint: Checkpoint) {
 }
 
 @Composable
-internal fun MeetingField(crew: PublicParticipant?, rawNumber: String?, onClick: () -> Unit) {
-    val number = crew?.raceNumber?.toString() ?: rawNumber
+internal fun MeetingField(number: String?, names: List<String>, onClick: () -> Unit) {
     RaceRecordField(
         leading = {
             if (number == null) {
@@ -122,12 +121,12 @@ internal fun MeetingField(crew: PublicParticipant?, rawNumber: String?, onClick:
         trailing = Icons.Default.ChevronRight,
         onClick = onClick,
     ) {
-        if (crew == null && rawNumber == null) Text(
+        if (names.isEmpty() && number == null) Text(
             stringResource(Res.string.record_choose_participant),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        crew?.personNames()?.forEachIndexed { index, name ->
+        names.forEachIndexed { index, name ->
             Text(
                 name,
                 style = if (index == 0) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
@@ -164,7 +163,7 @@ internal fun MarksSummaryField(marks: List<CheckpointMark>, participants: List<P
 
 @Composable
 internal fun markSummaryText(mark: CheckpointMark, crewNumber: String?): String = listOfNotNull(
-    (crewNumber ?: mark.rawNumber)?.let { stringResource(Res.string.record_crew_number, it) },
+    (mark.crewNumber ?: mark.rawNumber ?: crewNumber)?.let { stringResource(Res.string.record_crew_number, it) },
     listOfNotNull(mark.date?.format(compactMarkDate), mark.time?.format(timeFormat)).joinToString(" ")
         .takeIf(String::isNotEmpty),
     markRestSummary(mark),

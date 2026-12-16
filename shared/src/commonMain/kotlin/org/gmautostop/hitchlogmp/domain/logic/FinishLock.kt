@@ -24,7 +24,12 @@ fun checkFinishLock(
     if (finish.copy(time = proposed.time, text = proposed.text, marks = proposed.marks) != proposed) return FinishLockDecision.LOCKED
     if (finish.marks == proposed.marks) return FinishLockDecision.ALLOW
 
-    return when (finishMode) {
+    val storedMode = when {
+        finish.finishCondition != null -> FinishMode.CONDITION
+        finish.checkpointCode != null -> FinishMode.CHECKPOINT
+        else -> finishMode
+    }
+    return when (storedMode) {
         FinishMode.CHECKPOINT -> FinishLockDecision.ALLOW
         FinishMode.CONDITION -> FinishLockDecision.LOCKED
         null -> FinishLockDecision.NEEDS_FINISH_MODE

@@ -26,6 +26,7 @@ class FirestoreRaceRecordMappingTest {
         time = LocalTime(12, 30),
         restUsed = 90,
         restParts = 2,
+        crewNumber = "42",
     )
 
     @Test
@@ -45,10 +46,15 @@ class FirestoreRaceRecordMappingTest {
             type = HitchLogRecordType.CHECKPOINT,
             text = "Марка частично стёрта",
             checkpointId = "checkpoint-1",
+            checkpointCode = "1А",
+            checkpointDescription = "Мост",
             marks = listOf(mark, CheckpointMark(rawNumber = "99?")),
         )
         val meet = HitchLogRecord(time = time, type = HitchLogRecordType.MEET, meetRawNumber = "99?")
-        for (record in listOf(atCheckpoint, meet, meet.copy(meetParticipantId = "crew-2"))) {
+        val linkedMeet = meet.copy(meetParticipantId = "crew-2", meetNumber = "2", meetNames = "Анна\nБорис")
+        val checkpointFinish = atCheckpoint.copy(type = HitchLogRecordType.FINISH, checkpointCode = "Ф")
+        val conditionFinish = HitchLogRecord(time = time, type = HitchLogRecordType.FINISH, finishCondition = "До 20:00")
+        for (record in listOf(atCheckpoint, meet, linkedMeet, checkpointFinish, conditionFinish)) {
             assertEquals(record, FirestoreHitchLogRecord(record, TimeZone.UTC).toHitchLogRecord(TimeZone.UTC))
             val history = HitchLogRecordHistoryEntry(
                 historyId = "history",
@@ -60,6 +66,11 @@ class FirestoreRaceRecordMappingTest {
                 checkpointId = record.checkpointId,
                 meetParticipantId = record.meetParticipantId,
                 meetRawNumber = record.meetRawNumber,
+                checkpointCode = record.checkpointCode,
+                checkpointDescription = record.checkpointDescription,
+                finishCondition = record.finishCondition,
+                meetNumber = record.meetNumber,
+                meetNames = record.meetNames,
                 marks = record.marks,
             )
             assertEquals(

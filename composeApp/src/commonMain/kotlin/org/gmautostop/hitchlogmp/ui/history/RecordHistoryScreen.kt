@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.ui.history
 
+import org.gmautostop.hitchlogmp.domain.model.selectionText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -229,6 +230,7 @@ private fun DiffBody(before: RecordFields?, after: RecordFields?, changeType: Ch
                 DiffPairRow(typeLabel,
                     old = null,
                     new = { TypePill(f.type) })
+                f.selectionText.takeIf(String::isNotBlank)?.let { Text(it) }
                 f.text?.let {
                     DiffPairRow(textLabel,
                         old = null,
@@ -242,6 +244,7 @@ private fun DiffBody(before: RecordFields?, after: RecordFields?, changeType: Ch
                 DiffPairRow(typeLabel,
                     old = { TypePill(f.type, strike = true) },
                     new = null)
+                f.selectionText.takeIf(String::isNotBlank)?.let { Text(it) }
                 f.text?.let {
                     DiffPairRow(textLabel,
                         old = textOld(it),
@@ -257,6 +260,11 @@ private fun DiffBody(before: RecordFields?, after: RecordFields?, changeType: Ch
                     DiffPairRow(typeLabel,
                         old = before?.let { { TypePill(it.type, strike = true) } },
                         new = after?.let { { TypePill(it.type) } })
+                if (before?.selectionText != after?.selectionText)
+                    DiffPairRow(textLabel,
+                        old = before?.selectionText?.takeIf(String::isNotBlank)?.let { textOld(it) },
+                        new = after?.selectionText?.takeIf(String::isNotBlank)?.let { textNew(it) },
+                    )
                 if (before?.text != after?.text)
                     DiffPairRow(textLabel,
                         old = before?.text?.let { textOld(it) },

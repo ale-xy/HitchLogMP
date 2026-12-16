@@ -16,6 +16,11 @@ function string(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
+function optionalText(data: StoredObject, key: string): Record<string, string> {
+  const value = string(data[key]);
+  return value === null ? {} : { [key]: value };
+}
+
 function integer(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
 }
@@ -58,6 +63,11 @@ export function buildPublishedChronicle(
         checkpointId: string(record.checkpointId),
         meetParticipantId: string(record.meetParticipantId),
         meetRawNumber: string(record.meetRawNumber),
+        ...optionalText(record, "checkpointCode"),
+        ...optionalText(record, "checkpointDescription"),
+        ...optionalText(record, "finishCondition"),
+        ...optionalText(record, "meetNumber"),
+        ...optionalText(record, "meetNames"),
         marks: marks.map((value) => {
           const mark = object(value);
           return {
@@ -67,6 +77,7 @@ export function buildPublishedChronicle(
             time: string(mark.time),
             restUsed: integer(mark.restUsed),
             restParts: integer(mark.restParts),
+            ...optionalText(mark, "crewNumber"),
           };
         }),
       }];

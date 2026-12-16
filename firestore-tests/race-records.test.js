@@ -22,6 +22,8 @@ const legacy = {
 const structured = {
   ...legacy,
   checkpointId: "checkpoint-1",
+  checkpointCode: "1А",
+  checkpointDescription: "Мост",
   marks: [{ rawNumber: "12?" }],
 };
 let env;
@@ -68,7 +70,7 @@ test("replacing a structured document must preserve or explicitly clear its fiel
   await assertFails(setDoc(record, { ...legacy, text: "Старый редактор" }));
   await assertSucceeds(updateDoc(record, { text: "Заметка участника" }));
   expect((await getDoc(record)).data().marks).toEqual(structured.marks);
-  await assertSucceeds(setDoc(record, { ...legacy, checkpointId: null, marks: [] }));
+  await assertSucceeds(setDoc(record, { ...legacy, checkpointId: null, checkpointCode: null, checkpointDescription: null, marks: [] }));
   await assertSucceeds(setDoc(record, legacy));
 });
 
@@ -86,7 +88,9 @@ test("record and history writes validate top-level structured field types", asyn
   const record = doc(db, recordPath);
   const version = doc(db, recordPath, "history", "version");
   await assertFails(setDoc(record, { ...legacy, checkpointId: 1 }));
+  await assertFails(setDoc(record, { ...legacy, meetNames: ["Анна"] }));
   await assertSucceeds(setDoc(record, structured));
+  await assertFails(setDoc(version, { ...structured, finishCondition: true }));
   await assertFails(setDoc(version, { ...structured, marks: "12?" }));
   await assertSucceeds(setDoc(version, structured));
 });

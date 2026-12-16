@@ -1,5 +1,8 @@
 package org.gmautostop.hitchlogmp.console.chronicles
 
+import org.gmautostop.hitchlogmp.domain.model.selectionText
+import org.gmautostop.hitchlogmp.domain.model.displayText
+
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -110,12 +113,12 @@ class ChronicleStore(
         })
         val groups = built.byRecordGroups.associateBy { it.recordId }
         val activeRecords = records.filterNot { it.deleted }.map { record ->
-            ChronicleRecord(record.id, record.time, record.type, record.text, false, groups[record.id]?.entries.orEmpty().filter { it.changeType != ChangeType.CREATE }.map { it.toEdit(zone) })
+            ChronicleRecord(record.id, record.time, record.type, record.displayText, false, groups[record.id]?.entries.orEmpty().filter { it.changeType != ChangeType.CREATE }.map { it.toEdit(zone) })
         }
         val removedRecords = built.byRecordGroups.filter { it.isDeleted && records.none { record -> record.id == it.recordId } }.mapNotNull { group ->
             val entry = group.entries.lastOrNull() ?: return@mapNotNull null
             val fields = entry.before ?: return@mapNotNull null
-            ChronicleRecord(group.recordId, fields.time, fields.type, fields.text.orEmpty(), true, group.entries.filter { it.changeType != ChangeType.CREATE }.map { it.toEdit(zone) })
+            ChronicleRecord(group.recordId, fields.time, fields.type, fields.displayText, true, group.entries.filter { it.changeType != ChangeType.CREATE }.map { it.toEdit(zone) })
         }
         val allRecords = (activeRecords + removedRecords).sortedBy { it.time }
         val editCount = history.count { (_, entry) -> entry.changeType != ChangeType.CREATE }
@@ -131,7 +134,8 @@ class ChronicleStore(
     private fun org.gmautostop.hitchlogmp.domain.model.LogHistoryEntry.toEdit(zone: TimeZone): ChronicleEdit {
         val at = editedAt.toLocalDateTime(zone)
         return ChronicleEdit(historyId, at.date, time(at), changeType, recordType,
-            after?.formattedTime ?: before?.formattedTime ?: "—", before?.formattedTime, after?.formattedTime, before?.text, after?.text,
+            after?.formattedTime ?: before?.formattedTime ?: "—", before?.formattedTime, after?.formattedTime, before?.displayText?.takeIf(String::isNotBlank),
+            after?.displayText?.takeIf(String::isNotBlank),
             lateByMinutes = if (changeType == ChangeType.CREATE) after?.time?.let { recordTime ->
                 val secondsLate = (editedAt - recordTime.toInstant(zone)).inWholeSeconds
                 if (secondsLate > 0) (secondsLate + 59) / 60 else null

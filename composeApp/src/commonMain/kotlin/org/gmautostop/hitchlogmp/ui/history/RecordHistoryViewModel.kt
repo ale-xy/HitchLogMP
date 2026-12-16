@@ -1,5 +1,7 @@
 package org.gmautostop.hitchlogmp.ui.history
 
+import org.gmautostop.hitchlogmp.domain.model.selectionText
+
 import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -60,7 +62,7 @@ class RecordHistoryViewModel(
                         currentRecordUi.value = CurrentRecord(
                             type = data.type,
                             formattedTime = timeFormatForDisplay.format(data.time),
-                            text = data.text,
+                            text = listOf(data.selectionText, data.text).filter(String::isNotBlank).joinToString("\n"),
                             isDeleted = data.deleted,
                             marks = data.marks,
                         )

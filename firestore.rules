@@ -499,6 +499,11 @@ service cloud.firestore {
       return optionalRecordReference(data, 'checkpointId')
         && optionalRecordReference(data, 'meetParticipantId')
         && optionalRecordReference(data, 'meetRawNumber')
+        && optionalRecordReference(data, 'checkpointCode')
+        && optionalRecordReference(data, 'checkpointDescription')
+        && optionalRecordReference(data, 'finishCondition')
+        && optionalRecordReference(data, 'meetNumber')
+        && optionalRecordReference(data, 'meetNames')
         && data.get('marks', []) is list;
     }
 
@@ -509,6 +514,11 @@ service cloud.firestore {
       return (!removed.hasAny(['checkpointId']) || before.checkpointId == null)
         && (!removed.hasAny(['meetParticipantId']) || before.meetParticipantId == null)
         && (!removed.hasAny(['meetRawNumber']) || before.meetRawNumber == null)
+        && (!removed.hasAny(['checkpointCode']) || before.checkpointCode == null)
+        && (!removed.hasAny(['checkpointDescription']) || before.checkpointDescription == null)
+        && (!removed.hasAny(['finishCondition']) || before.finishCondition == null)
+        && (!removed.hasAny(['meetNumber']) || before.meetNumber == null)
+        && (!removed.hasAny(['meetNames']) || before.meetNames == null)
         && (!removed.hasAny(['marks']) || before.marks == []);
     }
 

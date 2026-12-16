@@ -48,6 +48,8 @@ import hitchlogmp.composeapp.generated.resources.save
 import kotlinx.datetime.LocalDateTime
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
+import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
+import org.gmautostop.hitchlogmp.domain.model.race.FINISH_CODE
 import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
 import org.gmautostop.hitchlogmp.ui.designsystem.components.DateFieldRow
 import org.gmautostop.hitchlogmp.ui.designsystem.components.HLLoadingState
@@ -105,7 +107,9 @@ private fun EditRecordContent(
     val raceMeeting = state.raceId.isNotBlank() && state.record.type == HitchLogRecordType.MEET
     val canEditRecordDetails = !state.raceFinished
     val raceCheckpoint = state.raceId.isNotBlank() && state.record.type == HitchLogRecordType.CHECKPOINT
-    val selectedCheckpoint = state.checkpoints.firstOrNull { it.id == state.record.checkpointId }
+    val selectedCheckpoint = state.record.checkpointCode?.let {
+        Checkpoint(id = state.record.checkpointId.orEmpty(), code = it, description = state.record.checkpointDescription.orEmpty())
+    }
     val showsMarks = (raceCheckpoint && canEditRecordDetails) || (raceFinish && state.finishMode == FinishMode.CHECKPOINT)
     var checkpointSheetOpen by remember { mutableStateOf(false) }
     var meetingSheetOpen by remember { mutableStateOf(false) }
@@ -207,13 +211,22 @@ private fun EditRecordContent(
                     )
                     
                     if (raceMeeting) {
-                        val crew = state.publishedParticipants.firstOrNull { it.id == state.record.meetParticipantId }
-                        MeetingField(crew, state.record.meetRawNumber) {
+                        MeetingField(
+                            state.record.meetNumber ?: state.record.meetRawNumber,
+                            state.record.meetNames?.lineSequence()?.filter(String::isNotBlank)?.toList().orEmpty(),
+                        ) {
                             if (canEditRecordDetails) meetingSheetOpen = true
                         }
                     }
                     if (raceFinish) {
-                        state.finishCheckpoint?.let { FinishLegendRow(it) }
+                        val finish = if (isEditMode) {
+                            Checkpoint(
+                                code = state.record.checkpointCode ?: FINISH_CODE,
+                                description = state.record.finishCondition ?: state.record.checkpointDescription.orEmpty(),
+                                finishMode = state.finishMode,
+                            )
+                        } else state.finishCheckpoint
+                        finish?.let { FinishLegendRow(it) }
                     }
 
                     if (raceCheckpoint) {

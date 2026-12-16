@@ -1,5 +1,7 @@
 package org.gmautostop.hitchlogmp.ui.export
 
+import org.gmautostop.hitchlogmp.domain.model.displayText
+
 import kotlinx.html.body
 import kotlinx.html.h1
 import kotlinx.html.h2
@@ -109,7 +111,7 @@ class HtmlChronicleFormatter(private val timeZoneNames: TimeZoneNames) : Chronic
                                         style = "background-color: $color;"
                                         td { text(timeStr) }
                                         td { text(typeLabel) }
-                                        td { text(record.text) }
+                                        td { text(record.displayText) }
                                     }
                                 }
                             }

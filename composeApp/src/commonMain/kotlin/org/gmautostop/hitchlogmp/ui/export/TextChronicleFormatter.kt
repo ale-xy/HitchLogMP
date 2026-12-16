@@ -1,5 +1,7 @@
 package org.gmautostop.hitchlogmp.ui.export
 
+import org.gmautostop.hitchlogmp.domain.model.displayText
+
 import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.domain.logic.computeRestDivisions
 import org.gmautostop.hitchlogmp.domain.logic.computeRestMinutes
@@ -43,9 +45,9 @@ class TextChronicleFormatter(private val timeZoneNames: TimeZoneNames) : Chronic
                     append(timeStr)
                     append(" ")
                     append(typeLabel)
-                    if (record.text.isNotBlank()) {
+                    if (record.displayText.isNotBlank()) {
                         append(" — ")
-                        append(record.text)
+                        append(record.displayText)
                     }
                     append("\n")
                 }

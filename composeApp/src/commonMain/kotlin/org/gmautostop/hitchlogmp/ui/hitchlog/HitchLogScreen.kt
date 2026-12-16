@@ -359,7 +359,6 @@ private fun HitchLog(
                                 RecordGroupCard(
                                     items = items,
                                     chronicleLocked = chronicleLocked,
-                                    finishDescription = state.finishCheckpoint?.description,
                                     checkpointsById = state.checkpointsById,
                                     markCrewNumbers = state.markCrewNumbers,
                                     editRecord = editRecord,
