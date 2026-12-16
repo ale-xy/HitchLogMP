@@ -61,6 +61,7 @@ private data class RaceChronicleInfo(
     val possibleDuplicates: Map<String, HitchLogRecord>,
     val totalCheckpoints: Int?,
     val finishCheckpoint: Checkpoint?,
+    val checkpointsById: Map<String, Checkpoint>,
     val markCrewNumbers: Map<String, String>,
 )
 
@@ -128,11 +129,11 @@ class HitchLogViewModel(
                                     is Response.Success -> {
                                         val log = logResponse.data
                                         val raceInfo = if (log.isRaceLog) {
-                                            val markedFinish = recordResponse.data.any { record ->
-                                                record.type == HitchLogRecordType.FINISH &&
+                                            val haveLinkedMarks = recordResponse.data.any { record ->
+                                                record.type in setOf(HitchLogRecordType.FINISH, HitchLogRecordType.CHECKPOINT) &&
                                                     record.marks.any { it.participantId != null }
                                             }
-                                            val markCrewNumbers = if (markedFinish) {
+                                            val markCrewNumbers = if (haveLinkedMarks) {
                                                 raceRepository.observePublicParticipants(log.raceId).map { response ->
                                                     (response as? Response.Success)?.data.orEmpty().mapNotNull { crew ->
                                                         crew.raceNumber?.let { crew.id to it.toString() }
@@ -147,6 +148,7 @@ class HitchLogViewModel(
                                             ) { race, participant, checkpoints, crewNumbers ->
                                                 val crew = (participant as? Response.Success)?.data
                                                     ?.takeIf { it.id == log.participantId }
+                                                val points = (checkpoints as? Response.Success)?.data
                                                 val authors = crew.chronicleAuthors()
                                                 RaceChronicleInfo(
                                                     race = (race as? Response.Success)?.data,
@@ -157,10 +159,9 @@ class HitchLogViewModel(
                                                         authors.keys,
                                                         log.chronicleTimeZone,
                                                     ),
-                                                    totalCheckpoints = (checkpoints as? Response.Success)?.data
-                                                        ?.count { it.code != FINISH_CODE },
-                                                    finishCheckpoint = (checkpoints as? Response.Success)?.data
-                                                        ?.firstOrNull { it.code == FINISH_CODE },
+                                                    totalCheckpoints = points?.count { it.code != FINISH_CODE },
+                                                    finishCheckpoint = points?.firstOrNull { it.code == FINISH_CODE },
+                                                    checkpointsById = points.orEmpty().associateBy(Checkpoint::id),
                                                     markCrewNumbers = crewNumbers,
                                                 )
                                             }
@@ -219,6 +220,7 @@ class HitchLogViewModel(
                                                     recordAuthors = info?.recordAuthors.orEmpty(),
                                                     possibleDuplicates = info?.possibleDuplicates.orEmpty(),
                                                     finishCheckpoint = info?.finishCheckpoint,
+                                                    checkpointsById = info?.checkpointsById.orEmpty(),
                                                     markCrewNumbers = info?.markCrewNumbers.orEmpty(),
                                                 )
                                             )
