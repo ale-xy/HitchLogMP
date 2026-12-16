@@ -1,5 +1,5 @@
 import { Timestamp, type DocumentData } from "firebase-admin/firestore";
-import { buildPublishedChronicle } from "./publishedChronicleSnapshot";
+import { buildPublishedChronicle, type PublishedChronicle } from "./publishedChronicleSnapshot";
 
 export const LINK_TOKEN_FORMAT = /^[A-Za-z0-9_-]{43}$/;
 export const MAX_CHRONICLE_VIEWERS = 50;
@@ -51,6 +51,14 @@ export function publicLabel(value: unknown): string {
   return typeof value === "string" ? value.slice(0, 250) : "";
 }
 
+function sharedMarks(source: PublishedChronicle["records"][number]["marks"]) {
+  const marks = source.map(({ crewNumber, rawNumber }) => ({
+    ...(crewNumber && { crewNumber }),
+    ...(rawNumber && { rawNumber }),
+  })).filter((mark) => mark.crewNumber || mark.rawNumber);
+  return marks.length ? { marks } : {};
+}
+
 export function sharedChronicleProjection(log: DocumentData, records: readonly DocumentData[]) {
   const snapshot = buildPublishedChronicle("", null, undefined, log.timeZone, records);
   return {
@@ -59,6 +67,17 @@ export function sharedChronicleProjection(log: DocumentData, records: readonly D
       timestamp: record.timestamp.toMillis(),
       type: record.type,
       text: record.text,
+      ...(record.type === "MEET" && {
+        ...(record.meetNumber && { meetNumber: record.meetNumber }),
+        ...(record.meetRawNumber && { meetRawNumber: record.meetRawNumber }),
+        ...(record.meetNames && { meetNames: record.meetNames }),
+      }),
+      ...(record.type === "FINISH" && record.finishCondition && { finishCondition: record.finishCondition }),
+      ...((record.type === "CHECKPOINT" || record.type === "FINISH") && {
+        ...(record.checkpointCode && { checkpointCode: record.checkpointCode }),
+        ...(record.checkpointDescription && { checkpointDescription: record.checkpointDescription }),
+        ...sharedMarks(record.marks),
+      }),
     })),
   };
 }

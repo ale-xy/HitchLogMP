@@ -64,3 +64,23 @@ export VERSION_NAME="0.2.0" VERSION_CODE="200"
 ## Firestore rules and Cloud Functions
 
 See [Firestore](FIRESTORE.md) and [Cloud Functions](../functions/CLAUDE.md) for manual deployment commands. Deploy to dev first.
+
+## Cloud Tasks
+
+Before the first deployment, an administrator provisions the existing publication account
+as described in [functions/README.md](../functions/README.md#права), then runs
+`scripts/firebase-setup/publication-tasks.sh --env dev --apply` once. Review IAM changes
+before applying. The script enables Cloud Tasks and Eventarc, creates the regional queue,
+allows the publisher to sign requests as itself and delete obsolete tasks, and configures
+Eventarc delivery. It grants the dev deploy identity access to manage this queue's settings
+and policy. The existing deploy identity also needs actAs on the publisher and permission to
+set the invoker policy on the new Cloud Run service. Use the normal setup.sh CI section
+for actAs. The Firebase CLI configures queue enqueue and function invocation for
+`publish-chronicles@` during deployment. No public task endpoint is required.
+
+Merge into develop for CI deployment. Check a new dev race with a future deadline,
+reschedule it, verify a single current task, the write cutoff, the published generation
+and public directory. Existing races are reconciled on the next hourly sweep.
+The emulator suite uses a fake queue and disables automatic publication triggers for its
+fixtures. Real IAM, Eventarc and Cloud Tasks delivery require the dev check.
+Provision prod separately only after dev verification.

@@ -405,6 +405,15 @@
     <string name="race_chronicle_waiting">Ожидаем подтверждения сервера…</string>
     <string name="race_chronicle_zone_accessibility">Часовой пояс: Москва, UTC+03:00. Нельзя изменить: гоночная хроника ведётся по Москве</string>
     <string name="race_chronicle_team_locked">Состав экипажа задан в гонке</string>
+    <string name="possible_duplicate">Возможный дубль</string>
+    <string name="possible_duplicate_lifts">Две посадки подряд от разных авторов. Если вы записали одну и ту же, удали одну из них.</string>
+    <string name="possible_duplicate_records">Две близкие по времени записи одного типа от разных авторов. Если вы записали одно и то же, удали одну из них.</string>
+    <string name="delete_duplicate_record">Удалить эту запись</string>
+    <string name="keep_both_records">Оставить обе</string>
+    <string name="record_author">Автор записи</string>
+    <string name="record_author_read_only">Автора записи нельзя изменить</string>
+    <string name="duplicate_record_kept_in_history">Удалённая запись останется в истории правок.</string>
+    <string name="duplicate_record_type_time">%1$s · %2$s</string>
     <string name="race_finished_checkpoint_banner">Хроника закрыта после финиша. В записи «Финиш» можно изменить время, комментарий и марки финишного КП.</string>
     <string name="race_finished_time_banner">Хроника закрыта после финиша. В записи «Финиш» можно изменить время и комментарий.</string>
     <string name="race_finish_can_edit">Можно изменить</string>

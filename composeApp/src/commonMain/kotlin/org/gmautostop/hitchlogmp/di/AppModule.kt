@@ -87,6 +87,7 @@ val appModule = module {
         val races = get<RaceRepository>()
         EditRecordViewModel(
             get(), params[0], params[1], params[2],
+            raceRepository = races,
             observePublicParticipants = races::observePublicParticipants,
             observeCheckpoints = races::observeCheckpoints,
         )

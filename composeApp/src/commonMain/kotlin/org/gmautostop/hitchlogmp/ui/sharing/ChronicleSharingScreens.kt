@@ -63,6 +63,7 @@ import kotlinx.datetime.toLocalDateTime
 import org.gmautostop.hitchlogmp.formatDateLocale
 import org.gmautostop.hitchlogmp.domain.logic.InviteCode
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
+import org.gmautostop.hitchlogmp.domain.model.displayText
 import org.gmautostop.hitchlogmp.domain.repository.ChronicleShareMode
 import org.gmautostop.hitchlogmp.shareText
 import org.gmautostop.hitchlogmp.ui.Error
@@ -381,7 +382,14 @@ internal fun SharedChronicleScreen(
                         HitchLogRecord(
                             time = Instant.fromEpochMilliseconds(record.timestamp).toLocalDateTime(zone),
                             type = record.type, text = record.text,
-                        )
+                            meetNumber = record.meetNumber,
+                            meetRawNumber = record.meetRawNumber,
+                            meetNames = record.meetNames,
+                            checkpointCode = record.checkpointCode,
+                            checkpointDescription = record.checkpointDescription,
+                            finishCondition = record.finishCondition,
+                            marks = record.marks,
+                        ).let { it.copy(text = it.displayText, marks = emptyList()) }
                     }.groupBy { it.time.date }
                 }
                 Row(

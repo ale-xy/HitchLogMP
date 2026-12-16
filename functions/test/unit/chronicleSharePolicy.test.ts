@@ -35,12 +35,38 @@ describe("chronicle sharing policy", () => {
     expect(sharedChronicleProjection(
       { name: "Chronicle", creationTime, timeZone: "UTC", userId: "private" },
       [
-        { timestamp, type: "LIFT", text: "visible", authorUid: "private", history: ["private"] },
+        {
+          timestamp, type: "LIFT", text: "visible", authorUid: "private", history: ["private"],
+          checkpointCode: "A", checkpointDescription: "location", finishCondition: "finish",
+          meetNumber: "1", meetNames: "private", marks: [{ crewNumber: "2" }],
+        },
         { timestamp, type: "LIFT", text: "removed", deleted: true },
       ],
     )).toEqual({
       timeZone: "UTC",
       records: [{ timestamp: 2_000, type: "LIFT", text: "visible" }],
     });
+  });
+
+  it("shares saved labels and manual numbers only for matching record types", () => {
+    const timestamp = Timestamp.fromMillis(1000);
+    const hidden = { authorUid: "uid", contact: "phone", history: ["old"], participantId: "id" };
+    const checkpoint = { checkpointCode: "A", checkpointDescription: "Bridge" };
+    const records = [
+      { type: "CHECKPOINT", ...checkpoint, checkpointId: "id", finishCondition: "hidden",
+        marks: [{ ...hidden, crewNumber: "7" }, { rawNumber: "8" }, hidden] },
+      { type: "FINISH", ...checkpoint },
+      { type: "FINISH", finishCondition: "Reach town" },
+      { type: "MEET", meetParticipantId: "id", meetNumber: "4", meetNames: "Ann", ...checkpoint },
+      { type: "MEET", meetRawNumber: "9", meetNames: ["invalid"] },
+    ];
+    expect(sharedChronicleProjection({}, records.map((record) => ({ timestamp, ...hidden, ...record }))).records)
+      .toEqual([
+        { type: "CHECKPOINT", ...checkpoint, marks: [{ crewNumber: "7" }, { rawNumber: "8" }] },
+        { type: "FINISH", ...checkpoint },
+        { type: "FINISH", finishCondition: "Reach town" },
+        { type: "MEET", meetNumber: "4", meetNames: "Ann" },
+        { type: "MEET", meetRawNumber: "9" },
+      ].map((record) => ({ timestamp: 1000, text: "", ...record })));
   });
 });

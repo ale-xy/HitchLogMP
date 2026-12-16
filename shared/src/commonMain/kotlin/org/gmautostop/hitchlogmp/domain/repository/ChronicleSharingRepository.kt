@@ -1,6 +1,7 @@
 package org.gmautostop.hitchlogmp.domain.repository
 
 import kotlinx.serialization.Serializable
+import org.gmautostop.hitchlogmp.domain.model.CheckpointMark
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.domain.model.race.displayNumberFromName
 
@@ -36,7 +37,18 @@ data class SharedChronicleSummary(
 data class SharedChroniclePage(val items: List<SharedChronicleSummary>, val nextCursor: String?)
 
 @Serializable
-data class SharedChronicleRecord(val timestamp: Long, val type: HitchLogRecordType, val text: String)
+data class SharedChronicleRecord(
+    val timestamp: Long,
+    val type: HitchLogRecordType,
+    val text: String,
+    val meetNumber: String? = null,
+    val meetRawNumber: String? = null,
+    val meetNames: String? = null,
+    val checkpointCode: String? = null,
+    val checkpointDescription: String? = null,
+    val finishCondition: String? = null,
+    val marks: List<CheckpointMark> = emptyList(),
+)
 
 @Serializable
 data class SharedChronicle(

@@ -76,7 +76,7 @@ export async function manageChroniclePublication(db: Firestore, uid: string | un
       if (calculated !== null && scheduled.toMillis() < calculated.toMillis()) {
         throw new HttpsError("invalid-argument", "Publication time must be at or after the calculated deadline");
       }
-      tx.update(race, { chroniclesPublicAt: scheduled });
+      tx.update(race, { chroniclesPublicAt: scheduled, chroniclesEffectiveAt: scheduled });
     }
     return {
       calculatedAt: milliseconds(calculated),
