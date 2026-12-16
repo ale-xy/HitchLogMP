@@ -18,6 +18,7 @@ import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.loadTimeZoneDatabase
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -56,6 +57,7 @@ class RaceRecordEmulatorTest {
                 assertEquals(1, writer.firestore.collection("$recordsPath/${local.id}/history").get(Source.CACHE).documents.size)
             }
             assertEquals(0, count(recordsPath))
+            creates.forEach { assertFalse(it.isCompleted) }
 
             for (writer in writers) {
                 writer.firestore.enableNetwork()
@@ -82,6 +84,7 @@ class RaceRecordEmulatorTest {
                     it.exists && it.data<FirestoreHitchLogRecord>().text == changes[index]
                 }
             }
+            edits.forEach { assertFalse(it.isCompleted) }
             for (writer in writers) writer.firestore.enableNetwork()
             edits.forEach { it.await() }
 
@@ -124,6 +127,7 @@ class RaceRecordEmulatorTest {
                 crew.partner.firestore.document("$path/${stored.id}").snapshots.first {
                     it.exists && it.data<FirestoreHitchLogRecord>().text == changed.text
                 }
+                assertFalse(pending.isCompleted)
                 stored.id to pending
             }
 
