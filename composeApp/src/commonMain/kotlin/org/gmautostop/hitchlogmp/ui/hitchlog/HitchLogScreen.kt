@@ -23,11 +23,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -42,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -68,18 +69,21 @@ import hitchlogmp.composeapp.generated.resources.export_title
 import hitchlogmp.composeapp.generated.resources.export_xlsx
 import hitchlogmp.composeapp.generated.resources.history_menu
 import hitchlogmp.composeapp.generated.resources.new_record
+import hitchlogmp.composeapp.generated.resources.race_chronicle_finished
 import hitchlogmp.composeapp.generated.resources.race_finished_checkpoint_banner
 import hitchlogmp.composeapp.generated.resources.race_finished_time_banner
 import hitchlogmp.composeapp.generated.resources.race_moscow_time_subtitle
 import hitchlogmp.composeapp.generated.resources.start
-import org.gmautostop.hitchlogmp.ui.components.asString
+import kotlinx.coroutines.launch
 import org.gmautostop.hitchlogmp.domain.AppError
+import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.domain.model.LogColor
 import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
 import org.gmautostop.hitchlogmp.export.ExportFormat
 import org.gmautostop.hitchlogmp.ui.Error
 import org.gmautostop.hitchlogmp.ui.ViewState
+import org.gmautostop.hitchlogmp.ui.components.asString
 import org.gmautostop.hitchlogmp.ui.designsystem.components.ActionButtonSize
 import org.gmautostop.hitchlogmp.ui.designsystem.components.HLActionButton
 import org.gmautostop.hitchlogmp.ui.designsystem.components.HLBottomSheet
@@ -143,6 +147,7 @@ fun HitchLogScreen(
                 snackbarHostState = snackbarHostState,
                 onToggleRest = { viewModel.toggleRestDisplay() },
                 onExport = { format -> viewModel.export(format) },
+                onDeletePossibleDuplicate = viewModel::deletePossibleDuplicate,
             )
         }
     }
@@ -162,6 +167,7 @@ private fun HitchLog(
     onToggleRest: () -> Unit,
     onExport: (ExportFormat) -> Unit,
     onOpenRace: (String) -> Unit = {},
+    onDeletePossibleDuplicate: suspend (HitchLogRecord, String) -> AppError? = { _, _ -> null },
 ) {
     val density = LocalDensity.current
     val listState = rememberLazyListState()
@@ -179,6 +185,19 @@ private fun HitchLog(
 
     var quickCollapsed by remember { mutableStateOf(false) }
     var sheetOpen by remember { mutableStateOf(false) }
+    var duplicateId by remember(state.logId) { mutableStateOf<String?>(null) }
+    var dismissedPairs by remember(state.logId) { mutableStateOf(emptySet<Set<String>>()) }
+    var deletingDuplicate by remember(state.logId) { mutableStateOf(false) }
+    val visibleDuplicates = remember(state.possibleDuplicates, dismissedPairs, chronicleLocked) {
+        state.possibleDuplicates.filter { (recordId, match) ->
+            (!chronicleLocked || match.type != HitchLogRecordType.FINISH) &&
+                setOf(recordId, match.id) !in dismissedPairs
+        }
+    }
+    val duplicate = duplicateId?.let(visibleDuplicates::get)
+    val selectedRecord = remember(duplicateId, state.records) { state.records.firstOrNull { it.id == duplicateId } }
+    val scope = rememberCoroutineScope()
+    val lockedMessage = stringResource(Res.string.race_chronicle_finished)
 
     // Animated bottom padding based on panel height
     val animatedPanelHeight by animateDpAsState(
@@ -363,6 +382,9 @@ private fun HitchLog(
                                     checkpointsById = state.checkpointsById,
                                     markCrewNumbers = state.markCrewNumbers,
                                     editRecord = editRecord,
+                                    recordAuthors = state.recordAuthors,
+                                    possibleDuplicates = visibleDuplicates,
+                                    onPossibleDuplicate = { duplicateId = it },
                                 )
                             }
                         }
@@ -389,6 +411,40 @@ private fun HitchLog(
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
+            }
+
+            if (selectedRecord != null && duplicate != null) {
+                val pair = listOf(selectedRecord, duplicate).sortedWith(compareBy({ it.time }, { it.id }))
+                PossibleDuplicateSheet(
+                    first = pair[0],
+                    second = pair[1],
+                    authors = state.recordAuthors,
+                    canDelete = !deletingDuplicate && !chronicleLocked,
+                    onDelete = { record ->
+                        if (!deletingDuplicate) {
+                            deletingDuplicate = true
+                            scope.launch {
+                                try {
+                                    val otherId = pair.first { it.id != record.id }.id
+                                    val error = onDeletePossibleDuplicate(record, otherId)
+                                    duplicateId = null
+                                    if (error != null) {
+                                        snackbarHostState.showSnackbar(
+                                            if (error == AppError.RaceChronicleFinished) lockedMessage else error.displayMessage,
+                                        )
+                                    }
+                                } finally {
+                                    deletingDuplicate = false
+                                }
+                            }
+                        }
+                    },
+                    onKeepBoth = {
+                        dismissedPairs = dismissedPairs + setOf(setOf(selectedRecord.id, duplicate.id))
+                        duplicateId = null
+                    },
+                    onClose = { duplicateId = null },
+                )
             }
 
             HLBottomSheet(
