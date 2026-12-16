@@ -282,10 +282,10 @@ private fun MarkDraftCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(20.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+                    Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text((index + 1).toString(), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelSmall)
+                    Text((index + 1).toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 }
                 val colors = MaterialTheme.colorScheme
                 val interaction = rememberMenuInteraction(onParticipantMenu)
@@ -440,7 +440,7 @@ private fun MarkTextField(
                 if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
                 Column(Modifier.weight(1f)) {
                     Text(
-                        label,
+                        label.uppercase(),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (invalid) colors.error else colors.onSurfaceVariant,
                     )

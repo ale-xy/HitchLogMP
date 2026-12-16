@@ -10,10 +10,12 @@ import kotlinx.coroutines.await
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import org.gmautostop.hitchlogmp.data.FirestoreHitchLogRecord
 import org.gmautostop.hitchlogmp.data.FirestoreHitchLogRecordHistoryEntry
 import org.gmautostop.hitchlogmp.domain.model.ChangeType
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
+import org.gmautostop.hitchlogmp.domain.model.CheckpointMark
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.loadTimeZoneDatabase
@@ -34,6 +36,7 @@ class RaceRecordEmulatorTest {
         type = HitchLogRecordType.CHECKPOINT,
         text = "КП 1",
         checkpointId = "checkpoint-1",
+        marks = listOf(CheckpointMark(rawNumber = "7", time = LocalTime(9, 0))),
     )
 
     @Test
@@ -53,10 +56,13 @@ class RaceRecordEmulatorTest {
                 partnerWrite.await()
             }
 
-            for (writer in writers) {
+            for ((writer, comment) in writers.zip(listOf("КП 1", "КП 2"))) {
                 val local = writer.firestore.collection(recordsPath).get(Source.CACHE).documents.single()
                 val localRecord = writer.records.getRecord(logId, local.id).success()
                 assertEquals(writer.uid, localRecord.authorUid)
+                assertEquals(comment, localRecord.text)
+                assertEquals(record.checkpointId, localRecord.checkpointId)
+                assertEquals(record.marks, localRecord.marks)
                 assertNull(localRecord.serverCreatedAt)
                 assertNull(writer.firestore.document(logPath).get(Source.CACHE)
                     .data<HitchLog>(ServerTimestampBehavior.PREVIOUS).lastRecordSync?.acceptedAt)
@@ -77,6 +83,12 @@ class RaceRecordEmulatorTest {
             val stored = admin.collection(recordsPath).get().documents.map { it.data<FirestoreHitchLogRecord>() }
             assertEquals(writers.map { it.uid }.toSet(), stored.map { it.authorUid }.toSet())
             assertTrue(stored.all { it.serverCreatedAt != null })
+            assertEquals("КП 1", stored.single { it.authorUid == crew.leader.uid }.text)
+            assertEquals("КП 2", stored.single { it.authorUid == crew.partner.uid }.text)
+            for (saved in stored) {
+                assertEquals(record.checkpointId, saved.checkpointId)
+                assertEquals(record.marks, saved.marks)
+            }
 
             val recordId = stored.single { it.authorUid == crew.leader.uid }.id
             val recordPath = "$recordsPath/$recordId"
@@ -136,6 +148,10 @@ class RaceRecordEmulatorTest {
         waitForPendingWrites(crew.leader.firestore.js).await()
         val path = "logs/$logId/records"
         val accepted = assertNotNull(admin.document("logs/$logId").get(Source.SERVER).data<HitchLog>().lastRecordSync)
+        val online = admin.collection(path).get(Source.SERVER).documents.single().data<FirestoreHitchLogRecord>()
+        assertEquals(record.text, online.text)
+        assertEquals(record.checkpointId, online.checkpointId)
+        assertEquals(record.marks, online.marks)
         val recordId = withOpenChronicles(listOf(crew.partner), logId) {
             val stored = crew.partner.firestore.collection(path).get(Source.CACHE).documents.single()
             crew.partner.firestore.disableNetwork()
