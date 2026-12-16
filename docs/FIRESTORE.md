@@ -32,7 +32,7 @@ Accounts get into `arbiters`/`memberUids`/`members` only by invite code (manager
 Full table: `docs/RACE_SERVICE_ARCHITECTURE.md` §5.9.
 `roles/{uid}` is readable only by its owner and is never written by clients — roles are set in the Firebase Console or via Admin SDK.
 Any new collection is closed until rules and tests are added.
-Published chronicle snapshots are looked up by participant ID after the race's server-managed publication marker. Reads also require `publicPage` and a matching publication generation. Server code writes the snapshots and publication metadata.
+Published chronicles and publicChronicleDirectory/current require a matching completed generation and a public race page or race arbiter access. Only the server writes these documents, chroniclesDirectoryRunId, chroniclesEffectiveAt, chroniclesTaskId, chroniclesTaskAt and chroniclesTaskPending. Rules compare request.time to chroniclesEffectiveAt and refuse changes after publication even when the page is hidden.
 CI deploys rules and indexes to dev on pushes to `develop`. For manual rules deployment, verify in dev first: `firebase deploy --only firestore:rules --project dev`, then `--project prod` (aliases in `.firebaserc`; the default project is dev).
 `scripts/firebase-setup/setup.sh --env prod|dev --check --only rules` shows whether the deployed rules match the file.
 
