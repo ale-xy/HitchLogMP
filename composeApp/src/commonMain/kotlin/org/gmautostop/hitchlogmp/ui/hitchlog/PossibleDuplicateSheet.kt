@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,7 +81,7 @@ internal fun PossibleDuplicateSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = HLTypography.bodySmall,
                 )
-                OutlinedButton(onClick = onKeepBoth, modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = onKeepBoth, modifier = Modifier.align(Alignment.End)) {
                     Text(stringResource(Res.string.keep_both_records))
                 }
             }

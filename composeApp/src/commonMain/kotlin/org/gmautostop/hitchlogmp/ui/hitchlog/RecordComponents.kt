@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import hitchlogmp.composeapp.generated.resources.Res
 import hitchlogmp.composeapp.generated.resources.possible_duplicate
+import hitchlogmp.composeapp.generated.resources.race_finish_can_edit
+import hitchlogmp.composeapp.generated.resources.race_record_locked
 import kotlinx.datetime.LocalDate
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
@@ -52,6 +56,7 @@ import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLTypography
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.RecordColor
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.recordChipColors
 import org.gmautostop.hitchlogmp.ui.races.ChronicleAuthor
+import org.gmautostop.hitchlogmp.ui.recordedit.markSummaryText
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -62,6 +67,9 @@ fun DateHeader(date: LocalDate) {
 @Composable
 fun RecordGroupCard(
     items: List<HitchLogRecord>,
+    chronicleLocked: Boolean = false,
+    finishDescription: String? = null,
+    markCrewNumbers: Map<String, String> = emptyMap(),
     editRecord: (String) -> Unit,
     recordAuthors: Map<String, ChronicleAuthor> = emptyMap(),
     possibleDuplicates: Map<String, HitchLogRecord> = emptyMap(),
@@ -80,6 +88,10 @@ fun RecordGroupCard(
             RecordItem(
                 record = record,
                 isLast = idx == items.lastIndex,
+                locked = chronicleLocked && record.type != HitchLogRecordType.FINISH,
+                editableFinish = chronicleLocked && record.type == HitchLogRecordType.FINISH,
+                finishDescription = finishDescription,
+                markCrewNumbers = markCrewNumbers,
                 onClick = { if (isPossibleDuplicate) onPossibleDuplicate(record.id) else editRecord(record.id) },
                 author = record.authorUid?.let(recordAuthors::get),
                 isPossibleDuplicate = isPossibleDuplicate,
@@ -93,6 +105,10 @@ fun RecordGroupCard(
 internal fun RecordItem(
     record: HitchLogRecord,
     isLast: Boolean,
+    locked: Boolean = false,
+    editableFinish: Boolean = false,
+    finishDescription: String? = null,
+    markCrewNumbers: Map<String, String> = emptyMap(),
     onClick: () -> Unit,
     author: ChronicleAuthor? = null,
     isPossibleDuplicate: Boolean = false,
@@ -113,7 +129,7 @@ internal fun RecordItem(
         Modifier
             .fillMaxWidth()
             .then(duplicateHighlight)
-            .clickable(onClick = onClick)
+            .clickable(enabled = !locked || isPossibleDuplicate, onClick = onClick)
     ) {
         Row(
             Modifier
@@ -149,14 +165,57 @@ internal fun RecordItem(
                                 style = HLTypography.labelMedium)
                         }
                     }
+                    if (editableFinish) {
+                        Row(
+                            Modifier.clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.height(14.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                stringResource(Res.string.race_finish_can_edit),
+                                style = HLTypography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
                 }
-                if (record.text.isNotEmpty()) {
+                val description = finishDescription?.takeIf { editableFinish && it.isNotBlank() }
+                if (description != null && description.trim() != record.text.trim()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = description,
+                        style = HLTypography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (editableFinish) record.marks.forEach { mark ->
+                    val summary = markSummaryText(mark, mark.participantId?.let(markCrewNumbers::get))
+                    if (summary.isNotBlank()) {
+                        Text(
+                            summary,
+                            modifier = Modifier.padding(top = 4.dp),
+                            style = HLTypography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (record.text.isNotBlank()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = record.text,
                         style = HLTypography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
+                        maxLines = if (editableFinish) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -172,6 +231,14 @@ internal fun RecordItem(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 author?.let { ChronicleAuthorAvatar(it, size = 24.dp, fontSize = 11.sp) }
+                if (locked) {
+                    Icon(
+                        Icons.Default.Lock,
+                        contentDescription = stringResource(Res.string.race_record_locked),
+                        modifier = Modifier.height(16.dp),
+                        tint = MaterialTheme.colorScheme.outline,
+                    )
+                }
             }
         }
 

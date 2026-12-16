@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
@@ -23,6 +24,7 @@ import kotlinx.datetime.toLocalDateTime
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.logic.FinishLockDecision
 import org.gmautostop.hitchlogmp.domain.logic.checkFinishLock
+import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
 import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.domain.logic.computeLiveRestMinutes
 import org.gmautostop.hitchlogmp.domain.logic.computeLiveState
@@ -58,6 +60,8 @@ private data class RaceChronicleInfo(
     val recordAuthors: Map<String, ChronicleAuthor>,
     val possibleDuplicates: Map<String, HitchLogRecord>,
     val totalCheckpoints: Int?,
+    val finishCheckpoint: Checkpoint?,
+    val markCrewNumbers: Map<String, String>,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -124,11 +128,23 @@ class HitchLogViewModel(
                                     is Response.Success -> {
                                         val log = logResponse.data
                                         val raceInfo = if (log.isRaceLog) {
+                                            val markedFinish = recordResponse.data.any { record ->
+                                                record.type == HitchLogRecordType.FINISH &&
+                                                    record.marks.any { it.participantId != null }
+                                            }
+                                            val markCrewNumbers = if (markedFinish) {
+                                                raceRepository.observePublicParticipants(log.raceId).map { response ->
+                                                    (response as? Response.Success)?.data.orEmpty().mapNotNull { crew ->
+                                                        crew.raceNumber?.let { crew.id to it.toString() }
+                                                    }.toMap()
+                                                }
+                                            } else flowOf(emptyMap())
                                             combine(
                                                 raceRepository.observeRace(log.raceId),
                                                 raceRepository.observeMyParticipant(log.raceId),
                                                 raceRepository.observeCheckpoints(log.raceId),
-                                            ) { race, participant, checkpoints ->
+                                                markCrewNumbers,
+                                            ) { race, participant, checkpoints, crewNumbers ->
                                                 val crew = (participant as? Response.Success)?.data
                                                     ?.takeIf { it.id == log.participantId }
                                                 val authors = crew.chronicleAuthors()
@@ -143,6 +159,9 @@ class HitchLogViewModel(
                                                     ),
                                                     totalCheckpoints = (checkpoints as? Response.Success)?.data
                                                         ?.count { it.code != FINISH_CODE },
+                                                    finishCheckpoint = (checkpoints as? Response.Success)?.data
+                                                        ?.firstOrNull { it.code == FINISH_CODE },
+                                                    markCrewNumbers = crewNumbers,
                                                 )
                                             }
                                         } else flowOf(null)
@@ -199,6 +218,8 @@ class HitchLogViewModel(
                                                     raceCrew = info?.crew,
                                                     recordAuthors = info?.recordAuthors.orEmpty(),
                                                     possibleDuplicates = info?.possibleDuplicates.orEmpty(),
+                                                    finishCheckpoint = info?.finishCheckpoint,
+                                                    markCrewNumbers = info?.markCrewNumbers.orEmpty(),
                                                 )
                                             )
                                         }

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -69,12 +70,16 @@ import hitchlogmp.composeapp.generated.resources.export_xlsx
 import hitchlogmp.composeapp.generated.resources.history_menu
 import hitchlogmp.composeapp.generated.resources.new_record
 import hitchlogmp.composeapp.generated.resources.race_chronicle_finished
+import hitchlogmp.composeapp.generated.resources.race_finished_checkpoint_banner
+import hitchlogmp.composeapp.generated.resources.race_finished_time_banner
+import hitchlogmp.composeapp.generated.resources.race_moscow_time_subtitle
 import hitchlogmp.composeapp.generated.resources.start
 import kotlinx.coroutines.launch
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.domain.model.LogColor
+import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
 import org.gmautostop.hitchlogmp.export.ExportFormat
 import org.gmautostop.hitchlogmp.ui.Error
 import org.gmautostop.hitchlogmp.ui.ViewState
@@ -169,6 +174,8 @@ private fun HitchLog(
     val isRace = state.raceId.isNotBlank()
     val raceTitle = state.raceTitle?.asString()
     val isEmpty = state.records.isEmpty()
+    val chronicleLocked = isRace && state.records.any { !it.deleted && it.type == HitchLogRecordType.FINISH }
+    val showChronicleProperties = !chronicleLocked && (isRace || !isEmpty)
 
     var exportMenuExpanded by remember { mutableStateOf(false) }
 
@@ -181,8 +188,11 @@ private fun HitchLog(
     var duplicateId by remember(state.logId) { mutableStateOf<String?>(null) }
     var dismissedPairs by remember(state.logId) { mutableStateOf(emptySet<Set<String>>()) }
     var deletingDuplicate by remember(state.logId) { mutableStateOf(false) }
-    val visibleDuplicates = remember(state.possibleDuplicates, dismissedPairs) {
-        state.possibleDuplicates.filter { (recordId, match) -> setOf(recordId, match.id) !in dismissedPairs }
+    val visibleDuplicates = remember(state.possibleDuplicates, dismissedPairs, chronicleLocked) {
+        state.possibleDuplicates.filter { (recordId, match) ->
+            (!chronicleLocked || match.type != HitchLogRecordType.FINISH) &&
+                setOf(recordId, match.id) !in dismissedPairs
+        }
     }
     val duplicate = duplicateId?.let(visibleDuplicates::get)
     val selectedRecord = remember(duplicateId, state.records) { state.records.firstOrNull { it.id == duplicateId } }
@@ -218,9 +228,9 @@ private fun HitchLog(
     }
 
     var didInitialScroll by remember { mutableStateOf(false) }
-    LaunchedEffect(state.records.size) {
+    LaunchedEffect(state.records.size, showChronicleProperties) {
         if (state.records.isNotEmpty()) {
-            val totalItems = 1 + groups.size * 2 // +1 for props section
+            val totalItems = groups.size * 2 + if (showChronicleProperties) 1 else 0
             if (!didInitialScroll) {
                 // Instant jump on first load to avoid a visible top→bottom animation
                 listState.scrollToItem(totalItems - 1)
@@ -237,24 +247,15 @@ private fun HitchLog(
         topBar = {
             HLTopBar(
                 title = raceTitle ?: state.logName,
-                subtitle = state.teamId.takeIf { !isRace && it.isNotEmpty() },
+                subtitle = when {
+                    chronicleLocked && state.timeZone == "Europe/Moscow" -> stringResource(Res.string.race_moscow_time_subtitle)
+                    !isRace -> state.teamId.takeIf(String::isNotEmpty)
+                    else -> null
+                },
                 onNavigateUp = navigateUp,
+                barHeight = if (chronicleLocked) 64.dp else 56.dp,
                 actions = {
-                    // History icon
-                    IconButton(
-                        onClick = navigateToLogHistory,
-                        enabled = !isEmpty
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.History,
-                            contentDescription = stringResource(Res.string.history_menu),
-                            tint = if (isEmpty) {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
+                    if (!chronicleLocked) ChronicleHistoryAction(isEmpty, navigateToLogHistory)
 
                     // Export icon with menu
                     Box {
@@ -306,6 +307,7 @@ private fun HitchLog(
                             )
                         }
                     }
+                    if (chronicleLocked) ChronicleHistoryAction(isEmpty, navigateToLogHistory)
                 }
             )
         }
@@ -322,12 +324,34 @@ private fun HitchLog(
                     onToggleRest = onToggleRest,
                     onLegend = if (isRace) ({ onOpenRace(state.raceId) }) else null,
                 )
+                if (chronicleLocked) {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            stringResource(
+                                if (state.finishCheckpoint != null && state.finishCheckpoint.finishMode != FinishMode.CONDITION) Res.string.race_finished_checkpoint_banner
+                                else Res.string.race_finished_time_banner
+                            ),
+                            style = HLTypography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 Box(Modifier.weight(1f)) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        if (isRace || !isEmpty) item(key = "props") {
+                        if (showChronicleProperties) item(key = "props") {
                             ChroniclePropertiesSection(
                                 logName = state.logName,
                                 raceTitle = raceTitle,
@@ -353,6 +377,9 @@ private fun HitchLog(
                             item(key = "group_${date}") {
                                 RecordGroupCard(
                                     items = items,
+                                    chronicleLocked = chronicleLocked,
+                                    finishDescription = state.finishCheckpoint?.description,
+                                    markCrewNumbers = state.markCrewNumbers,
                                     editRecord = editRecord,
                                     recordAuthors = state.recordAuthors,
                                     possibleDuplicates = visibleDuplicates,
@@ -360,11 +387,11 @@ private fun HitchLog(
                                 )
                             }
                         }
-                        if (!isEmpty) item {
+                        if (!isEmpty && !chronicleLocked) item {
                             Spacer(Modifier.height(if (quickCollapsed) 88.dp else 200.dp))
                         }
                     }
-                    if (!isEmpty) QuickActions(
+                    if (!isEmpty && !chronicleLocked) QuickActions(
                         ladder = state.ladder,
                         collapsed = quickCollapsed,
                         onToggle = {
@@ -391,7 +418,7 @@ private fun HitchLog(
                     first = pair[0],
                     second = pair[1],
                     authors = state.recordAuthors,
-                    canDelete = !deletingDuplicate && state.records.none { it.type == HitchLogRecordType.FINISH },
+                    canDelete = !deletingDuplicate && !chronicleLocked,
                     onDelete = { record ->
                         if (!deletingDuplicate) {
                             deletingDuplicate = true
@@ -420,7 +447,7 @@ private fun HitchLog(
             }
 
             HLBottomSheet(
-                open = sheetOpen,
+                open = sheetOpen && !chronicleLocked,
                 title = stringResource(Res.string.new_record),
                 onClose = { sheetOpen = false },
                 content = {
@@ -448,6 +475,17 @@ private fun HitchLog(
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun ChronicleHistoryAction(isEmpty: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = !isEmpty) {
+        Icon(
+            imageVector = Icons.Default.History,
+            contentDescription = stringResource(Res.string.history_menu),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isEmpty) 0.38f else 1f),
+        )
     }
 }
 

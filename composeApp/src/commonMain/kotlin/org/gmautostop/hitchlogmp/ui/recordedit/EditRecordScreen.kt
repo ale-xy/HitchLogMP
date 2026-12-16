@@ -26,6 +26,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,10 +48,13 @@ import hitchlogmp.composeapp.generated.resources.race_chronicle_finished
 import hitchlogmp.composeapp.generated.resources.race_finish_mode_unavailable
 import hitchlogmp.composeapp.generated.resources.record_author
 import hitchlogmp.composeapp.generated.resources.record_author_read_only
+import hitchlogmp.composeapp.generated.resources.finish
+import hitchlogmp.composeapp.generated.resources.record_race_comment
 import hitchlogmp.composeapp.generated.resources.save
 import kotlinx.datetime.LocalDateTime
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
+import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
 import org.gmautostop.hitchlogmp.ui.designsystem.components.DateFieldRow
 import org.gmautostop.hitchlogmp.ui.designsystem.components.HLLoadingState
 import org.gmautostop.hitchlogmp.ui.designsystem.components.HLRestHintBanner
@@ -77,9 +82,10 @@ fun EditRecordScreen(
     val focusRequester = remember { FocusRequester() }
     
     LaunchedEffect(uiState.isLoading) {
-        if (!uiState.isLoading) {
-            focusRequester.requestFocus()
-        }
+        val raceEditor = uiState.raceId.isNotBlank() && uiState.record.type in setOf(
+            HitchLogRecordType.FINISH, HitchLogRecordType.MEET,
+        )
+        if (!uiState.isLoading && !raceEditor) focusRequester.requestFocus()
     }
     
     LaunchedEffect(Unit) {
@@ -128,6 +134,12 @@ private fun EditRecordContent(
     author: ChronicleAuthor? = null,
 ) {
     val isEditMode = state.record.id.isNotEmpty()
+    val raceFinish = state.raceId.isNotBlank() && state.record.type == HitchLogRecordType.FINISH
+    val raceMeeting = state.raceId.isNotBlank() && state.record.type == HitchLogRecordType.MEET
+    val canEditRecordDetails = !state.raceFinished
+    val showsMarks = raceFinish && state.finishMode == FinishMode.CHECKPOINT
+    var meetingSheetOpen by remember { mutableStateOf(false) }
+    var marksEditorOpen by remember { mutableStateOf(false) }
     val title = if (isEditMode) {
         stringResource(Res.string.edit_record_title)
     } else {
@@ -148,6 +160,7 @@ private fun EditRecordContent(
                 title = title,
                 onNavigateUp = onClose,
                 navigationIcon = Icons.Default.Close,
+                barHeight = if (raceFinish || raceMeeting) 64.dp else 56.dp,
                 actions = {
                     if (isEditMode && state.record.edited) {
                         IconButton(onClick = onHistory) {
@@ -158,7 +171,7 @@ private fun EditRecordContent(
                             )
                         }
                     }
-                    if (isEditMode) {
+                    if (isEditMode && canEditRecordDetails) {
                         IconButton(onClick = { callbacks.delete() }) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
@@ -193,6 +206,7 @@ private fun EditRecordContent(
                     }
                     
                     author?.let { RecordAuthorField(it) }
+                    if (raceFinish && !isEditMode) FinishClosureNotice()
 
                     // REST_OFF banner (conditional)
                     if (state.restOnTime != null && state.restElapsedMinutes != null) {
@@ -223,13 +237,29 @@ private fun EditRecordContent(
                         }
                     )
                     
-                    // Note row
+                    if (raceMeeting) {
+                        val crew = state.publishedParticipants.firstOrNull { it.id == state.record.meetParticipantId }
+                        MeetingField(crew, state.record.meetRawNumber) {
+                            if (canEditRecordDetails) meetingSheetOpen = true
+                        }
+                    }
+                    if (raceFinish) {
+                        state.finishCheckpoint?.let { FinishLegendRow(it) }
+                    }
+
+                    if (showsMarks) {
+                        MarksSummaryField(state.record.marks, state.publishedParticipants) { marksEditorOpen = true }
+                    }
                     NoteFieldRow(
-                        placeholder = stringResource(recordFieldLabel(state.record.type)),
+                        placeholder = stringResource(
+                            if (raceFinish || raceMeeting) Res.string.record_race_comment
+                            else recordFieldLabel(state.record.type)
+                        ),
                         text = state.record.text,
                         onTextChange = { callbacks.updateText(it) },
                         focusRequester = focusRequester,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        readOnly = !canEditRecordDetails && !(raceFinish && isEditMode),
                     )
                     
                     // Bottom padding to ensure content can scroll above keyboard
@@ -261,6 +291,32 @@ private fun EditRecordContent(
             }
         }
         
+        if (meetingSheetOpen && canEditRecordDetails) {
+            MeetingParticipantSheet(
+                participants = state.publishedParticipants.filterNot { it.id == state.ownParticipantId },
+                isOwnCrewNumber = state::isOwnCrewNumber,
+                onDismiss = { meetingSheetOpen = false },
+                onSelect = { id, number ->
+                    callbacks.updateMeeting(id, number)
+                    meetingSheetOpen = false
+                },
+            )
+        }
+        if (marksEditorOpen && showsMarks) {
+            CheckpointMarksEditor(
+                title = stringResource(Res.string.finish),
+                initialMarks = state.record.marks,
+                participants = state.publishedParticipants,
+                ownParticipantId = state.ownParticipantId,
+                today = state.today,
+                onClose = { marksEditorOpen = false },
+                onDone = { marks ->
+                    callbacks.updateMarks(marks)
+                    marksEditorOpen = false
+                },
+            )
+        }
+
         // Error display (overlay)
         state.error?.let { error ->
             Box(

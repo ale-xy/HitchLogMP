@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.ui.history
 
+import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +28,7 @@ class LogHistoryViewModel(
     private val logId: String,
     races: RaceRepository,
 ) : ViewModel() {
+    val crewNumbers = repository.historyNumbers(logId, races)
 
     val authors = repository.observeChronicleAuthors(logId, races)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())

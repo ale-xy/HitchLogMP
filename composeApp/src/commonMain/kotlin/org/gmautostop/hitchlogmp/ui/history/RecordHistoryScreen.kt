@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,12 +64,15 @@ fun RecordHistoryScreen(
     val currentRecord by viewModel.currentRecordUi.collectAsStateWithLifecycle()
     val authors by viewModel.authors.collectAsStateWithLifecycle()
 
-    RecordHistoryScreen(
-        stateValue = stateValue,
-        currentRecord = currentRecord,
-        navigateUp = navigateUp,
-        authors = authors,
-    )
+    val numbers by viewModel.crewNumbers.collectAsStateWithLifecycle(emptyMap())
+    CompositionLocalProvider(LocalHistoryNumbers provides numbers) {
+        RecordHistoryScreen(
+            stateValue = stateValue,
+            currentRecord = currentRecord,
+            navigateUp = navigateUp,
+            authors = authors,
+        )
+    }
 }
 
 @Composable
@@ -180,6 +184,13 @@ private fun CurrentStateCard(record: CurrentRecord) {
                     )
                 }
             }
+            if (record.marks.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                MarksHeading()
+                record.marks.forEachIndexed { index, mark ->
+                    MarkLine(index, mark, removed = record.isDeleted)
+                }
+            }
             if (record.text.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -256,6 +267,7 @@ private fun DiffBody(before: RecordFields?, after: RecordFields?, changeType: Ch
                         new = after?.text?.let { textNew(it) })
             }
         }
+        MarkChanges(before, after)
     }
 }
 

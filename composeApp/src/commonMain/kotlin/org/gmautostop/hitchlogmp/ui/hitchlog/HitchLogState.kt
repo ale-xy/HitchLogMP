@@ -6,6 +6,7 @@ import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.domain.model.LogColor
 import org.gmautostop.hitchlogmp.ui.components.UiText
 import org.gmautostop.hitchlogmp.ui.races.ChronicleAuthor
+import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
 
 data class SummaryCardState(
     val lifts: Int,
@@ -34,4 +35,6 @@ data class HitchLogState(
     val raceCrew: String? = null,
     val recordAuthors: Map<String, ChronicleAuthor> = emptyMap(),
     val possibleDuplicates: Map<String, HitchLogRecord> = emptyMap(),
+    val finishCheckpoint: Checkpoint? = null,
+    val markCrewNumbers: Map<String, String> = emptyMap(),
 )
