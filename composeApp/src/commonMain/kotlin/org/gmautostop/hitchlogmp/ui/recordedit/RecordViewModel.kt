@@ -4,11 +4,13 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlin.time.Clock
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
@@ -30,6 +33,7 @@ import org.gmautostop.hitchlogmp.dateTimeFormat
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.logic.FinishLockDecision
 import org.gmautostop.hitchlogmp.domain.logic.checkFinishLock
+import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.domain.logic.effectiveFinishMode
 import org.gmautostop.hitchlogmp.domain.logic.minutesBetween
 import org.gmautostop.hitchlogmp.domain.logic.sortCheckpointsForLegend
@@ -41,14 +45,14 @@ import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
 import org.gmautostop.hitchlogmp.domain.model.race.FINISH_CODE
 import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
+import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import org.gmautostop.hitchlogmp.domain.model.race.PublicParticipant
 import org.gmautostop.hitchlogmp.domain.repository.Repository
 import org.gmautostop.hitchlogmp.domain.repository.Response
-import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.parseFlexibleTime
 import org.gmautostop.hitchlogmp.timeFormat
+import org.gmautostop.hitchlogmp.ui.races.observeChronicleAuthors
 import org.lighthousegames.logging.logging
-import kotlin.time.Clock
 
 /**
  * Callback interface for EditRecordScreen interactions.
@@ -116,12 +120,16 @@ class EditRecordViewModel(
     private val logId: String,
     private val recordId: String? = null,
     private val itemType: HitchLogRecordType = HitchLogRecordType.FREE_TEXT,
+    raceRepository: RaceRepository? = null,
     private val observePublicParticipants: (String) -> Flow<Response<List<PublicParticipant>>> = { flowOf(Response.Success(emptyList())) },
     private val observeCheckpoints: (String) -> Flow<Response<List<Checkpoint>>>,
 ): ViewModel(), EditRecordCallbacks {
 
     val uiState: StateFlow<EditRecordUiState>
         field = MutableStateFlow(EditRecordUiState())
+
+    val recordAuthors = (raceRepository?.let { repository.observeChronicleAuthors(logId, it) }
+        ?: flowOf(emptyMap())).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     private val navigationEventChannel = Channel<Unit>(Channel.CONFLATED)
     val navigationEvent: Flow<Unit> = navigationEventChannel.receiveAsFlow()

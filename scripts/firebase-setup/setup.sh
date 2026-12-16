@@ -56,6 +56,7 @@ cloudbuild.googleapis.com
 artifactregistry.googleapis.com
 eventarc.googleapis.com
 cloudscheduler.googleapis.com
+cloudtasks.googleapis.com
 iam.googleapis.com
 "
 

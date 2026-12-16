@@ -1,23 +1,25 @@
 package org.gmautostop.hitchlogmp.ui.history
 
 import org.gmautostop.hitchlogmp.domain.model.selectionText
-
-import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import org.gmautostop.hitchlogmp.ui.chronicleTimeZone
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.gmautostop.hitchlogmp.dateTimeFormat
 import org.gmautostop.hitchlogmp.domain.history.computeRecordVersions
 import org.gmautostop.hitchlogmp.domain.model.CurrentRecord
 import org.gmautostop.hitchlogmp.domain.model.RecordVersion
+import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import org.gmautostop.hitchlogmp.domain.repository.Repository
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.gmautostop.hitchlogmp.timeFormatForDisplay
 import org.gmautostop.hitchlogmp.ui.ViewState
+import org.gmautostop.hitchlogmp.ui.chronicleTimeZone
+import org.gmautostop.hitchlogmp.ui.races.observeChronicleAuthors
 
 class RecordHistoryViewModel(
     private val repository: Repository,
@@ -26,6 +28,9 @@ class RecordHistoryViewModel(
     races: RaceRepository,
 ) : ViewModel() {
     val crewNumbers = repository.historyNumbers(logId, races)
+
+    val authors = repository.observeChronicleAuthors(logId, races)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val state: StateFlow<ViewState<List<RecordVersion>>>
         field = MutableStateFlow<ViewState<List<RecordVersion>>>(ViewState.Loading)

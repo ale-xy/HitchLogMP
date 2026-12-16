@@ -10,18 +10,25 @@
  *   KILL_SWITCH_MAX_EVENT_AGE_HOURS  older messages are ignored, default 24
  *   KILL_SWITCH_DRY_RUN       true — only log the decision
  */
-import { getApps, initializeApp } from "firebase-admin/app";
+import { isDeepStrictEqual } from "node:util";
+import { getFunctions } from "firebase-admin/functions";
+import { onDocumentWritten } from "firebase-functions/v2/firestore";
+import { onTaskDispatched } from "firebase-functions/v2/tasks";
+import { discardTask, reconcilePublication, type PublicationTask } from "./scheduleChronicles";
+import { defaultAdminApp } from "./adminApp";
 import { getFirestore } from "firebase-admin/firestore";
 import { setGlobalOptions } from "firebase-functions/v2";
 import * as logger from "firebase-functions/logger";
 import { defineString } from "firebase-functions/params";
+import { onCall } from "firebase-functions/v2/https";
 import { onMessagePublished } from "firebase-functions/v2/pubsub";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { type BillingClient, CloudBillingRestClient } from "./killSwitch/billingClient";
 import { DEFAULT_MAX_EVENT_AGE_HOURS, DEFAULT_THRESHOLD, loadKillSwitchConfig } from "./killSwitch/decision";
 import { EmulatorBillingClient } from "./killSwitch/emulatorBillingClient";
 import { handleBudgetMessage } from "./killSwitch/handler";
-import { publishDueRaceChronicles } from "./publishChronicles";
+import { manageChroniclePublication } from "./manageChroniclePublication";
+import { publishDueRaceChronicles, publishRaceChronicles } from "./publishChronicles";
 
 const functionsRegion = defineString("FUNCTIONS_REGION", {
   default: "europe-west1",
@@ -98,6 +105,16 @@ export const billingKillSwitch = onMessagePublished(
   },
 );
 
+function database() {
+  return getFirestore(defaultAdminApp());
+}
+
+function publicationQueue() {
+  return getFunctions(defaultAdminApp()).taskQueue<PublicationTask>(
+    `locations/${functionsRegion.value()}/functions/publishRaceChroniclesTask`,
+  );
+}
+
 export const publishChronicles = onSchedule(
   {
     schedule: "0 * * * *",
@@ -107,7 +124,59 @@ export const publishChronicles = onSchedule(
     timeoutSeconds: 540,
   },
   async () => {
-    if (getApps().length === 0) initializeApp();
-    await publishDueRaceChronicles(getFirestore());
+    const db = database();
+    const queue = publicationQueue();
+    await publishDueRaceChronicles(db, undefined, (race) => reconcilePublication(race, queue));
+  },
+);
+
+export const chroniclePublication = onCall(
+  { serviceAccount: "publish-chronicles@", memory: "256MiB" },
+  async (request) => {
+    return manageChroniclePublication(database(), request.auth?.uid, request.data);
+  },
+);
+
+export const publishRaceChroniclesTask = onTaskDispatched<PublicationTask>(
+  {
+    serviceAccount: "publish-chronicles@", invoker: ["publish-chronicles@"],
+    timeoutSeconds: 540, retryConfig: { maxAttempts: 10, minBackoffSeconds: 10 },
+  },
+  async ({ data }) => {
+    if (!data?.taskId || !data.raceId) return;
+    const race = database().collection("races").doc(data.raceId);
+    const result = await publishRaceChronicles(race, data.taskId);
+    if (result === "busy") throw new Error("Publication lease busy");
+    if (result === "not-due" || result === "stale") {
+      await reconcilePublication(race, publicationQueue());
+    }
+  },
+);
+
+const triggerOptions = {
+  serviceAccount: "publish-chronicles@", retry: true,
+  omit: process.env.DISABLE_PUBLICATION_TRIGGERS === "true" && process.env.GCLOUD_PROJECT === "demo-hitchlogmp",
+};
+
+export const scheduleRaceChronicles = onDocumentWritten(
+  { ...triggerOptions, document: "races/{raceId}" },
+  async ({ data, params }) => {
+    if (!data) return;
+    const inputs = ["status", "deleting", "cancellation", "startAt", "kind", "legend",
+      "chroniclesPublicAt", "chroniclesPublishedAt"];
+    if (data.before.exists && data.after.exists &&
+        inputs.every((key) => isDeepStrictEqual(data.before.get(key), data.after.get(key)))) return;
+    const race = database().collection("races").doc(params.raceId);
+    const queue = publicationQueue();
+    if (!data.after.exists) await discardTask(queue, data.before.get("chroniclesTaskId"));
+    else await reconcilePublication(race, queue);
+  },
+);
+
+export const scheduleParticipantChronicles = onDocumentWritten(
+  { ...triggerOptions, document: "races/{raceId}/participants/{participantId}" },
+  async ({ params }) => {
+    const race = database().collection("races").doc(params.raceId);
+    await reconcilePublication(race, publicationQueue());
   },
 );

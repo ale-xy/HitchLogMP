@@ -3,6 +3,8 @@ package org.gmautostop.hitchlogmp.console.di
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import org.gmautostop.hitchlogmp.console.access.AccessStore
+import org.gmautostop.hitchlogmp.console.chronicles.ChroniclePublicationClient
+import org.gmautostop.hitchlogmp.console.chronicles.ChroniclePublicationGateway
 import org.gmautostop.hitchlogmp.console.logs.LogListStore
 import org.gmautostop.hitchlogmp.console.races.LegendStore
 import org.gmautostop.hitchlogmp.console.participants.ParticipantsStore
@@ -44,6 +46,7 @@ val consoleModule = module {
     factory { (raceId: String, uid: String, scope: CoroutineScope) ->
         ParticipantsStore(raceId, uid, get(), get(), scope, navigate = get<Router>()::navigate)
     }
+    singleOf(::ChroniclePublicationClient).bind<ChroniclePublicationGateway>()
     factory { PublicRaceStore(get()) }
     singleOf(::Router)
 }

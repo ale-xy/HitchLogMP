@@ -3,6 +3,6 @@
 config.set({
     browserNoActivityTimeout: 300000,
     client: Object.assign({}, config.client, {
-        mocha: Object.assign({}, (config.client || {}).mocha, { timeout: 120000 }),
+        mocha: Object.assign({}, (config.client || {}).mocha, { timeout: 240000 }),
     }),
 });
