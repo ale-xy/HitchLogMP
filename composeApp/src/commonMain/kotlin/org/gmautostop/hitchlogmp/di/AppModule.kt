@@ -82,6 +82,7 @@ val appModule = module {
             get(), params[0], params[1], params[2],
             observePublicParticipants = races::observePublicParticipants,
             observeCheckpoints = races::observeCheckpoints,
+            observeRace = races::observeRace,
         )
     }
     viewModel { params ->

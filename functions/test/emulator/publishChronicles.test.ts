@@ -1,6 +1,6 @@
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
 import { getFirestore, Timestamp, type DocumentReference, type Firestore } from "firebase-admin/firestore";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { publishDueRaceChronicles, publishRaceChronicles, republishChronicle } from "../../src/publishChronicles";
 
 let app: App;
@@ -64,6 +64,37 @@ test("retries a failed generation, publishes once and can refresh just one crew"
   expect(await republishChronicle(race, "a")).toBe("published");
   expect((await published.doc("a").get()).get("records")).toMatchObject([{ text: "late sync" }]);
   expect((await published.doc("b").get()).get("records")).toMatchObject([{ text: "b" }]);
+});
+
+test("keeps publication pending when a staged record changed, then locks even with the public page off", async () => {
+  const race = db.collection("races").doc();
+  await race.set({ status: "PUBLISHED", publicPage: false, chroniclesPublicAt: new Timestamp(1, 0) });
+  await addCrew(race, "a", 1);
+  const log = await addLog(race, "a", "first", 1);
+  const record = log.collection("records").doc("record");
+
+  // The first transaction claims the lease, the second stages this crew's snapshot.
+  const original = db.runTransaction.bind(db);
+  let transactions = 0;
+  const spy = vi.spyOn(db, "runTransaction").mockImplementation(async (updateFunction, options) => {
+    const result = await original(updateFunction, options);
+    if (++transactions === 2) await record.update({ type: "FINISH", text: "final comment" });
+    return result;
+  });
+  try {
+    await expect(publishRaceChronicles(race)).rejects.toThrow("changed during publication");
+  } finally {
+    spy.mockRestore();
+  }
+  expect((await race.get()).get("chroniclesPublishedAt")).toBeUndefined();
+
+  expect(await publishRaceChronicles(race)).toBe("published");
+  const published = await race.get();
+  expect(published.get("publicPage")).toBe(false);
+  expect(published.get("chroniclesPublishedAt")).toBeInstanceOf(Timestamp);
+  expect((await race.collection("publishedChronicles").doc("a").get()).get("records"))
+    .toMatchObject([{ type: "FINISH", text: "final comment" }]);
+  expect(await publishRaceChronicles(race)).toBe("already-published");
 });
 
 test("leaves a race unpublished when it has no due date or its deadline is ahead", async () => {

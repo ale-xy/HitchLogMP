@@ -24,11 +24,13 @@ import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
 import org.gmautostop.hitchlogmp.domain.model.race.FINISH_CODE
 import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
 import org.gmautostop.hitchlogmp.domain.model.race.PublicParticipant
+import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.repository.Repository
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.lighthousegames.logging.KmLogging
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -49,6 +51,40 @@ class EditRecordFinishLockTest {
         vm.delete()
         runCurrent()
         assertEquals(AppError.RaceChronicleFinished, vm.uiState.value.error)
+        assertEquals(emptyList(), repository.deleted)
+    }
+
+    @Test
+    fun publicationDisablesAnAlreadyOpenFinishEditor() = verifyEditor(
+        raceId = "race",
+        existing = finish,
+        checkpoints = listOf(Checkpoint(id = "finish-checkpoint", code = FINISH_CODE)),
+    ) { vm, repository ->
+        repository.records.value = Response.Success(listOf(finish))
+        runCurrent()
+        assertTrue(vm.uiState.value.canSave)
+
+        repository.race.value = Response.Success(Race(id = "race", chroniclesPublishedAt = publishedAt))
+        runCurrent()
+        assertTrue(vm.uiState.value.chroniclesPublished)
+        assertFalse(vm.uiState.value.canEditFields)
+        assertFalse(vm.uiState.value.canSave)
+        vm.save()
+        runCurrent()
+        assertEquals(AppError.RaceChroniclePublished, vm.uiState.value.error)
+        assertEquals(emptyList(), repository.saved)
+    }
+
+    @Test
+    fun publicationBlocksRetireDeletion() = verifyEditor(
+        raceId = "race",
+        existing = lift.copy(type = HitchLogRecordType.RETIRE),
+    ) { vm, repository ->
+        assertTrue(vm.uiState.value.canDelete)
+        repository.race.value = Response.Success(Race(id = "race", chroniclesPublishedAt = publishedAt))
+        vm.delete()
+        runCurrent()
+        assertEquals(AppError.RaceChroniclePublished, vm.uiState.value.error)
         assertEquals(emptyList(), repository.deleted)
     }
 
@@ -187,6 +223,7 @@ class EditRecordFinishLockTest {
                 repository, "log", existing?.id, itemType,
                 observePublicParticipants = { flowOf(Response.Success(participants)) },
                 observeCheckpoints = { flowOf(Response.Success(checkpoints)) },
+                observeRace = { repository.race },
             )
             try {
                 runCurrent()
@@ -203,6 +240,7 @@ class EditRecordFinishLockTest {
 
     private class RecordRepository(raceId: String, private val existing: HitchLogRecord?) : Repository {
         private val log = HitchLog(id = "log", raceId = raceId, timeZone = "UTC")
+        val race = MutableStateFlow<Response<Race>>(Response.Success(Race(id = raceId)))
         val records = MutableStateFlow<Response<List<HitchLogRecord>>>(Response.Success(listOf(lift)))
         val saved = mutableListOf<HitchLogRecord>()
         val deleted = mutableListOf<HitchLogRecord>()
@@ -228,6 +266,7 @@ class EditRecordFinishLockTest {
     }
 
     private companion object {
+        val publishedAt = Instant.parse("2026-12-16T00:00:00Z")
         val lift = HitchLogRecord(
             id = "lift",
             type = HitchLogRecordType.LIFT,

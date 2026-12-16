@@ -200,6 +200,7 @@ class HitchLogViewModel(
                                                     raceTitle = info?.race?.displayTitle(),
                                                     raceCrew = info?.crew,
                                                     finishCheckpoint = info?.finishCheckpoint,
+                                                    chroniclesPublished = info?.race?.chroniclesPublishedAt != null,
                                                     markCrewNumbers = info?.markCrewNumbers.orEmpty(),
                                                 )
                                             )

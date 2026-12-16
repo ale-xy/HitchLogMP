@@ -8,7 +8,10 @@ import dev.gitlive.firebase.firestore.Source
 import dev.gitlive.firebase.firestore.Timestamp
 import dev.gitlive.firebase.firestore.WriteBatch
 import dev.gitlive.firebase.firestore.firestore
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -301,11 +304,19 @@ internal class FirestoreRepository(
 
         val recordRef = logRecordsRef(logId).document(snapshot.id)
         val historyRef = recordHistoryRef(logId, snapshot.id).document(firestoreEntry.historyId)
-        firestoreWrite("writeRecordChange: $changeType") {
-            firestore.batch()
-                .writeRecord(recordRef)
-                .set(historyRef, firestoreEntry)
-                .commit()
+        val batch = firestore.batch()
+            .writeRecord(recordRef)
+            .set(historyRef, firestoreEntry)
+        if (authorUid == null) {
+            firestoreWrite("writeRecordChange: $changeType") { batch.commit() }
+        } else {
+            // An offline batch can stay queued when the editor closes. Only the batch's
+            // own acknowledgement reports success while the editor is still open.
+            coroutineScope {
+                val commit = async(start = CoroutineStart.UNDISPATCHED) { batch.commit() }
+                flows.trackPendingWrite()
+                commit.await()
+            }
         }
         updateDateCache(logId)
     }
@@ -326,6 +337,8 @@ internal class FirestoreRepository(
                     "endDate" to endDate
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             log.e(err = e) { "updateDateCache failed for $logId" }
         }

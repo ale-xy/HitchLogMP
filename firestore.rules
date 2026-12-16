@@ -484,9 +484,13 @@ service cloud.firestore {
           || (!isRaceLog(data) && data.userId == request.auth.uid));
     }
 
+    function raceChroniclesUnlocked(raceId) {
+      return raceData(raceId).get('chroniclesPublishedAt', null) == null;
+    }
+
     function canWriteLog(data) {
       return signedIn()
-        && ((isRaceLog(data) && isCrewMember(data))
+        && ((isRaceLog(data) && isCrewMember(data) && raceChroniclesUnlocked(data.raceId))
           || (!isRaceLog(data) && data.userId == request.auth.uid));
     }
 
@@ -553,6 +557,7 @@ service cloud.firestore {
     // A race chronicle is created (or a personal one attached) by a linked member of the crew.
     function validRaceLink(data, logId) {
       return isRaceLog(data)
+        && raceChroniclesUnlocked(data.raceId)
         && data.participantId is string && data.participantId != ''
         && exists(participantPath(data.raceId, data.participantId))
         && memberUidsMatchParticipant(data)
@@ -586,6 +591,8 @@ service cloud.firestore {
             && isCrewMember(resource.data)
             && request.resource.data.get('raceId', '') == resource.data.raceId
             && request.resource.data.get('participantId', '') == resource.data.participantId
+            && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'startDate', 'endDate'])
+              || raceChroniclesUnlocked(resource.data.raceId))
             && (request.resource.data.get('memberUids', []) == resource.data.memberUids
               || memberUidsMatchParticipant(request.resource.data)))
           // arbiter syncs memberUids only
@@ -599,6 +606,7 @@ service cloud.firestore {
         && ((!isRaceLog(resource.data) && resource.data.userId == request.auth.uid)
           || (isRaceLog(resource.data)
             && isCrewMember(resource.data)
+            && raceChroniclesUnlocked(resource.data.raceId)
             && (raceData(resource.data.raceId).get('startAt', null) == null
               || request.time < raceData(resource.data.raceId).startAt)));
 

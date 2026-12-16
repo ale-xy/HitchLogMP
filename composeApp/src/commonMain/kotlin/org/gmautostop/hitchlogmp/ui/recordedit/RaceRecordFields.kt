@@ -109,7 +109,7 @@ internal fun FinishLegendRow(checkpoint: Checkpoint) {
 }
 
 @Composable
-internal fun MeetingField(crew: PublicParticipant?, rawNumber: String?, onClick: () -> Unit) {
+internal fun MeetingField(crew: PublicParticipant?, rawNumber: String?, onClick: (() -> Unit)?) {
     val number = crew?.raceNumber?.toString() ?: rawNumber
     RaceRecordField(
         leading = {
@@ -119,7 +119,7 @@ internal fun MeetingField(crew: PublicParticipant?, rawNumber: String?, onClick:
                 CrewNumberBadge(number)
             }
         },
-        trailing = Icons.Default.ChevronRight,
+        trailing = Icons.Default.ChevronRight.takeIf { onClick != null },
         onClick = onClick,
     ) {
         if (crew == null && rawNumber == null) Text(
@@ -138,10 +138,10 @@ internal fun MeetingField(crew: PublicParticipant?, rawNumber: String?, onClick:
 }
 
 @Composable
-internal fun MarksSummaryField(marks: List<CheckpointMark>, participants: List<PublicParticipant>, onClick: () -> Unit) {
+internal fun MarksSummaryField(marks: List<CheckpointMark>, participants: List<PublicParticipant>, onClick: (() -> Unit)?) {
     RaceRecordField(
         leading = { Icon(Icons.AutoMirrored.Filled.List, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-        trailing = Icons.Default.ChevronRight,
+        trailing = Icons.Default.ChevronRight.takeIf { onClick != null },
         onClick = onClick,
     ) {
         Text(stringResource(Res.string.record_marks), style = MaterialTheme.typography.bodyLarge)
@@ -180,7 +180,7 @@ internal fun markRestSummary(mark: CheckpointMark): String? {
 @Composable
 private fun RaceRecordField(
     leading: @Composable () -> Unit,
-    trailing: ImageVector,
+    trailing: ImageVector?,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -193,7 +193,7 @@ private fun RaceRecordField(
         ) {
             Box(Modifier.widthIn(min = 24.dp), contentAlignment = Alignment.Center) { leading() }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }
-            Icon(trailing, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (trailing != null) Icon(trailing, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }

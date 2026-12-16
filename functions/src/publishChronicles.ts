@@ -7,6 +7,7 @@ import {
   type DocumentSnapshot,
   type Firestore,
   type QueryDocumentSnapshot,
+  type Transaction,
 } from "firebase-admin/firestore";
 import { calculatePublicationDeadline, resolvePublicationDeadline } from "./chroniclePublicationDeadline";
 import {
@@ -18,6 +19,7 @@ import {
 const LEASE_MILLIS = 5 * 60 * 1000;
 const COLLECTION = "publishedChronicles";
 const RACE_PAGE_SIZE = 50;
+const SOURCE_CHECK_BATCH_SIZE = 10;
 
 function canPublishRace(race: DocumentSnapshot): boolean {
   const status: unknown = race.get("status");
@@ -47,10 +49,10 @@ function requireLease(race: DocumentSnapshot, runId: string): void {
   }
 }
 
-async function chooseLogs(race: DocumentReference, participantId?: string) {
+async function chooseLogs(race: DocumentReference, participantId?: string, tx?: Transaction) {
   const allLogs = race.firestore.collection("logs").where("raceId", "==", race.id);
-  const candidates = await (participantId === undefined ? allLogs
-    : allLogs.where("participantId", "==", participantId)).get();
+  const query = participantId === undefined ? allLogs : allLogs.where("participantId", "==", participantId);
+  const candidates = await (tx ? tx.get(query) : query.get());
   const logs = new Map<string, { id: string; creationTime: Timestamp; doc: QueryDocumentSnapshot }>();
   for (const log of candidates.docs) {
     const crew: unknown = log.get("participantId");
@@ -63,25 +65,72 @@ async function chooseLogs(race: DocumentReference, participantId?: string) {
   return logs;
 }
 
-async function readSnapshot(
+async function readChronicleSource(
   race: DocumentReference,
-  participant: DocumentSnapshot,
+  participantId: string,
   log: QueryDocumentSnapshot,
+  tx?: Transaction,
+) {
+  const publicParticipantRef = race.collection("publicParticipants").doc(participantId);
+  const recordsQuery = log.ref.collection("records").orderBy("timestamp");
+  const [publicParticipant, records] = await Promise.all(tx
+    ? [tx.get(publicParticipantRef), tx.get(recordsQuery)]
+    : [publicParticipantRef.get(), recordsQuery.get()]);
+  return { log, publicParticipant, records: records.docs };
+}
+
+type DocumentVersion = Pick<DocumentSnapshot, "id" | "updateTime">;
+
+function versionOf({ id, updateTime }: DocumentSnapshot): DocumentVersion {
+  return { id, updateTime };
+}
+
+function sameVersion(before: DocumentVersion, after: DocumentVersion): boolean {
+  return before.id === after.id &&
+    (before.updateTime ? after.updateTime !== undefined && before.updateTime.isEqual(after.updateTime)
+      : after.updateTime === undefined);
+}
+
+function sameDocuments(before: DocumentVersion[], after: DocumentVersion[]): boolean {
+  return before.length === after.length && before.every((doc, index) => sameVersion(doc, after[index]));
+}
+
+function buildSnapshot(
+  participant: DocumentSnapshot,
+  source: Awaited<ReturnType<typeof readChronicleSource>>,
   raceTimeZone: unknown,
 ) {
-  const [publicParticipant, records] = await Promise.all([
-    race.collection("publicParticipants").doc(participant.id).get(),
-    log.ref.collection("records").orderBy("timestamp").get(),
-  ]);
   const snapshot = buildPublishedChronicle(
     participant.id,
     participant.get("raceNumber"),
-    publicParticipant.data(),
-    log.get("timeZone") ?? raceTimeZone,
-    records.docs.map((record) => record.data()),
+    source.publicParticipant.data(),
+    source.log.get("timeZone") ?? raceTimeZone,
+    source.records.map((record) => record.data()),
   );
   checkChronicleSize(snapshot);
   return snapshot;
+}
+
+type ChronicleVersion = {
+  log: DocumentVersion;
+  publicParticipant: DocumentVersion;
+  records: DocumentVersion[];
+};
+
+async function checkChronicleVersion(
+  race: DocumentReference,
+  participantId: string,
+  before: ChronicleVersion | undefined,
+  log: QueryDocumentSnapshot | undefined,
+  tx: Transaction,
+): Promise<void> {
+  if (!before && !log) return;
+  if (before && log && sameVersion(before.log, log)) {
+    const after = await readChronicleSource(race, participantId, log, tx);
+    if (sameVersion(before.publicParticipant, after.publicParticipant) &&
+        sameDocuments(before.records, after.records)) return;
+  }
+  throw new Error(`Chronicle ${participantId} changed during publication of race ${race.id}`);
 }
 
 function leaseExpiresAt() {
@@ -117,14 +166,21 @@ export async function publishRaceChronicles(race: DocumentReference) {
 
   try {
     const logs = await chooseLogs(race);
+    const staged = new Map<string, ChronicleVersion>();
     for (const participant of claim.roster) {
       const log = logs.get(participant.id);
       if (!log) continue;
-      const snapshot = await readSnapshot(race, participant, log.doc, claim.raceTimeZone);
+      const source = await readChronicleSource(race, participant.id, log.doc);
+      const snapshot = buildSnapshot(participant, source, claim.raceTimeZone);
       await race.firestore.runTransaction(async (tx) => {
         requireLease(await tx.get(race), runId);
         tx.set(race.collection(COLLECTION).doc(participant.id), { ...snapshot, runId });
         tx.update(race, { chroniclesPublicationExpiresAt: leaseExpiresAt() });
+      });
+      staged.set(participant.id, {
+        log: versionOf(log.doc),
+        publicParticipant: versionOf(source.publicParticipant),
+        records: source.records.map(versionOf),
       });
     }
     await race.firestore.runTransaction(async (tx) => {
@@ -133,11 +189,17 @@ export async function publishRaceChronicles(race: DocumentReference) {
       const latest = await tx.get(participants);
       const deadline = raceDeadline(current, latest.docs);
       if (!deadlineHasPassed(deadline, Timestamp.now()) ||
-          latest.size !== claim.roster.length ||
-          latest.docs.some((crew, index) => crew.id !== claim.roster[index].id ||
-            !crew.updateTime.isEqual(claim.roster[index].updateTime)) ||
+          !sameDocuments(claim.roster, latest.docs) ||
           current.get("timeZone") !== claim.raceTimeZone) {
         throw new Error(`Race ${race.id} changed during chronicle publication`);
+      }
+      // A crew may still edit until this transaction commits. Re-read the staged inputs
+      // in the transaction so the marker cannot expose an older generation of the records.
+      const latestLogs = await chooseLogs(race, undefined, tx);
+      for (let offset = 0; offset < latest.docs.length; offset += SOURCE_CHECK_BATCH_SIZE) {
+        const batch = latest.docs.slice(offset, offset + SOURCE_CHECK_BATCH_SIZE);
+        await Promise.all(batch.map(({ id }) =>
+          checkChronicleVersion(race, id, staged.get(id), latestLogs.get(id)?.doc, tx)));
       }
       tx.update(race, {
         ...clearLease(),
@@ -199,7 +261,9 @@ export async function republishChronicle(race: DocumentReference, participantId:
   if (typeof runId !== "string") return "not-published";
   const log = logs.get(participantId);
   const snapshot = participant.exists && log
-    ? await readSnapshot(race, participant, log.doc, current.get("timeZone")) : null;
+    ? buildSnapshot(
+      participant, await readChronicleSource(race, participantId, log.doc), current.get("timeZone"),
+    ) : null;
 
   return race.firestore.runTransaction(async (tx) => {
     const latest = await tx.get(race);

@@ -32,7 +32,7 @@ Accounts get into `arbiters`/`memberUids`/`members` only by invite code (manager
 Full table: `docs/RACE_SERVICE_ARCHITECTURE.md` §5.9.
 `roles/{uid}` is readable only by its owner and is never written by clients — roles are set in the Firebase Console or via Admin SDK.
 Any new collection is closed until rules and tests are added.
-Published chronicle snapshots are looked up by participant ID after the race's server-managed publication marker. Reads also require `publicPage` and a matching publication generation. Server code writes the snapshots and publication metadata.
+Published chronicle snapshots are looked up by participant ID after the race's server-managed publication marker. Reads also require `publicPage` and a matching publication generation. Server code writes the snapshots and publication metadata. After `chroniclesPublishedAt`, linked race chronicles are read-only for both crew members. Record and history writes, metadata edits that affect how records are shown, and new race links are denied. Member synchronization and the derived date cache remain writable under existing checks. Personal chronicles use their usual owner permissions.
 CI deploys rules and indexes to dev on pushes to `develop`. For manual rules deployment, verify in dev first: `firebase deploy --only firestore:rules --project dev`, then `--project prod` (aliases in `.firebaserc`; the default project is dev).
 `scripts/firebase-setup/setup.sh --env prod|dev --check --only rules` shows whether the deployed rules match the file.
 

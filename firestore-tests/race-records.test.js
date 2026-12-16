@@ -43,6 +43,12 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
     const batch = writeBatch(db);
+    batch.set(doc(db, "races/race"), {
+      createdBy: "race-organizer",
+      status: "PUBLISHED",
+      arbiters: [],
+      publicPage: false,
+    });
     batch.set(doc(db, "races/race/participants/crew"), { memberUids: [crewUid, partnerUid] });
     batch.set(doc(db, "logs/log"), {
       userId: crewUid,

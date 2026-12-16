@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
@@ -39,6 +40,8 @@ import hitchlogmp.composeapp.generated.resources.edit_record_title
 import hitchlogmp.composeapp.generated.resources.history
 import hitchlogmp.composeapp.generated.resources.new_record_title
 import hitchlogmp.composeapp.generated.resources.race_chronicle_finished
+import hitchlogmp.composeapp.generated.resources.race_chronicle_published
+import hitchlogmp.composeapp.generated.resources.record_waiting_for_sync
 import hitchlogmp.composeapp.generated.resources.race_finish_mode_unavailable
 import hitchlogmp.composeapp.generated.resources.finish
 import hitchlogmp.composeapp.generated.resources.record_race_comment
@@ -70,11 +73,11 @@ fun EditRecordScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val focusRequester = remember { FocusRequester() }
     
-    LaunchedEffect(uiState.isLoading) {
+    LaunchedEffect(uiState.isLoading, uiState.canEditFields) {
         val raceEditor = uiState.raceId.isNotBlank() && uiState.record.type in setOf(
             HitchLogRecordType.FINISH, HitchLogRecordType.MEET,
         )
-        if (!uiState.isLoading && !raceEditor) focusRequester.requestFocus()
+        if (!uiState.isLoading && !raceEditor && uiState.canEditFields) focusRequester.requestFocus()
     }
     
     LaunchedEffect(Unit) {
@@ -101,10 +104,18 @@ private fun EditRecordContent(
     val isEditMode = state.record.id.isNotEmpty()
     val raceFinish = state.raceId.isNotBlank() && state.record.type == HitchLogRecordType.FINISH
     val raceMeeting = state.raceId.isNotBlank() && state.record.type == HitchLogRecordType.MEET
-    val canEditRecordDetails = !state.raceFinished
+    val canEditRecordDetails = state.canEditFields && !state.isWriting
     val showsMarks = raceFinish && state.finishMode == FinishMode.CHECKPOINT
     var meetingSheetOpen by remember { mutableStateOf(false) }
     var marksEditorOpen by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(canEditRecordDetails) {
+        if (!canEditRecordDetails) {
+            meetingSheetOpen = false
+            marksEditorOpen = false
+            focusManager.clearFocus()
+        }
+    }
     val title = if (isEditMode) {
         stringResource(Res.string.edit_record_title)
     } else {
@@ -136,7 +147,7 @@ private fun EditRecordContent(
                             )
                         }
                     }
-                    if (isEditMode && canEditRecordDetails) {
+                    if (state.canDelete && !state.isWriting) {
                         IconButton(onClick = { callbacks.delete() }) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
@@ -170,7 +181,15 @@ private fun EditRecordContent(
                         HLTypeChip(type = state.record.type)
                     }
                     
-                    if (raceFinish && !isEditMode) FinishClosureNotice()
+                    if (state.chroniclesPublished) {
+                        Text(
+                            stringResource(Res.string.race_chronicle_published),
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (raceFinish && !isEditMode) {
+                        FinishClosureNotice()
+                    }
 
                     // REST_OFF banner (conditional)
                     if (state.restOnTime != null && state.restElapsedMinutes != null) {
@@ -185,7 +204,8 @@ private fun EditRecordContent(
                         dateText = state.dateText,
                         onDateChange = { callbacks.updateDate(it) },
                         onSubtract = { callbacks.adjustDate(-1) },
-                        onAdd = { callbacks.adjustDate(1) }
+                        onAdd = { callbacks.adjustDate(1) },
+                        readOnly = !canEditRecordDetails,
                     )
                     
                     // Time row
@@ -198,21 +218,26 @@ private fun EditRecordContent(
                         onShortcut = { minutes ->
                             if (minutes == 0) callbacks.setTimeToNow()
                             else callbacks.adjustTime(minutes)
-                        }
+                        },
+                        readOnly = !canEditRecordDetails,
                     )
                     
                     if (raceMeeting) {
                         val crew = state.publishedParticipants.firstOrNull { it.id == state.record.meetParticipantId }
-                        MeetingField(crew, state.record.meetRawNumber) {
-                            if (canEditRecordDetails) meetingSheetOpen = true
-                        }
+                        MeetingField(
+                            crew, state.record.meetRawNumber,
+                            onClick = if (canEditRecordDetails) ({ meetingSheetOpen = true }) else null,
+                        )
                     }
                     if (raceFinish) {
                         state.finishCheckpoint?.let { FinishLegendRow(it) }
                     }
 
                     if (showsMarks) {
-                        MarksSummaryField(state.record.marks, state.publishedParticipants) { marksEditorOpen = true }
+                        MarksSummaryField(
+                            state.record.marks, state.publishedParticipants,
+                            onClick = if (canEditRecordDetails) ({ marksEditorOpen = true }) else null,
+                        )
                     }
                     NoteFieldRow(
                         placeholder = stringResource(
@@ -223,7 +248,7 @@ private fun EditRecordContent(
                         onTextChange = { callbacks.updateText(it) },
                         focusRequester = focusRequester,
                         modifier = Modifier.fillMaxWidth(),
-                        readOnly = !canEditRecordDetails && !(raceFinish && isEditMode),
+                        readOnly = !canEditRecordDetails,
                     )
                     
                     // Bottom padding to ensure content can scroll above keyboard
@@ -246,12 +271,13 @@ private fun EditRecordContent(
                     }
                 }
                 
-                // Save bar - fixed at bottom
-                HLSaveBar(
-                    label = stringResource(Res.string.save),
-                    enabled = state.canSave,
-                    onClick = { callbacks.save() }
-                )
+                if (state.canEditFields || state.isWriting) {
+                    HLSaveBar(
+                        label = stringResource(if (state.isWriting) Res.string.record_waiting_for_sync else Res.string.save),
+                        enabled = state.canSave,
+                        onClick = { callbacks.save() }
+                    )
+                }
             }
         }
         
@@ -266,7 +292,7 @@ private fun EditRecordContent(
                 },
             )
         }
-        if (marksEditorOpen && showsMarks) {
+        if (marksEditorOpen && showsMarks && canEditRecordDetails) {
             CheckpointMarksEditor(
                 title = stringResource(Res.string.finish),
                 initialMarks = state.record.marks,
@@ -294,6 +320,7 @@ private fun EditRecordContent(
                 Text(
                     text = when (error) {
                         AppError.RaceChronicleFinished -> stringResource(Res.string.race_chronicle_finished)
+                        AppError.RaceChroniclePublished -> stringResource(Res.string.race_chronicle_published)
                         AppError.RaceFinishModeUnavailable -> stringResource(Res.string.race_finish_mode_unavailable)
                         else -> error.displayMessage
                     },

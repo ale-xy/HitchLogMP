@@ -295,6 +295,8 @@
     <string name="race_map">Карта</string>
     <string name="race_start">Старт</string>
     <string name="race_finish">Финиш</string>
+    <string name="race_chronicle_published">Хроника опубликована и доступна только для чтения.</string>
+    <string name="record_waiting_for_sync">Ожидает синхронизации</string>
     <string name="race_chronicle_finished">Это изменение недоступно после финиша.</string>
     <string name="race_finish_mode_unavailable">Не удалось определить тип финиша. Загрузите легенду гонки и повторите попытку.</string>
     <string name="race_rest">Rest</string>
@@ -405,11 +407,11 @@
     <string name="race_chronicle_waiting">Ожидаем подтверждения сервера…</string>
     <string name="race_chronicle_zone_accessibility">Часовой пояс: Москва, UTC+03:00. Нельзя изменить: гоночная хроника ведётся по Москве</string>
     <string name="race_chronicle_team_locked">Состав экипажа задан в гонке</string>
-    <string name="race_finished_checkpoint_banner">Хроника закрыта после финиша. В записи «Финиш» можно изменить время, комментарий и марки финишного КП.</string>
-    <string name="race_finished_time_banner">Хроника закрыта после финиша. В записи «Финиш» можно изменить время и комментарий.</string>
+    <string name="race_finished_checkpoint_banner">До публикации можно исправить финиш. В записи «Финиш» можно изменить дату, время, комментарий и марки финишного КП.</string>
+    <string name="race_finished_time_banner">До публикации можно исправить финиш. В записи «Финиш» можно изменить дату, время и комментарий.</string>
     <string name="race_finish_can_edit">Можно изменить</string>
     <string name="race_record_locked">Запись заблокирована</string>
-    <string name="record_finish_closure_notice">После сохранения хроника закроется</string>
+    <string name="record_finish_closure_notice">После сохранения до публикации можно будет изменить только финиш</string>
     <string name="record_race_comment">Комментарий</string>
     <string name="record_crew_number">№ %1$s</string>
     <string name="record_choose_participant">Выбрать участника</string>
