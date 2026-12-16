@@ -34,6 +34,8 @@ import org.gmautostop.hitchlogmp.domain.logic.FinishLockDecision
 import org.gmautostop.hitchlogmp.domain.logic.checkFinishLock
 import org.gmautostop.hitchlogmp.domain.logic.effectiveFinishMode
 import org.gmautostop.hitchlogmp.domain.logic.minutesBetween
+import org.gmautostop.hitchlogmp.domain.logic.sortCheckpointsForLegend
+import org.gmautostop.hitchlogmp.domain.logic.suggestNextCheckpoints
 import org.gmautostop.hitchlogmp.domain.model.CheckpointMark
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
@@ -60,6 +62,7 @@ interface EditRecordCallbacks {
     fun updateText(text: String)
     fun updateMeeting(participantId: String?, rawNumber: String?) {}
     fun updateMarks(marks: List<CheckpointMark>) {}
+    fun selectCheckpoint(checkpointId: String) {}
     fun adjustDate(days: Int)
     fun adjustTime(minutes: Int)
     fun setTimeToNow()
@@ -80,6 +83,8 @@ data class EditRecordUiState(
     val raceId: String = "",
     val ownParticipantId: String? = null,
     val publishedParticipants: List<PublicParticipant> = emptyList(),
+    val checkpoints: List<Checkpoint> = emptyList(),
+    val suggestedCheckpoints: List<Checkpoint> = emptyList(),
     val finishCheckpoint: Checkpoint? = null,
     val finishLegendLoading: Boolean = false,
     val raceFinished: Boolean = false,
@@ -192,6 +197,30 @@ class EditRecordViewModel(
         }
         launch {
             val type = uiState.first { !it.isLoading }.record.type
+            if (type == HitchLogRecordType.CHECKPOINT) {
+                launch {
+                    combine(observeCheckpoints(chronicle.raceId), repository.getLogRecords(logId)) { legend, records ->
+                        val points = (legend as? Response.Success)?.data ?: return@combine null
+                        val checkpoints = sortCheckpointsForLegend(points.filter { it.code != FINISH_CODE })
+                        val entries = (records as? Response.Success)?.data
+                        val originalId = entries?.firstOrNull { it.id == recordId }?.checkpointId
+                        val history = entries?.filterNot { it.id == recordId }
+                        val visitedIds = history.orEmpty()
+                            .filter { !it.deleted && it.type == HitchLogRecordType.CHECKPOINT }
+                            .mapNotNull { it.checkpointId }
+                            .toSet()
+                        val available = checkpoints.filter { it.id == originalId || it.id !in visitedIds }
+                        available to history?.let { suggestNextCheckpoints(available, it) }
+                    }.collect { result ->
+                        if (result != null) {
+                            val (checkpoints, suggestions) = result
+                            uiState.update { state ->
+                                state.copy(checkpoints = checkpoints, suggestedCheckpoints = suggestions.orEmpty())
+                            }
+                        }
+                    }
+                }
+            }
             if (type == HitchLogRecordType.FINISH) {
                 launch {
                     observeCheckpoints(chronicle.raceId).collect { response ->
@@ -215,6 +244,15 @@ class EditRecordViewModel(
                     }
                 }
             }
+        }
+    }
+
+    override fun selectCheckpoint(checkpointId: String) {
+        uiState.update { state ->
+            if (state.raceFinished || state.record.type != HitchLogRecordType.CHECKPOINT ||
+                state.checkpoints.none { it.id == checkpointId }
+            ) return@update state
+            state.copy(record = state.record.copy(checkpointId = checkpointId))
         }
     }
 
