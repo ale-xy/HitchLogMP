@@ -43,6 +43,12 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
     const batch = writeBatch(db);
+    batch.set(doc(db, "races/race"), {
+      createdBy: "race-organizer",
+      status: "PUBLISHED",
+      arbiters: [],
+      publicPage: false,
+    });
     batch.set(doc(db, "races/race/participants/crew"), { memberUids: [crewUid, partnerUid] });
     batch.set(doc(db, "logs/log"), {
       userId: crewUid,
@@ -132,3 +138,17 @@ test("an unlinked creator can read log metadata and loses access to content", as
   await assertFails(getDoc(doc(ownerDb, recordPath)));
   await assertFails(getDoc(version));
 });
+
+test.each([{ deleting: true }, { cancellation: "IN_PROGRESS" }, { cancellation: "COMPLETED" }])(
+  "blocks changes to race records and history during lifecycle transition %j",
+  async (transition) => {
+    const record = memberRecord();
+    await assertSucceeds(setDoc(record, legacy));
+    await env.withSecurityRulesDisabled((context) =>
+      updateDoc(doc(context.firestore(), "races/race"), transition),
+    );
+    await assertFails(updateDoc(record, { text: "Поправка" }));
+    await assertFails(setDoc(doc(record.firestore, "logs/log/records/new"), { ...legacy, id: "new" }));
+    await assertFails(setDoc(doc(record, "history", "revision"), legacy));
+  },
+);
