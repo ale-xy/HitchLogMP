@@ -88,7 +88,14 @@ val ChronicleListScreen = FC<ChronicleListScreenProps> { props ->
             is ChronicleListState.Empty -> Empty()
             is ChronicleListState.NoAccess -> RaceAccessNotice()
             is ChronicleListState.Error -> if (denied) RaceAccessNotice() else Message { text = Strings.chronicleLoadError }
-            is ChronicleListState.Loaded -> if (desktop) DesktopRows { items = value.items; this.store = store } else MobileRows { items = value.items; this.store = store }
+            is ChronicleListState.Loaded -> {
+                if (desktop) DesktopRows { items = value.items; this.store = store }
+                else MobileRows { items = value.items; this.store = store }
+                Typography {
+                    sx { marginTop = 8.px; fontSize = 13.px; color = "text.secondary".unsafeCast<Color>() }
+                    +Strings.chronicleInfoLastSyncHelp
+                }
+            }
         }
     }
 }
@@ -106,7 +113,10 @@ private external interface RowsProps : Props { var items: List<ChronicleListItem
 private val DesktopRows = FC<RowsProps> { p ->
     Table {
         TableHead { TableRow {
-            listOf(Strings.columnNumber, Strings.columnCrew, Strings.columnChronicle, Strings.columnState, Strings.columnRecords, Strings.columnEdits).forEach { label -> TableCell { +label } }
+            listOf(
+                Strings.columnNumber, Strings.columnCrew, Strings.columnChronicle, Strings.columnState,
+                Strings.columnRecords, Strings.columnEdits, Strings.chronicleInfoLastSync,
+            ).forEach { label -> TableCell { +label } }
         } }
         TableBody { p.items.forEach { item -> TableRow {
             onClick = { p.store.openChronicle(item.participantId) }
@@ -130,6 +140,7 @@ private val DesktopRows = FC<RowsProps> { p ->
             TableCell { +item.state }
             TableCell { +item.recordCount }
             TableCell { +item.editCount }
+            TableCell { +item.lastSync }
         } } }
     }
 }
@@ -172,6 +183,10 @@ private val MobileRows = FC<RowsProps> { p ->
                         if (item.hasChronicle) Typography {
                             sx { color = "text.secondary".unsafeCast<Color>(); fontSize = 13.px }
                             +"${item.recordCount} ${Strings.columnRecords.lowercase()} · ${item.editCount} ${Strings.columnEdits.lowercase()}"
+                        }
+                        Typography {
+                            sx { color = "text.secondary".unsafeCast<Color>(); fontSize = 13.px }
+                            +"${Strings.chronicleInfoLastSync} · ${item.lastSync}"
                         }
                     }
                 }

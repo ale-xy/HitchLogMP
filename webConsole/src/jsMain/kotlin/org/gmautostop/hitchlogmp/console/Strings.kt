@@ -358,6 +358,7 @@ object Strings {
     const val chronicleInfoBothAccounts = "в HitchLog, оба аккаунта"
     const val chronicleInfoRecords = "Записей"
     const val chronicleInfoLastSync = "Последняя синхронизация"
+    const val chronicleInfoLastSyncHelp = "Время последнего изменения записей, принятого сервером. Изменения из старых версий приложения здесь не учитываются."
     const val lateRecord = "создана в %s"
     const val lateRecordMinutes = "на %d мин позже времени записи"
     const val deletedRecord = "удалена"

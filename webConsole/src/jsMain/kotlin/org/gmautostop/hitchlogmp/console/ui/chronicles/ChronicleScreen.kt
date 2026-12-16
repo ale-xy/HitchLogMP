@@ -183,6 +183,13 @@ val ChronicleScreen = FC<ChronicleScreenProps> { props ->
                     content.view.state?.let { status -> Typography { +status } }
                     Typography { +"${content.view.activeRecordCount} ${Strings.countWord(content.view.activeRecordCount, "запись", "записи", "записей")}" }
                     Typography { +"${content.view.editCount} ${Strings.countWord(content.view.editCount, "правка", "правки", "правок")}" }
+                    Box {
+                        Typography { +"${Strings.chronicleInfoLastSync} · ${content.view.lastSync}" }
+                        Typography {
+                            sx { fontSize = 13.px; color = "text.secondary".unsafeCast<Color>() }
+                            +Strings.chronicleInfoLastSyncHelp
+                        }
+                    }
                 }
                 Paper { sx { overflow = "hidden".unsafeCast<web.cssom.Overflow>() }
                     Box { sx { display = Display.flex; alignItems = AlignItems.center; gap = 0.px; padding = 12.px; borderBottom = Border(1.px, LineStyle.solid, rgb(0,0,0,.12)); flexWrap = "wrap".unsafeCast<web.cssom.FlexWrap>() }

@@ -125,7 +125,8 @@ class ChronicleStore(
         }
         return ChronicleView(participantId, participant?.raceNumber, participant?.members?.joinToString("\n") { it.name } ?: "—",
             race.name, race.displayNumber, raceCaption(race), allRecords, allRecords.groupBy { it.time.date }.map { (date, dayRecords) -> ChronicleRecordDay(date, dayRecords) },
-            edits, edits.groupBy { it.date }.map { (date, dayEdits) -> ChronicleEditDay(date, dayEdits) }, summary.recordCount, summary.editCount, summary.state, race.publicPage)
+            edits, edits.groupBy { it.date }.map { (date, dayEdits) -> ChronicleEditDay(date, dayEdits) }, summary.recordCount, summary.editCount, summary.state,
+            lastSync = log.formatLastSync(), publicPage = race.publicPage)
     }
 
     private fun org.gmautostop.hitchlogmp.domain.model.LogHistoryEntry.toEdit(zone: TimeZone): ChronicleEdit {

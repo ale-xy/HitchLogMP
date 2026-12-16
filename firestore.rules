@@ -560,8 +560,50 @@ service cloud.firestore {
         && validChronicleReservation(data, logId);
     }
 
+    function logPath(logId) {
+      return /databases/$(database)/documents/logs/$(logId);
+    }
+
     function logOf(logId) {
-      return get(/databases/$(database)/documents/logs/$(logId)).data;
+      return get(logPath(logId)).data;
+    }
+
+    // The last sync is a single server time backed by a record and a new history entry.
+    function recordSyncHasVersion(logId, marker) {
+      let record = /databases/$(database)/documents/logs/$(logId)/records/$(marker.recordId);
+      let version = /databases/$(database)/documents/logs/$(logId)/records/$(marker.recordId)/history/$(marker.historyId);
+      return getAfter(record).data.lastHistoryId == marker.historyId
+        && (!exists(record) || get(record).data.get('lastHistoryId', null) != marker.historyId)
+        && !exists(version)
+        && getAfter(version).data.historyId == marker.historyId;
+    }
+
+    function validRecordSync(logId, before, after) {
+      let marker = after.get('lastRecordSync', null);
+      return before.get('lastRecordSync', null) == marker
+        || (canWriteLog(before)
+          && after.diff(before).affectedKeys().hasOnly(['lastRecordSync'])
+          && marker is map
+          && marker.keys().hasOnly(['acceptedAt', 'recordId', 'historyId'])
+          && marker.acceptedAt == request.time
+          && marker.recordId is string && marker.recordId.matches('[^/]+')
+          && marker.historyId is string && marker.historyId.matches('[^/]+')
+          && recordSyncHasVersion(logId, marker));
+    }
+
+    function recordSyncMatches(logId, recordId, historyId) {
+      let marker = getAfter(logPath(logId)).data.get('lastRecordSync', null);
+      return marker is map
+        && marker.recordId == recordId
+        && marker.historyId == historyId
+        && marker.acceptedAt == request.time;
+    }
+
+    function validRecordVersion(logId, recordId, beforeId, after) {
+      let historyId = after.get('lastHistoryId', null);
+      // Older writers omit the link. Their writes cannot manufacture a server acceptance time.
+      return historyId == null || historyId == beforeId
+        || (historyId is string && recordSyncMatches(logId, recordId, historyId));
     }
 
     match /logs/{logId} {
@@ -570,12 +612,14 @@ service cloud.firestore {
       allow read: if signedIn() && (resource == null || canReadLog(resource.data));
       allow create: if signedIn()
         && request.resource.data.userId == request.auth.uid
+        && request.resource.data.get('lastRecordSync', null) == null
         && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data, logId));
       // userId (creator) never changes. raceId / participantId never change once set;
       // memberUids change only to the participant's current memberUids (sync after the arbiter
       // linked/unlinked an account) — by a member or by an arbiter (that field only).
       allow update: if signedIn()
         && request.resource.data.userId == resource.data.userId
+        && validRecordSync(logId, resource.data, request.resource.data)
         && (
           // personal chronicle stays personal, or is attached to a race
           (!isRaceLog(resource.data)
@@ -608,11 +652,13 @@ service cloud.firestore {
         allow read: if canReadLogContent(logOf(logId));
         allow create: if canWriteLog(logOf(logId))
           && validRaceRecordFields(request.resource.data)
-          && validRecordAuthor(request.resource.data);
+          && validRecordAuthor(request.resource.data)
+          && validRecordVersion(logId, recordId, null, request.resource.data);
         allow update: if canWriteLog(logOf(logId))
           && validRaceRecordFields(request.resource.data)
           && keepsRaceRecordFields(resource.data, request.resource.data)
-          && keepsRecordAuthor(resource.data, request.resource.data);
+          && keepsRecordAuthor(resource.data, request.resource.data)
+          && validRecordVersion(logId, recordId, resource.data.get('lastHistoryId', null), request.resource.data);
         // Records are soft-deleted (deleted = true).
         allow delete: if false;
 

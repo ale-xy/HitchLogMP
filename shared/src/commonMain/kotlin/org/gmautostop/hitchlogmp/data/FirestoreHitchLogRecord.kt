@@ -25,6 +25,7 @@ internal data class FirestoreHitchLogRecord(
     val marks: List<CheckpointMark> = emptyList(),
     val authorUid: String? = null,
     val serverCreatedAt: BaseTimestamp? = null,
+    val lastHistoryId: String? = null,
 )  {
     constructor(
         from: HitchLogRecord,

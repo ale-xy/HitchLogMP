@@ -1,6 +1,12 @@
 package org.gmautostop.hitchlogmp.console.chronicles
 
+import dev.gitlive.firebase.firestore.Timestamp
 import kotlinx.datetime.LocalDateTime
+import org.gmautostop.hitchlogmp.console.Strings
+import org.gmautostop.hitchlogmp.dateTimeFormat
+import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
+import org.gmautostop.hitchlogmp.domain.model.HitchLog
+import org.gmautostop.hitchlogmp.toLocalDateTime
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 
@@ -13,6 +19,7 @@ data class ChronicleListItem(
     val recordCount: String,
     val editCount: String,
     val hasChronicle: Boolean,
+    val lastSync: String,
 )
 
 sealed interface ChronicleListError {
@@ -48,5 +55,12 @@ fun summarizeRecords(records: List<HitchLogRecord>, historyCount: Int = records.
 }
 
 data class ChronicleSummary(val recordCount: Int, val editCount: Int, val state: String?)
+
+internal fun HitchLog?.formatLastSync(): String {
+    val log = this ?: return Strings.noValue
+    val acceptedAt = log.lastRecordSync?.acceptedAt as? Timestamp ?: return Strings.noValue
+    val local = acceptedAt.toLocalDateTime(log.chronicleTimeZone)
+    return dateTimeFormat.format(local)
+}
 
 fun formatChronicleTime(time: LocalDateTime): String = "${time.hour.toString().padStart(2, '0')}:${time.minute.toString().padStart(2, '0')}"

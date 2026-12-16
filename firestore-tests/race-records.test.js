@@ -132,3 +132,67 @@ test("an unlinked creator can read log metadata and loses access to content", as
   await assertFails(getDoc(doc(ownerDb, recordPath)));
   await assertFails(getDoc(version));
 });
+
+test("only a record change with fresh history can move the server acceptance time", async () => {
+  const db = env.authenticatedContext(crewUid).firestore();
+  const log = doc(db, "logs/log");
+  const record = doc(db, recordPath);
+  const first = doc(record, "history", "first");
+  const accepted = { acceptedAt: serverTimestamp(), recordId: "record", historyId: first.id };
+
+  await assertFails(updateDoc(log, { lastRecordSync: accepted }));
+  await assertFails(setDoc(record, { ...legacy, lastHistoryId: first.id }));
+  await assertFails(writeBatch(db)
+    .set(record, { ...legacy, lastHistoryId: first.id })
+    .update(log, { lastRecordSync: accepted })
+    .commit());
+  expect((await getDoc(record)).exists()).toBe(false);
+
+  await assertFails(writeBatch(db)
+    .set(record, { ...legacy, lastHistoryId: first.id })
+    .set(first, { ...legacy, historyId: first.id, changeType: "CREATE" })
+    .update(log, { lastRecordSync: { ...accepted, acceptedAt: Timestamp.fromMillis(0) } })
+    .commit());
+  await assertSucceeds(writeBatch(db)
+    .set(record, { ...legacy, lastHistoryId: first.id, serverCreatedAt: serverTimestamp(), authorUid: crewUid })
+    .set(first, { ...legacy, historyId: first.id, changeType: "CREATE" })
+    .update(log, { lastRecordSync: accepted })
+    .commit());
+  const original = (await getDoc(log)).data().lastRecordSync;
+  expect(original.acceptedAt).toEqual((await getDoc(record)).data().serverCreatedAt);
+  expect(original.historyId).toBe(first.id);
+  await assertFails(updateDoc(log, { lastRecordSync: accepted }));
+  await assertFails(updateDoc(log, { lastRecordSync: null }));
+
+  const partnerDb = env.authenticatedContext(partnerUid).firestore();
+  const partnerLog = doc(partnerDb, log.path);
+  const partnerRecord = doc(partnerDb, record.path);
+  const second = doc(partnerRecord, "history", "second");
+  const secondMarker = { acceptedAt: serverTimestamp(), recordId: record.id, historyId: second.id };
+  await assertFails(writeBatch(partnerDb)
+    .set(second, { ...legacy, historyId: second.id, changeType: "UPDATE" })
+    .update(partnerLog, { lastRecordSync: secondMarker })
+    .commit());
+  await assertSucceeds(writeBatch(partnerDb)
+    .update(partnerRecord, { deleted: true, lastHistoryId: second.id })
+    .set(second, { ...legacy, historyId: second.id, changeType: "DELETE" })
+    .update(partnerLog, { lastRecordSync: secondMarker })
+    .commit());
+  const latest = (await getDoc(log)).data().lastRecordSync;
+  expect(latest.historyId).toBe(second.id);
+  expect(latest.acceptedAt.toMillis()).toBeGreaterThanOrEqual(original.acceptedAt.toMillis());
+  await assertSucceeds(updateDoc(log, { name: "Название" }));
+  await assertSucceeds(updateDoc(record, { text: "Редакция старым клиентом" }));
+  expect((await getDoc(log)).data().lastRecordSync).toEqual(latest);
+
+  const outsiderDb = env.authenticatedContext("outsider").firestore();
+  await assertFails(updateDoc(doc(outsiderDb, log.path), { lastRecordSync: accepted }));
+});
+
+test("a chronicle cannot be created with a client-supplied acceptance time", async () => {
+  const db = env.authenticatedContext(crewUid).firestore();
+  await assertFails(setDoc(doc(db, "logs/new"), {
+    userId: crewUid,
+    lastRecordSync: { acceptedAt: serverTimestamp(), recordId: "new", historyId: "new" },
+  }));
+});
