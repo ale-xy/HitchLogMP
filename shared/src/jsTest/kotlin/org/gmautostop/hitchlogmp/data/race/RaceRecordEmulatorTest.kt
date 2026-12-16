@@ -3,9 +3,11 @@ package org.gmautostop.hitchlogmp.data.race
 import dev.gitlive.firebase.firestore.Source
 import dev.gitlive.firebase.firestore.js
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.await
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDateTime
 import org.gmautostop.hitchlogmp.data.FirestoreHitchLogRecord
@@ -41,15 +43,13 @@ class RaceRecordEmulatorTest {
         withOpenChronicles(writers, logId) {
             for (writer in writers) writer.firestore.disableNetwork()
 
-            coroutineScope {
-                val leaderWrite = async { crew.leader.records.addRecord(logId, record).success() }
-                val partnerWrite = async { crew.partner.records.addRecord(logId, record.copy(text = "КП 2")).success() }
-                leaderWrite.await()
-                partnerWrite.await()
+            // A queued write is visible locally before the server can acknowledge it.
+            val creates = writers.mapIndexed { index, writer ->
+                async { writer.records.addRecord(logId, record.copy(text = "КП ${index + 1}")).success() }
             }
-
             for (writer in writers) {
-                val local = writer.firestore.collection(recordsPath).get(Source.CACHE).documents.single()
+                val local = writer.firestore.collection(recordsPath).snapshots
+                    .first { it.documents.size == 1 }.documents.single()
                 val localRecord = writer.records.getRecord(logId, local.id).success()
                 assertEquals(writer.uid, localRecord.authorUid)
                 assertNull(localRecord.serverCreatedAt)
@@ -61,6 +61,7 @@ class RaceRecordEmulatorTest {
                 writer.firestore.enableNetwork()
                 waitForPendingWrites(writer.firestore.js).await()
             }
+            creates.forEach { it.await() }
             val stored = admin.collection(recordsPath).get().documents.map { it.data<FirestoreHitchLogRecord>() }
             assertEquals(writers.map { it.uid }.toSet(), stored.map { it.authorUid }.toSet())
             assertTrue(stored.all { it.serverCreatedAt != null })
@@ -72,14 +73,17 @@ class RaceRecordEmulatorTest {
                 assertEquals(2, writer.firestore.collection(recordsPath).get(Source.SERVER).documents.size)
                 writer.firestore.disableNetwork()
             }
-            for ((index, writer) in writers.withIndex()) {
+            val edits = writers.mapIndexed { index, writer ->
                 val original = writer.records.getRecord(logId, recordId).success()
-                writer.records.updateRecord(logId, original.copy(text = changes[index])).success()
+                async { writer.records.updateRecord(logId, original.copy(text = changes[index])).success() }
             }
-            for (writer in writers) {
-                writer.firestore.enableNetwork()
-                waitForPendingWrites(writer.firestore.js).await()
+            writers.forEachIndexed { index, writer ->
+                writer.firestore.document(recordPath).snapshots.first {
+                    it.exists && it.data<FirestoreHitchLogRecord>().text == changes[index]
+                }
             }
+            for (writer in writers) writer.firestore.enableNetwork()
+            edits.forEach { it.await() }
 
             val updated = admin.document(recordPath).get().data<FirestoreHitchLogRecord>()
             assertEquals(crew.leader.uid, updated.authorUid)
@@ -110,28 +114,34 @@ class RaceRecordEmulatorTest {
         crew.leader.records.addRecord(logId, record).success()
         waitForPendingWrites(crew.leader.firestore.js).await()
         val path = "logs/$logId/records"
-        val recordId = withOpenChronicles(listOf(crew.partner), logId) {
-            val stored = crew.partner.firestore.collection(path).get(Source.CACHE).documents.single()
-            crew.partner.firestore.disableNetwork()
-            val cached = crew.partner.records.getRecord(logId, stored.id).success()
-            crew.partner.records.updateRecord(logId, cached.copy(text = "Правка после отвязки")).success()
-            stored.id
+        coroutineScope writes@{
+            val (recordId, edit) = withOpenChronicles(listOf(crew.partner), logId) {
+                val stored = crew.partner.firestore.collection(path).get(Source.CACHE).documents.single()
+                crew.partner.firestore.disableNetwork()
+                val cached = crew.partner.records.getRecord(logId, stored.id).success()
+                val changed = cached.copy(text = "Правка после отвязки")
+                val pending = this@writes.async { crew.partner.records.updateRecord(logId, changed).failure() }
+                crew.partner.firestore.document("$path/${stored.id}").snapshots.first {
+                    it.exists && it.data<FirestoreHitchLogRecord>().text == changed.text
+                }
+                stored.id to pending
+            }
+
+            crew.organizer.races.unlinkMember(crew.raceId, crew.participant.id, crew.participant.memberId(1)).success()
+            crew.partner.firestore.enableNetwork()
+            assertTrue(edit.await().isPermissionDenied())
+
+            val recordPath = "$path/$recordId"
+            assertEquals(record.text, admin.document(recordPath).get().data<FirestoreHitchLogRecord>().text)
+            assertEquals(1, count("$recordPath/history"))
         }
-
-        crew.organizer.races.unlinkMember(crew.raceId, crew.participant.id, crew.participant.memberId(1)).success()
-        crew.partner.firestore.enableNetwork()
-        waitForPendingWrites(crew.partner.firestore.js).await()
-
-        val recordPath = "$path/$recordId"
-        assertEquals(record.text, admin.document(recordPath).get().data<FirestoreHitchLogRecord>().text)
-        assertEquals(1, count("$recordPath/history"))
     }
 
     /** Web Firestore keeps documents in its memory cache while their screen subscriptions are active. */
     private suspend fun <T> withOpenChronicles(
         users: List<TestUser>,
         logId: String,
-        body: suspend () -> T,
+        body: suspend CoroutineScope.() -> T,
     ): T = coroutineScope {
         val ready = users.flatMap { user ->
             val logLoaded = CompletableDeferred<Unit>()
