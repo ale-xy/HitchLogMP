@@ -149,6 +149,19 @@ test("only the race arbiter can postpone, and the schedule cannot precede the ca
   await expect(manageChroniclePublication(db, "judge", action)).rejects.toMatchObject({ code: "failed-precondition" });
 });
 
+test.each(["IN_PROGRESS", "COMPLETED"])("cannot schedule or republish during cancellation %s", async (cancellation) => {
+  const race = db.collection("races").doc();
+  await race.set({ status: "PUBLISHED", arbiters: ["judge"], cancellation });
+  for (const action of [
+    { action: "schedule", publishAt: Date.now() },
+    { action: "republish", participantId: "crew" },
+  ]) {
+    await expect(manageChroniclePublication(db, "judge", { raceId: race.id, ...action }))
+      .rejects.toMatchObject({ code: "failed-precondition" });
+  }
+  expect((await race.get()).get("chroniclesPublicAt")).toBeUndefined();
+});
+
 test("authorized republish updates one existing generation and backfills its public directory", async () => {
   const race = db.collection("races").doc();
   await race.set({
