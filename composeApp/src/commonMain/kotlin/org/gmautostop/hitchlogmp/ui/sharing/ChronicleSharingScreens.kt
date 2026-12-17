@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,8 +28,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Schedule
@@ -44,6 +44,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +54,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -212,40 +222,96 @@ private fun ShareModeRow(
     HorizontalDivider(color = colors.outlineVariant)
 }
 
+private class ViewerPreviewPosition(private val gap: Int) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val maxX = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
+        val maxY = (windowSize.height - popupContentSize.height).coerceAtLeast(0)
+        val below = anchorBounds.bottom + gap
+        val above = anchorBounds.top - gap - popupContentSize.height
+        return IntOffset(
+            (anchorBounds.right - popupContentSize.width).coerceIn(0, maxX),
+            (if (below <= maxY) below else above).coerceIn(0, maxY),
+        )
+    }
+}
+
+@Composable
+private fun ViewerPreview(
+    name: String,
+    modifier: Modifier,
+    allowEditing: Boolean,
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+    onGrant: (Boolean) -> Unit,
+) {
+    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    Popup(
+        popupPositionProvider = remember(gap) { ViewerPreviewPosition(gap) },
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true),
+    ) {
+        Surface(modifier, shape = RoundedCornerShape(12.dp), shadowElevation = 8.dp) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ViewerInitials(name, preview = true)
+                    Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(Res.string.share_close))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    OutlinedButton(onClick = { onGrant(false) }, enabled = enabled, contentPadding = padding) {
+                        Text(stringResource(Res.string.share_grant_read))
+                    }
+                    if (allowEditing) {
+                        Button(onClick = { onGrant(true) }, enabled = enabled, contentPadding = padding) {
+                            Text(stringResource(Res.string.share_grant_edit))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ShareViewers(state: ShareSettingsState, viewModel: ShareSettingsViewModel) {
     val settings = state.settings ?: return
-    state.candidate?.let { viewer ->
-        AlertDialog(
-            onDismissRequest = viewModel::dismissCandidate,
-            title = { Text(viewer.displayName) },
-            confirmButton = {
-                TextButton(onClick = { viewModel.addViewer(false) }) {
-                    Text(stringResource(Res.string.share_grant_read))
-                }
-            },
-            dismissButton = {
-                if (!settings.isRace) {
-                    TextButton(onClick = { viewModel.addViewer(true) }) {
-                        Text(stringResource(Res.string.share_grant_edit))
-                    }
-                }
-            },
-        )
-    }
+    val keyboard = LocalSoftwareKeyboardController.current
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(Res.string.share_add_by_code).uppercase(), style = MaterialTheme.typography.labelMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = state.code, onValueChange = viewModel::changeCode,
-                modifier = Modifier.weight(1f), singleLine = true, enabled = !state.busy,
-                placeholder = { Text(stringResource(Res.string.share_code_placeholder)) },
-            )
-            Button(
-                onClick = viewModel::findViewer,
-                enabled = settings.canShare && !state.busy && InviteCode.normalize(state.code) != null,
-                modifier = Modifier.height(56.dp),
-            ) { Text(stringResource(Res.string.share_find)) }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = state.code, onValueChange = viewModel::changeCode,
+                    modifier = Modifier.weight(1f), singleLine = true, enabled = !state.busy,
+                    placeholder = { Text(stringResource(Res.string.share_code_placeholder)) },
+                )
+                Button(
+                    onClick = {
+                        keyboard?.hide()
+                        viewModel.findViewer()
+                    },
+                    enabled = settings.canShare && !state.busy && InviteCode.normalize(state.code) != null,
+                    modifier = Modifier.height(56.dp),
+                ) { Text(stringResource(Res.string.share_find)) }
+            }
+            state.candidate?.let { viewer ->
+                ViewerPreview(
+                    name = viewer.displayName,
+                    modifier = Modifier.width(minOf(maxWidth, 380.dp)),
+                    allowEditing = !settings.isRace,
+                    enabled = settings.canShare && !state.busy,
+                    onDismiss = viewModel::dismissCandidate,
+                    onGrant = viewModel::addViewer,
+                )
+            }
         }
         Text(stringResource(Res.string.share_code_hint), style = MaterialTheme.typography.bodySmall)
         if (state.lookupFailed) {
@@ -386,9 +452,10 @@ private fun SharedChronicleCard(entry: SharedChronicleItem, onOpen: (SharedChron
             val details = listOfNotNull(summary.ownerName.takeIf(String::isNotBlank), race ?: date).joinToString(" · ")
             if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
-        ShareBadge(
+        Icon(
             if (entry.token == null) Icons.Default.Group else Icons.Default.Link,
-            stringResource(if (entry.token == null) Res.string.share_for_you else Res.string.share_method_link),
+            contentDescription = stringResource(if (entry.token == null) Res.string.share_for_you else Res.string.share_method_link),
+            tint = colors.onSurfaceVariant,
         )
     }
 }
@@ -499,28 +566,26 @@ private fun ViewerHeader(name: String?, subtitle: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ViewerInitials(name: String, onBanner: Boolean = false) {
+private fun ViewerInitials(name: String, onBanner: Boolean = false, preview: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val initials = name.split(" ").filter(String::isNotBlank).take(2).joinToString("") { it.take(1).uppercase() }
     androidx.compose.foundation.layout.Box(
-        Modifier.size(if (onBanner) 32.dp else 36.dp).clip(CircleShape)
-            .background(if (onBanner) colors.surface else colors.primaryContainer),
+        Modifier.size(when {
+            preview -> 40.dp
+            onBanner -> 32.dp
+            else -> 36.dp
+        }).clip(CircleShape).background(when {
+            preview -> colors.secondaryContainer
+            onBanner -> colors.surface
+            else -> colors.primaryContainer
+        }),
         contentAlignment = Alignment.Center,
     ) {
         Text(initials, style = MaterialTheme.typography.labelLarge,
-            color = if (onBanner) colors.primary else colors.onPrimaryContainer)
-    }
-}
-
-@Composable
-private fun ShareBadge(icon: ImageVector, label: String) {
-    Row(
-        Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium)
+            color = when {
+                preview -> colors.onSecondaryContainer
+                onBanner -> colors.primary
+                else -> colors.onPrimaryContainer
+            })
     }
 }
