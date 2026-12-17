@@ -1,0 +1,162 @@
+@font-face {
+  font-family: 'Roboto Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(./fonts/roboto-cyrillic-wght-normal.woff2) format('woff2');
+  unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116;}
+
+@font-face {
+  font-family: 'Roboto Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(./fonts/roboto-latin-wght-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}
+
+@font-face {
+  font-family: 'Roboto Mono Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 700;
+  src: url(./fonts/roboto-mono-latin-wght-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}
+
+/* Scoped styles shared by account screens from the D.1 export. */
+.hl-account{font:400 16px/normal "Roboto Variable", Roboto,system-ui,sans-serif;letter-spacing:normal;color:rgba(0,0,0,.87)}
+.hl-account .muted{color:rgba(0,0,0,.6)}
+.hl-account .h1 { font-size:24px; font-weight:400; line-height:1.334; margin:0 }
+.hl-account .h2s { font-size:16px; font-weight:500; line-height:1.5; margin:0 }
+.hl-account .p { margin:0; font-size:16px; line-height:1.5 }
+.hl-account .btn { box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:36px; padding:6px 8px; border:none; border-radius:4px; background:transparent; color:#1A3A8F; font:500 14px/1.75 "Roboto Variable", Roboto,sans-serif; letter-spacing:.02857em; cursor:pointer; text-decoration:none; white-space:nowrap }
+.hl-account .btn.fill { padding:6px 16px; background:#1A3A8F; color:#fff; box-shadow:0 3px 1px -2px rgba(0,0,0,.2),0 2px 2px 0 rgba(0,0,0,.14),0 1px 5px 0 rgba(0,0,0,.12) }
+.hl-account .btn.out { padding:5px 15px; border:1px solid rgba(26,58,143,.5) }
+.hl-account .btn.lg { min-height:44px }
+.hl-account .field { position:relative; display:flex; flex-direction:column }
+.hl-account .field>label { position:absolute; top:-9px; left:9px; padding:0 5px; background:#fff; font-size:12px; line-height:1.3; color:rgba(0,0,0,.6); z-index:1; pointer-events:none; white-space:nowrap }
+.hl-account .field input { box-sizing:border-box; width:100%; min-height:56px; border:1px solid rgba(0,0,0,.23); border-radius:4px; padding:16.5px 14px; font:16px "Roboto Variable", Roboto,sans-serif; color:rgba(0,0,0,.87); background:#fff }
+.hl-account .field.bad>label { color:#D32F2F }
+.hl-account .field.bad input { border-color:#D32F2F; box-shadow:inset 0 0 0 1px #D32F2F }
+.hl-account .field.off input { background:rgba(0,0,0,.04); color:rgba(0,0,0,.38) }
+.hl-account .help { font-size:12px; line-height:1.66; margin:3px 14px 0; color:rgba(0,0,0,.6) }
+.hl-account .help.bad { color:#C62828 }
+.hl-account .codebox { display:flex; align-items:center; gap:4px; box-sizing:border-box; min-height:64px; padding:4px 8px 4px 16px; border-radius:4px; background:#ECEDF7 }
+.hl-account .codebox .cv { flex:1; text-align:center; font:500 26px/32px 'Roboto Mono Variable',monospace; letter-spacing:2px; color:rgba(0,0,0,.87) }
+.hl-account .codebox.ld { justify-content:center; gap:12px; padding:4px 16px }
+.hl-account .icb { width:40px; height:40px; border-radius:50%; border:none; background:transparent; display:inline-flex; align-items:center; justify-content:center; color:rgba(0,0,0,.6); cursor:pointer; flex:none; text-decoration:none }
+.hl-account .icb:hover { background:rgba(0,0,0,.06) }
+.hl-account .alert { display:flex; gap:12px; box-sizing:border-box; padding:12px 16px; border-radius:4px; font-size:14px; line-height:1.43 }
+.hl-account .alert.err { background:#FDEDED; color:#5F2120 }
+.hl-account .alert.err svg { color:#D32F2F }
+.hl-account .alert.warn { background:#FFF4E5; color:#663C00 }
+.hl-account .alert.warn svg { color:#ED6C02 }
+.hl-account .alert.info { background:#E5F6FD; color:#014361 }
+.hl-account .alert.info svg { color:#0288D1 }
+.hl-account .steps { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:12px }
+.hl-account .steps li { display:flex; gap:12px; align-items:flex-start; font-size:14px; line-height:1.43; color:rgba(0,0,0,.87) }
+.hl-account .sn { width:24px; height:24px; border-radius:12px; background:#D9E2FF; color:#001258; font-size:13px; font-weight:500; display:flex; align-items:center; justify-content:center; flex:none }
+.hl-account .divider { height:1px; background:rgba(0,0,0,.12); border:0; margin:0 }
+.hl-account .av { width:40px; height:40px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:16px; flex:none; background:#D9E2FF; color:#001258 }
+.hl-account .okring { width:56px; height:56px; border-radius:28px; background:#EDF7ED; color:#2E7D32; display:inline-flex; align-items:center; justify-content:center }
+.hl-account .chipr { display:inline-flex; align-items:center; height:24px; padding:0 10px; border-radius:12px; font-size:13px; font-weight:500 }
+.hl-account .dt { margin:0; padding:16px 24px; font-size:20px; font-weight:500; line-height:1.6 }
+.hl-account .dc { padding:8px 24px 16px; display:flex; flex-direction:column; gap:20px; font-size:16px; line-height:1.5 }
+.hl-account .dp { margin:0; color:rgba(0,0,0,.6); font-size:14px; line-height:1.43 }
+.hl-account .da { display:flex; justify-content:flex-end; align-items:center; gap:8px; padding:8px }
+.hl-account .snack { position:fixed; left:24px; bottom:24px; z-index:6; background:#323232; color:#fff; font-size:14px; line-height:1.43; padding:14px 16px; border-radius:4px; min-width:200px; box-shadow:0 3px 5px -1px rgba(0,0,0,.2),0 6px 10px 0 rgba(0,0,0,.14),0 1px 18px 0 rgba(0,0,0,.12) }
+.hl-account .menu { background:#fff; border-radius:4px; padding:8px 0; color:rgba(0,0,0,.87) }
+.hl-account .mi { display:flex; align-items:center; gap:16px; min-height:48px; padding:6px 16px; font-size:16px; color:rgba(0,0,0,.87); text-decoration:none; box-sizing:border-box; width:100%; text-align:left; border:none; background:none; cursor:pointer; font-family:inherit }
+.hl-account .mi:hover { background:rgba(0,0,0,.04); color:rgba(0,0,0,.87) }
+.hl-account .mi svg { color:rgba(0,0,0,.54) }
+.hl-account .ind { position:relative; height:4px; background:#D9E2FF; border-radius:2px; overflow:hidden; width:100% }
+.hl-account .ind span { position:absolute; top:0; bottom:0; left:35%; width:30%; background:#1A3A8F; border-radius:2px; animation:hl-progress 1.6s ease-in-out infinite }
+
+/* Shared code and account controls */
+.hl-account svg { flex: none }
+.hl-account .btn:disabled { color: rgba(0,0,0,.38); pointer-events: none }
+.hl-account .fill:disabled { background: rgba(0,0,0,.12); box-shadow: none }
+.hl-account .out:disabled { border-color: rgba(0,0,0,.12) }
+.hl-account .btn:enabled:hover { background-color: rgba(26,58,143,.05) }
+.hl-account .btn.fill:enabled:hover { background-color: #132c70 }
+.hl-account .ld, .hl-account .person .muted { font-size: 14px }
+.hl-account .error-title { font-size: 15px; font-weight: 500 }
+.hl-account .field input.mono { font-family: 'Roboto Mono Variable',monospace; letter-spacing: 1px }
+.hl-account .field input:focus { outline: 2px solid #1a3a8f; outline-offset: -2px }
+.hl-account .field.bad input:focus { outline-color: #d32f2f }
+.hl-account .field:not(.bad):focus-within > label { color: #1a3a8f }
+.hl-account .field input::placeholder { color: rgba(0,0,0,.42) }
+.hl-account .field { flex: 1; min-width: 0 }
+.hl-account .details, .hl-account .person > div, .hl-account .p { overflow-wrap: anywhere }
+.hl-account .search { display: flex; gap: 8px; align-items: flex-start; padding-top: 8px }
+.hl-account .search .btn { min-height: 56px }
+.hl-account .person { display: flex; align-items: center; gap: 16px }
+.hl-account .person > div { display: flex; flex-direction: column }
+.hl-account .success { align-items: center; text-align: center; padding: 40px 32px 24px; gap: 12px }
+.hl-account .success h2 { margin: 0; font-size: 20px; font-weight: 500; line-height: 1.6 }
+.hl-account .success p { max-width: 380px }
+.hl-account .identity { display: flex; align-items: center; gap: 12px; padding: 8px 16px 16px }
+.hl-account .yellow { background: #ffcc00; color: #1a1400; font-weight: 700 }
+.hl-account .details { min-width: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; font-weight: 500 }
+.hl-account .details .muted { font-size: 14px; font-weight: 400 }
+.hl-account .org { background: #d9e2ff; color: #001258 }
+.hl-account .arb { background: #fff0a0; color: #1a1400 }
+.hl-account .menu .divider { margin-bottom: 8px }
+.hl-account .mi + .divider { margin-top: 8px }
+.hl-window .MuiDialog-paper { width: 520px; max-width: calc(100% - 32px); max-height: calc(100% - 32px); margin: 0 }
+.hl-window.organizer .MuiDialog-paper { width: 560px }
+.hl-window.replace-code .MuiDialog-paper { width: 400px }
+.hl-window .panel { display: flex; flex-direction: column; min-height: 0 }
+.hl-window .dc { gap: 16px; overflow: auto }
+.hl-window .da { padding: 8px 16px 16px }
+.hl-window .dt, .hl-window .da { flex: none }
+.hl-window.replace-code .dc { padding-top: 0 }
+.hl-window.replace-code .da { padding: 8px }
+.hl-window.my-code .da .btn:first-child { margin-right: auto }
+.hl-window.account-menu .MuiDialog-paper { position: fixed; top: 60px; right: 16px; width: 320px; max-height: calc(100% - 76px); box-shadow: 0 5px 5px -3px rgba(0,0,0,.2),0 8px 10px 1px rgba(0,0,0,.14),0 3px 14px 2px rgba(0,0,0,.12) }
+.hl-window.account-menu .MuiBackdrop-root { background: transparent }
+.hl-account.access { min-height: calc(100dvh - 64px); display: flex; justify-content: center; align-items: center; padding: 32px 24px }
+.hl-account .access-content { display: flex; flex-direction: column; gap: 24px; padding: 32px; width: 520px; max-width: 100%; border: 1px solid rgba(0,0,0,.12); border-radius: 4px; background: #fff }
+.hl-account .intro, .hl-account .code-group { display: flex; flex-direction: column; gap: 8px }
+.hl-account .code-group { gap: 12px }
+.hl-account .code-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.hl-account .sign-out { margin-left: auto }
+.hl-account.granted .access-content { padding: 40px 32px; align-items: center; text-align: center; gap: 16px }
+.hl-account.granted p, .hl-account.granted .ind { max-width: 360px }
+.hl-account.granted .ind { margin-top: 8px }
+@keyframes hl-progress { from { transform: translateX(-120%) } to { transform: translateX(230%) } }
+@media (prefers-reduced-motion: reduce) { .hl-account .ind span { animation: none } }
+
+@media (max-width: 899.98px) {
+    .hl-account.access { min-height: calc(100dvh - 56px); padding: 24px 16px; align-items: flex-start }
+    .hl-account .access-content { border: none; background: transparent; padding: 0; gap: 20px }
+    .hl-account .code-group { background: white; padding: 16px; border: 1px solid rgba(0,0,0,.12); border-radius: 4px }
+    .hl-account .codebox { min-height: 72px }
+    .hl-account .code-actions { flex-direction: column; align-items: stretch }
+    .hl-account .sign-out { margin: 4px 0 0 }
+    .hl-account.granted { align-items: center; padding: 24px }
+    .hl-account.granted .access-content { padding: 0 }
+    .hl-window.account-menu .MuiBackdrop-root { background: rgba(0,0,0,.5) }
+    .hl-window.account-menu .MuiDialog-paper { width: 100%; max-width: 100%; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 24px rgba(0,0,0,.2); inset: auto 0 0 }
+    .hl-window.account-menu .menu { padding: 12px 0 16px }
+    .hl-window.account-menu .menu::before { content: ""; display: block; width: 32px; height: 4px; border-radius: 2px; background: rgba(0,0,0,.26); margin: 0 auto 12px }
+    .hl-window.replace-code .MuiDialog-paper { width: 320px }
+    .hl-window.my-code .MuiDialog-paper, .hl-window.organizer .MuiDialog-paper { width: 100%; max-width: 100%; height: 100%; max-height: 100%; border-radius: 0; background: #f8f9ff }
+    .hl-window .panel { flex: 1 }
+    .hl-window .mobile-bar { height: 56px; background: #1a3a8f; color: #fff; display: flex; align-items: center; gap: 4px; padding: 0 4px; flex: none; font-size: 20px; font-weight: 500; box-shadow: 0 2px 4px -1px rgba(0,0,0,.2),0 4px 5px rgba(0,0,0,.14),0 1px 10px rgba(0,0,0,.12); z-index: 1 }
+    .hl-window .mobile-bar .icb { color: #fff }
+    .hl-window.my-code .dc { padding: 24px 16px }
+    .hl-window.organizer .dc { flex: 1; padding: 16px }
+    .hl-window.organizer .success { padding: 64px 24px 24px }
+    .hl-window.organizer .da, .hl-window.my-code .da { padding: 16px; flex-direction: column; align-items: stretch }
+    .hl-window.organizer .da { background: white; border-top: 1px solid rgba(0,0,0,.12) }
+    .hl-window.organizer .da .btn { min-height: 44px }
+    .hl-window.organizer .finished { flex-direction: column-reverse }
+    .hl-window.my-code .da { padding-top: 0 }
+    .hl-window.my-code .da .btn:first-child { margin-right: 0 }
+    .hl-account .snack { left: 16px; right: 16px; bottom: 16px }
+}
+.account-header .MuiTypography-root, .account-header .MuiAvatar-root { font-family: "Roboto Variable", Roboto, sans-serif }
+.account-header .MuiToolbar-root { min-height: 64px }
+@media (max-width: 899.98px) {
+    .account-header .MuiToolbar-root { min-height: 56px; padding-inline: 16px }
+}

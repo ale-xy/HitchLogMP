@@ -18,6 +18,8 @@ internal data class OrganizerForm(
     val input: String = "",
     val owner: InviteCodeOwner? = null,
     val busy: Boolean = false,
+    val assigning: Boolean = false,
+    val grantedName: String? = null,
     val message: String? = null,
 )
 
@@ -44,30 +46,34 @@ internal class OrganizerStore(
         current.copy(owner = result.data, message = if (result.data == null) Strings.codeUnknown else null)
     }
 
-    fun confirm() = runAction { current ->
+    fun confirm() = runAction(assigning = true) { current ->
         val owner = current.owner ?: return@runAction current
         assign(requireNotNull(InviteCode.normalize(current.input)), owner.uid)
-        OrganizerForm(message = Strings.organizerGranted)
+        OrganizerForm(message = Strings.organizerGranted, grantedName = owner.displayName.trim())
     }
 
-    fun issue(replace: Boolean) = runAction { current ->
-        val operation = if (replace) profiles.reissueInviteCode() else profiles.ensureInviteCode()
-        check(operation.first { it !is Response.Loading } is Response.Success)
-        current.copy(message = null)
-    }
-
-    private fun runAction(action: suspend (OrganizerForm) -> OrganizerForm) {
+    private fun runAction(
+        assigning: Boolean = false,
+        action: suspend (OrganizerForm) -> OrganizerForm,
+    ) {
         val current = form.value
         if (current.busy) return
-        form.value = current.copy(busy = true, message = null)
+        form.value = current.copy(busy = true, assigning = assigning, message = null)
         scope.launch {
             form.value = try {
                 action(current)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
-                // A rejected Firebase JS promise can contain a native Error, not a Kotlin Exception.
-                OrganizerForm(current.input, message = Strings.accountFailure)
+            } catch (e: Throwable) {
+                // A network failure allows retry. Stale codes must be looked up again.
+                val code = e.asDynamic().code as? String
+                if (assigning && (code == "functions/unavailable" || code == "functions/deadline-exceeded")) {
+                    current.copy(message = Strings.accountFailure)
+                } else {
+                    val message = if (code == "functions/failed-precondition") Strings.codeUnknown
+                    else if (assigning) Strings.accountFailure else Strings.checkNetwork
+                    OrganizerForm(current.input, message = message)
+                }
             }
         }
     }

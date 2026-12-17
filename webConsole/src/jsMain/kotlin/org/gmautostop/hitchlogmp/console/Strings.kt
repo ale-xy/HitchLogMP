@@ -17,20 +17,49 @@ import org.gmautostop.hitchlogmp.domain.model.race.RacePhase
  */
 object Strings {
     const val myRaceCode = "Мой код для гонок"
-    const val codeHelp = "Передайте код действующему организатору. После назначения консоль откроется автоматически."
-    const val issueCode = "Получить код"
-    const val replaceCode = "Перевыпустить код"
-    const val replaceWarning = "Старый код перестанет действовать. Перевыпустить?"
+    const val codeHelp = "Передай код действующему организатору. После назначения консоль откроется автоматически."
+    const val sendCode = "Отправь этот код организатору, когда тебя нужно добавить в гонку или назначить организатором."
+    const val creatingCode = "Создаём код…"
+    const val copyCode = "Скопировать код"
+    const val newCode = "Новый код"
+    const val replaceCode = "Перевыпустить"
+    const val replaceTitle = "Перевыпустить код?"
+    const val replaceWarning = "Старый код перестанет работать. Доступ и роли, которые тебе уже выданы, останутся."
+    const val codeFailed = "Не удалось получить код"
+    const val checkNetwork = "Проверь подключение к интернету и попробуй ещё раз."
+    const val retry = "Повторить"
+    const val copyFailed = "Скопируй код вручную."
+    const val codeCopied = "Код скопирован"
+    val codeSteps = listOf(
+        "Скопируй код и отправь его действующему организатору — в мессенджере или как удобно.",
+        "Организатор введёт код в консоли и назначит тебя организатором или арбитром гонки.",
+        "Консоль откроется сама, страницу перезагружать не нужно.",
+    )
+    val shortCodeSteps = listOf(
+        "Скопируй код и отправь его действующему организатору.",
+        "Он назначит тебя организатором или арбитром гонки.",
+        "Консоль откроется сама.",
+    )
+    const val accessGranted = "Доступ получен"
+    const val openingConsole = "Открываем консоль…"
+    const val grantedOrganizer = "Тебя назначили организатором. Открываем консоль…"
+    const val organizerRole = "Организатор"
     const val addOrganizer = "Добавить организатора"
-    const val codeUnknown = "Код не найден. Проверьте ввод."
-    const val accountFailure = "Не удалось выполнить операцию. Проверьте подключение и повторите попытку."
+    const val organizerInstruction = "Попроси человека войти в консоль и прислать тебе его код: он на странице «Нет доступа» и в меню аккаунта."
+    const val codeUnknown = "Код не найден. Сверь его с владельцем."
+    const val accountFailure = "Не удалось назначить организатора. Проверь подключение к интернету и повтори."
     const val organizerGranted = "Роль организатора выдана."
-    const val confirmOrganizer = "Выдать глобальную роль организатора"
-    const val organizerPower = "Аккаунт сможет создавать гонки и назначать других организаторов."
-    const val unnamedOwner = "Имя не указано. Сверьте код с владельцем."
+    const val confirmOrganizer = "Назначить организатором"
+    const val assigning = "Назначаем…"
+    const val organizerPower = "Организатор создаёт гонки и назначает других организаторов. Хроники он видит только в тех гонках, где он арбитр."
+    const val unnamedOwner = "Имя не указано"
+    const val noNameWarning = "У аккаунта не указано имя, поэтому убедиться, что это тот человек, нельзя. Сверь код с владельцем, прежде чем назначать."
+    const val accountFound = "Аккаунт найден по коду"
     const val targetCode = "Код аккаунта"
-    const val copyFailed = "Скопируйте код вручную."
-    const val codeCopied = "Код скопирован."
+    fun newOrganizer(name: String) = if (name.isBlank()) organizerGranted else "$name теперь организатор"
+    const val organizerResult = "Консоль откроется у него сама, перезагружать страницу не нужно. Он сможет создавать гонки и назначать других организаторов."
+    const val addAnother = "Добавить ещё"
+    const val done = "Готово"
     fun countWord(value: Int, one: String, few: String, many: String): String {
         val mod100 = value % 100
         return when {
@@ -107,7 +136,7 @@ object Strings {
     // No access (design: NoAccess)
     const val noAccessTitle = "Нет доступа"
     const val noAccessText = "Консоль открыта только организаторам и арбитрам гонок."
-    fun signedInAs(who: String) = "Вы вошли как $who"
+    fun signedInAs(who: String) = "Ты вошёл как $who"
 
     // Race list (design: Main, RacesEmpty, m-Races)
     const val racesTitle = "Гонки"

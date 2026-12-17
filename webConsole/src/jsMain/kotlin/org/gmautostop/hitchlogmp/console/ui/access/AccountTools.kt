@@ -1,119 +1,170 @@
 package org.gmautostop.hitchlogmp.console.ui.access
 
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancel
-import mui.material.Button
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import mui.material.ButtonBase
+import mui.material.Dialog
 import mui.material.Typography
+import mui.system.sx
 import org.gmautostop.hitchlogmp.console.Strings
-import org.gmautostop.hitchlogmp.console.access.OrganizerStore
 import org.gmautostop.hitchlogmp.console.di.inject
 import org.gmautostop.hitchlogmp.console.session.ConsoleAuth
 import org.gmautostop.hitchlogmp.console.session.SessionState
 import org.gmautostop.hitchlogmp.console.session.SessionStore
-import org.gmautostop.hitchlogmp.console.ui.StoreTextField
-import org.gmautostop.hitchlogmp.console.ui.onTextChange
+import org.gmautostop.hitchlogmp.console.ui.UserAvatar
 import org.gmautostop.hitchlogmp.console.ui.useFlow
 import org.gmautostop.hitchlogmp.console.ui.useStateFlow
-import org.gmautostop.hitchlogmp.domain.logic.InviteCode
 import org.gmautostop.hitchlogmp.domain.model.race.UserProfile
 import org.gmautostop.hitchlogmp.domain.repository.ProfileRepository
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.gmautostop.hitchlogmp.domain.repository.RoleRepository
+import react.ChildrenBuilder
 import react.FC
-import react.ReactNode
-import react.useEffect
-import react.useMemo
+import react.Props
+import react.dom.html.ReactHTML.button
+import react.dom.html.ReactHTML.div
+import react.dom.html.ReactHTML.hr
+import react.dom.html.ReactHTML.span
 import react.useState
+import web.cssom.AlignItems
+import web.cssom.ClassName
+import web.cssom.Color
+import web.cssom.Display
+import web.cssom.px
 
-internal val AccountTools = FC {
+internal data class AccountLabel(val name: String?, val email: String?)
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+internal fun useAccount(): AccountLabel {
     val session = useStateFlow(inject<SessionStore>().state) as? SessionState.SignedIn
-    val repositoryUid = useFlow<String?>(Unit, null) { inject<ConsoleAuth>().repositoryUserIds }
-    if (session != null && session.userId == repositoryUid) {
-        AccountPanel { key = react.Key(session.userId) }
-    } else {
-        Typography { +Strings.loading }
+    val profile = useFlow<Response<UserProfile?>>(session?.userId, Response.Loading()) {
+        inject<ConsoleAuth>().repositoryUserIds.flatMapLatest { uid ->
+            if (uid != null && uid == session?.userId) inject<ProfileRepository>().observeProfile()
+            else flowOf(Response.Loading())
+        }
+    }
+    val name = (profile as? Response.Success)?.data?.displayName?.trim()?.ifEmpty { null }
+    return AccountLabel(name ?: session?.displayName?.takeIf { it.isNotBlank() }, session?.email)
+}
+
+internal fun ChildrenBuilder.action(
+    text: String,
+    classes: String = "btn",
+    glyph: AccountIcon? = null,
+    blocked: Boolean = false,
+    click: () -> Unit,
+) {
+    button {
+        className = ClassName(classes)
+        disabled = blocked
+        onClick = { click() }
+        if (glyph != null) icon(glyph, if (classes == "mi") 24 else 18)
+        +text
     }
 }
 
-private val AccountPanel = FC {
-    val profiles = inject<ProfileRepository>()
-    val scope = useMemo(Unit) { MainScope() }
-    useEffect(scope) {
-        try {
-            awaitCancellation()
-        } finally {
-            scope.cancel()
+internal fun ChildrenBuilder.accountDialog(
+    kind: String,
+    title: String,
+    close: () -> Unit,
+    body: ChildrenBuilder.() -> Unit,
+) {
+    Dialog {
+        open = true
+        className = ClassName("hl-window $kind")
+        ariaLabel = title
+        onClose = { _, _ -> close() }
+        div {
+            className = ClassName("hl-account panel")
+            body()
         }
     }
-    val store = useMemo(scope) { OrganizerStore(scope, profiles) }
-    val form = useStateFlow(store.form)
-    val (attempt, retry) = useState(0)
-    val profile = useFlow<Response<UserProfile?>>(attempt, Response.Loading()) { profiles.observeProfile() }
-    val role = useFlow<Response<Boolean>>(Unit, Response.Loading()) { inject<RoleRepository>().observeIsOrganizer() }
-    val code = (profile as? Response.Success)?.data?.inviteCode?.let(InviteCode::format)
-    val (copied, setCopied) = useState<String?>(null)
-    when {
-        profile is Response.Failure -> {
-            Typography { +Strings.accountFailure }
-            Button { onClick = { retry(attempt + 1) }; +Strings.issueCode }
-        }
-        profile is Response.Loading -> Typography { +Strings.loading }
-        code == null -> Button {
-            disabled = form.busy
-            onClick = { store.issue(false) }
-            +Strings.issueCode
-        }
-        else -> {
-            Typography { +code }
-            Button {
-                disabled = form.busy
-                onClick = {
-                    val clipboard = js("navigator.clipboard")
-                    if (clipboard == null) setCopied(Strings.copyFailed)
-                    else clipboard.writeText(code).then(
-                        { setCopied(Strings.codeCopied) }, { setCopied(Strings.copyFailed) },
-                    )
-                }
-                +Strings.copy
+}
+
+internal external interface AccountButtonProps : Props {
+    var userLabel: String
+    var showLabel: Boolean
+    var onSignOut: () -> Unit
+}
+
+private enum class Page { Menu, Code, Organizer }
+
+internal val AccountButton = FC<AccountButtonProps> { props ->
+    val (page, setPage) = useState<Page?>(null)
+    val session = useStateFlow(inject<SessionStore>().state) as? SessionState.SignedIn
+    val role = useFlow<Response<Boolean>>(session?.userId, Response.Loading()) {
+        inject<RoleRepository>().observeIsOrganizer()
+    }
+    val organizer = (role as? Response.Success)?.data == true
+    val close: () -> Unit = { setPage(null) }
+    ButtonBase {
+        ariaLabel = props.userLabel
+        onClick = { setPage(Page.Menu) }
+        sx {
+            display = Display.flex
+            alignItems = AlignItems.center
+            gap = 10.px
+            borderRadius = 16.px
+            color = Color("inherit")
+            if (page == Page.Menu && props.showLabel) {
+                asDynamic()["& .MuiAvatar-root"] = js("({boxShadow:'0 0 0 3px rgba(255,255,255,.4)'})")
             }
-            Button {
-                disabled = form.busy
-                onClick = {
-                    if (kotlinx.browser.window.confirm(Strings.replaceWarning)) {
-                        setCopied(null)
-                        store.issue(true)
+        }
+        if (props.showLabel) Typography {
+            sx { fontSize = 14.px }
+            +props.userLabel
+        }
+        UserAvatar { userLabel = props.userLabel }
+    }
+    when (page) {
+        Page.Menu -> accountDialog("account-menu", props.userLabel, close) {
+            div {
+                className = ClassName("menu")
+                div {
+                    className = ClassName("identity")
+                    span { className = ClassName("av yellow"); +props.userLabel.take(1).uppercase() }
+                    div {
+                        className = ClassName("details")
+                        span { +props.userLabel }
+                        session?.email?.takeIf { it != props.userLabel }?.let {
+                            span { className = ClassName("muted"); +it }
+                        }
+                        span {
+                            className = ClassName(if (organizer) "chipr org" else "chipr arb")
+                            +(if (organizer) Strings.organizerRole else Strings.columnArbiter)
+                        }
                     }
                 }
-                +Strings.replaceCode
-            }
-            copied?.let { Typography { +it } }
-        }
-    }
-    if ((role as? Response.Success)?.data == true) {
-        Typography { +Strings.addOrganizer }
-        StoreTextField {
-            label = ReactNode(Strings.targetCode)
-            value = form.input
-            disabled = form.busy
-            fullWidth = true
-            onTextChange(store::edit)
-        }
-        Button {
-            disabled = form.busy || form.input.isBlank()
-            onClick = { store.find() }
-            +Strings.find
-        }
-        form.owner?.let { owner ->
-            Typography { +owner.displayName.ifBlank { Strings.unnamedOwner } }
-            Typography { +Strings.organizerPower }
-            Button {
-                disabled = form.busy
-                onClick = { store.confirm() }
-                +Strings.confirmOrganizer
+                hr { className = ClassName("divider") }
+                action(Strings.myRaceCode, "mi", AccountIcon.Key) { setPage(Page.Code) }
+                if (organizer) action(Strings.addOrganizer, "mi", AccountIcon.Add) { setPage(Page.Organizer) }
+                hr { className = ClassName("divider") }
+                action(Strings.signOut, "mi", AccountIcon.Logout) { close(); props.onSignOut() }
             }
         }
+        Page.Code -> MyCodeDialog { onClose = close }
+        Page.Organizer -> if (organizer) OrganizerDialog { onClose = close }
+        null -> Unit
     }
-    if (form.busy) Typography { +Strings.loading }
-    form.message?.let { Typography { +it } }
+}
+
+internal external interface AccountDialogProps : Props {
+    var onClose: () -> Unit
+}
+
+internal fun ChildrenBuilder.panelTitle(title: String, desktop: Boolean, close: () -> Unit) {
+    if (desktop) {
+        react.dom.html.ReactHTML.h2 { className = ClassName("dt"); +title }
+    } else {
+        div {
+            className = ClassName("mobile-bar")
+            button {
+                className = ClassName("icb")
+                ariaLabel = Strings.close
+                onClick = { close() }
+                icon(AccountIcon.Close)
+            }
+            +title
+        }
+    }
 }
