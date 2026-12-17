@@ -10,7 +10,6 @@ import mui.material.DialogActions
 import mui.material.DialogContent
 import mui.material.DialogContentText
 import mui.material.DialogTitle
-import mui.material.TextField
 import mui.material.Typography
 import mui.system.sx
 import org.gmautostop.hitchlogmp.console.Strings
@@ -21,6 +20,7 @@ import org.gmautostop.hitchlogmp.console.races.RaceSettingsStore
 import org.gmautostop.hitchlogmp.console.races.SettingsDialog
 import org.gmautostop.hitchlogmp.console.races.initialsOf
 import org.gmautostop.hitchlogmp.console.ui.MobileDialogBar
+import org.gmautostop.hitchlogmp.console.ui.StoreTextField
 import org.gmautostop.hitchlogmp.console.ui.onTextChange
 import react.FC
 import react.Props
@@ -162,7 +162,7 @@ private val AddArbiterFields = FC<AddArbiterFieldsProps> { props ->
         }
         Box {
             sx { display = Display.flex; gap = 8.px; alignItems = AlignItems.flexStart }
-            TextField {
+            StoreTextField {
                 label = ReactNode(Strings.inviteCode)
                 placeholder = Strings.inviteCodePlaceholder
                 value = form.code
@@ -199,7 +199,7 @@ private val AddArbiterFields = FC<AddArbiterFieldsProps> { props ->
                 }
             }
             if (!form.alreadyArbiter) {
-                TextField {
+                StoreTextField {
                     label = ReactNode(Strings.arbiterContact)
                     value = form.contact
                     fullWidth = true

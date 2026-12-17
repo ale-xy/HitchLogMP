@@ -46,12 +46,17 @@ class RaceRecordEmulatorTest {
     @Test
     fun parallelOfflineWritesAndEditsKeepTheTwoAuthors() = raceEmulatorTest {
         val crew = linkedCrew()
+        // The organizer is only needed for setup. Its idle Firestore streams compete
+        // with both offline clients for Chrome's connections to the same emulator.
+        crew.organizer.firestore.disableNetwork()
         val logId = crew.leader.races.createRaceLog(storedRace(crew.raceId), crew.participant).success()
         val logPath = "logs/$logId"
         val recordsPath = "$logPath/records"
         val writers = listOf(crew.leader, crew.partner)
+        admin.disableNetwork()
         withOpenChronicles(writers, logId) {
             for (writer in writers) writer.firestore.disableNetwork()
+            admin.enableNetwork()
 
             // A queued write is visible locally before the server can acknowledge it.
             val creates = writers.mapIndexed { index, writer ->
@@ -74,15 +79,15 @@ class RaceRecordEmulatorTest {
             creates.forEach { assertFalse(it.isCompleted) }
             assertNull(admin.document(logPath).get(Source.SERVER).data<HitchLog>().lastRecordSync)
 
-            for (writer in writers) {
+            for ((index, writer) in writers.withIndex()) {
                 writer.firestore.enableNetwork()
+                creates[index].await()
                 waitForPendingWrites(writer.firestore.js).await()
                 val accepted = assertNotNull(admin.document(logPath).get(Source.SERVER).data<HitchLog>().lastRecordSync)
                 val acceptedRecord = admin.document("$recordsPath/${accepted.recordId}").get().data<FirestoreHitchLogRecord>()
                 assertEquals(writer.uid, acceptedRecord.authorUid)
                 assertEquals(acceptedRecord.serverCreatedAt, accepted.acceptedAt)
             }
-            creates.forEach { it.await() }
             val created = assertNotNull(admin.document(logPath).get(Source.SERVER).data<HitchLog>().lastRecordSync)
             val stored = admin.collection(recordsPath).get().documents.map { it.data<FirestoreHitchLogRecord>() }
             assertEquals(writers.map { it.uid }.toSet(), stored.map { it.authorUid }.toSet())
@@ -99,6 +104,8 @@ class RaceRecordEmulatorTest {
             val changes = listOf("Правка ведущего", "Правка ведомого")
             for (writer in writers) {
                 assertEquals(2, writer.firestore.collection(recordsPath).get(Source.SERVER).documents.size)
+                // A collection read does not guarantee that the parent log listener has caught up.
+                assertEquals(created, writer.firestore.document(logPath).get(Source.SERVER).data<HitchLog>().lastRecordSync)
                 writer.firestore.disableNetwork()
             }
             val edits = writers.mapIndexed { index, writer ->
@@ -115,8 +122,10 @@ class RaceRecordEmulatorTest {
             }
             assertEquals(created, admin.document(logPath).get(Source.SERVER).data<HitchLog>().lastRecordSync)
             edits.forEach { assertFalse(it.isCompleted) }
+            admin.disableNetwork()
             for (writer in writers) writer.firestore.enableNetwork()
             edits.forEach { it.await() }
+            admin.enableNetwork()
 
             val updated = admin.document(recordPath).get().data<FirestoreHitchLogRecord>()
             assertEquals(crew.leader.uid, updated.authorUid)
@@ -151,9 +160,11 @@ class RaceRecordEmulatorTest {
     @Test
     fun publicationRejectsQueuedEditAndLeavesHistoryUnchanged() = raceEmulatorTest {
         val crew = linkedCrew()
+        crew.organizer.firestore.disableNetwork()
         val logId = crew.leader.races.createRaceLog(storedRace(crew.raceId), crew.participant).success()
         crew.leader.records.addRecord(logId, record).success()
         waitForPendingWrites(crew.leader.firestore.js).await()
+        crew.leader.firestore.disableNetwork()
         val path = "logs/$logId/records"
         val accepted = assertNotNull(admin.document("logs/$logId").get(Source.SERVER).data<HitchLog>().lastRecordSync)
         val online = admin.collection(path).get(Source.SERVER).documents.single().data<FirestoreHitchLogRecord>()

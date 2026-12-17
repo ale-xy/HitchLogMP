@@ -22,7 +22,7 @@ races/{raceId}                     FirestoreRace (createdBy, arbiters, arbiterIn
 publicRaces/{raceId}               public page snapshot: race, legend, checkpoints, published list (no uids)
 ```
 - Logs: query by `userId`, order by `creationTime DESC`
-- Records: order by `timestamp ASC`
+- Records: order by `timestamp ASC`. Необязательные поля `checkpointCode`, `checkpointDescription`, `finishCondition`, `meetNumber`, `meetNames` и `marks[].crewNumber` хранят подписи на момент выбора. В `meetNames` публичные имена разделены переводом строки. Подписи сохраняются в версиях истории и серверном снимке публикации.
 
 ## Queries and access
 

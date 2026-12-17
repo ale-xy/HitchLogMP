@@ -1,5 +1,7 @@
 package org.gmautostop.hitchlogmp.ui.hitchlog
 
+import org.gmautostop.hitchlogmp.domain.model.selectionText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -71,7 +73,6 @@ fun RecordGroupCard(
     items: List<HitchLogRecord>,
     chronicleLocked: Boolean = false,
     chroniclesPublished: Boolean = false,
-    finishDescription: String? = null,
     checkpointsById: Map<String, Checkpoint> = emptyMap(),
     markCrewNumbers: Map<String, String> = emptyMap(),
     editRecord: (String) -> Unit,
@@ -94,7 +95,6 @@ fun RecordGroupCard(
                 isLast = idx == items.lastIndex,
                 locked = chroniclesPublished || (chronicleLocked && record.type != HitchLogRecordType.FINISH),
                 editableFinish = chronicleLocked && !chroniclesPublished && record.type == HitchLogRecordType.FINISH,
-                finishDescription = finishDescription,
                 checkpoint = if (record.type == HitchLogRecordType.CHECKPOINT) {
                     record.checkpointId?.let(checkpointsById::get)
                 } else null,
@@ -114,7 +114,6 @@ internal fun RecordItem(
     isLast: Boolean,
     locked: Boolean = false,
     editableFinish: Boolean = false,
-    finishDescription: String? = null,
     checkpoint: Checkpoint? = null,
     markCrewNumbers: Map<String, String> = emptyMap(),
     onClick: (() -> Unit)?,
@@ -123,8 +122,10 @@ internal fun RecordItem(
 ) {
     val recordTypeUi = record.type.toUi()
     val chipColors = recordChipColors(recordTypeUi.color, recordTypeUi.end)
-    val label = if (checkpoint == null) stringResource(record.type.toStringResource())
-    else stringResource(Res.string.race_checkpoint_title, checkpoint.code)
+    val checkpointCode = record.checkpointCode ?: checkpoint?.code
+    val label = if (record.type == HitchLogRecordType.CHECKPOINT && checkpointCode != null) {
+        stringResource(Res.string.race_checkpoint_title, checkpointCode)
+    } else stringResource(record.type.toStringResource())
     val duplicateColors = recordChipColors(RecordColor.YELLOW, end = false)
     val duplicateHighlight = if (isPossibleDuplicate) {
         Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
@@ -196,8 +197,12 @@ internal fun RecordItem(
                         }
                     }
                 }
-                val description = checkpoint?.description?.takeIf(String::isNotBlank)
-                    ?: finishDescription?.takeIf { record.type == HitchLogRecordType.FINISH && it.isNotBlank() }
+                val description = when (record.type) {
+                    HitchLogRecordType.MEET -> record.selectionText
+                    HitchLogRecordType.FINISH -> record.selectionText
+                    HitchLogRecordType.CHECKPOINT -> record.checkpointDescription.orEmpty()
+                    else -> ""
+                }.takeIf(String::isNotBlank)
                 if (description != null && description.trim() != record.text.trim()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
