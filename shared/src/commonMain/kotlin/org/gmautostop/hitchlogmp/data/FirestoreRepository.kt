@@ -300,6 +300,11 @@ internal class FirestoreRepository(
             checkpointId = snapshot.checkpointId,
             meetParticipantId = snapshot.meetParticipantId,
             meetRawNumber = snapshot.meetRawNumber,
+            checkpointCode = snapshot.checkpointCode,
+            checkpointDescription = snapshot.checkpointDescription,
+            finishCondition = snapshot.finishCondition,
+            meetNumber = snapshot.meetNumber,
+            meetNames = snapshot.meetNames,
             marks = snapshot.marks,
             authorUid = authorUid,
         )
@@ -373,6 +378,7 @@ internal class FirestoreRepository(
         private val editableRecordFields = arrayOf(
             "id", "timestamp", "type", "text", "deleted", "edited",
             "checkpointId", "meetParticipantId", "meetRawNumber", "marks", "lastHistoryId",
+            "checkpointCode", "checkpointDescription", "finishCondition", "meetNumber", "meetNames",
         )
     }
 }

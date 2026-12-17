@@ -56,8 +56,10 @@ import org.gmautostop.hitchlogmp.console.ui.CloseIcon
 import org.gmautostop.hitchlogmp.console.ui.CopyIcon
 import org.gmautostop.hitchlogmp.console.ui.PlusIcon
 import org.gmautostop.hitchlogmp.console.ui.RaceNavigation
+import org.gmautostop.hitchlogmp.console.ui.StoreTextField
 import org.gmautostop.hitchlogmp.console.ui.onTextChange
 import org.gmautostop.hitchlogmp.console.ui.useIsDesktop
+import org.gmautostop.hitchlogmp.console.ui.useDraftText
 import org.gmautostop.hitchlogmp.console.ui.useStateFlow
 import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
 import org.gmautostop.hitchlogmp.domain.model.race.Legend
@@ -844,6 +846,11 @@ internal external interface LegendEditFieldProps : Props {
 }
 
 internal val LegendEditField = FC<LegendEditFieldProps> { props ->
+    val (text, setText) = useDraftText(props.value)
+    fun edit(value: String) {
+        setText(value)
+        props.onChange(value)
+    }
     val (advanceDate, setAdvanceDate) = useState(false)
     val (pickerOpen, setPickerOpen) = useState(false)
     val calendarDraft = props.calendarDateDraft.orEmpty()
@@ -857,7 +864,7 @@ internal val LegendEditField = FC<LegendEditFieldProps> { props ->
         sx { display = Display.flex; alignItems = AlignItems.flexStart; gap = 4.px; width = 100.pct; position = Position.relative }
         TextField {
             label = ReactNode(props.label)
-            value = props.value
+            value = text
             onTextChange {
                 if (props.inputType == "manual-date") {
                     val input = document.activeElement?.unsafeCast<HTMLInputElement>()
@@ -865,7 +872,7 @@ internal val LegendEditField = FC<LegendEditFieldProps> { props ->
                     val caretDigitCount = it.take(input?.selectionStart ?: it.length).count(Char::isDigit)
                     val digits = it.filter(Char::isDigit).take(8)
                     val formatted = formatDateDigits(digits)
-                    props.onChange(formatted)
+                    edit(formatted)
                     val caret = caretDigitCount + (if (caretDigitCount >= 2) 1 else 0) + (if (caretDigitCount >= 4) 1 else 0)
                     if (digits.length == 8 && (oldDigitCount < 8 || '.' !in it)) setAdvanceDate(true)
                     window.requestAnimationFrame {
@@ -876,7 +883,7 @@ internal val LegendEditField = FC<LegendEditFieldProps> { props ->
                     val input = document.activeElement?.unsafeCast<HTMLInputElement>()
                     val caret = input?.selectionStart ?: it.length
                     val formatted = formatClockInput(it, caret)
-                    props.onChange(formatted)
+                    edit(formatted)
                     window.requestAnimationFrame {
                         if (input == null || input != document.activeElement || input.value != formatted) return@requestAnimationFrame
                         val colon = formatted.indexOf(':')
@@ -885,7 +892,7 @@ internal val LegendEditField = FC<LegendEditFieldProps> { props ->
                         val safeCaret = (if (advanceToMinutes) caret + 1 else caret).coerceAtMost(formatted.length)
                         input.setSelectionRange(safeCaret, safeCaret)
                     }
-                } else props.onChange(it)
+                } else edit(if (props.inputType == "digits") it.filter(Char::isDigit) else it)
             }
             fullWidth = props.fullWidth
             helperText = ReactNode(props.errorText ?: props.helperText.orEmpty())
@@ -895,7 +902,7 @@ internal val LegendEditField = FC<LegendEditFieldProps> { props ->
             rows = props.rows
             disabled = props.disabled ?: false
             placeholder = props.placeholder.orEmpty()
-            type = (props.inputType.orEmpty().ifEmpty { "text" }.let { if (it == "manual-date" || it == "duration-clock") "text" else it }).unsafeCast<InputType>()
+            type = (props.inputType.orEmpty().ifEmpty { "text" }.let { if (it == "manual-date" || it == "duration-clock" || it == "digits") "text" else it }).unsafeCast<InputType>()
             size = Size.small
             if (props.inputType == "duration-clock") asDynamic().inputProps = js("({ maxLength: 9, inputMode: 'numeric' })")
             if (props.inputType == "duration-clock") asDynamic().onKeyDown = { event: dynamic ->
@@ -1077,21 +1084,27 @@ private external interface CheckpointsEditorProps : Props {
 }
 
 private val CheckpointsEditor = FC<CheckpointsEditorProps> { props ->
-    val draft = props.store.state.value.draft
+    val state = props.store.state.value
+    val draft = state.draft
+    val errors = draft?.let(props.store::checkpointErrors).orEmpty().filterKeys { it in state.touchedFields }
     Box {
         sx { padding = if (props.desktop) "16px 20px 20px".unsafeCast<web.cssom.Padding>() else 16.px; display = Display.flex; flexDirection = FlexDirection.column; gap = 12.px }
         if (props.desktop) CheckpointEditorHeaders()
         props.items.filter { it.code != FINISH_CODE && it.id !in draft?.deletedCheckpointIds.orEmpty() }.forEach { cp -> CheckpointEditorRow {
             checkpoint = props.store.checkpointDraft(cp)
             draftKey = cp.id
+            codeError = errors["checkpointCode:${cp.id}"]
+            coordinateError = errors["checkpointCoordinates:${cp.id}"]
             key = Key(cp.id)
             store = props.store
             busy = props.busy
             desktop = props.desktop
         } }
-        draft?.checkpointDrafts?.filterKeys { it.startsWith("new-") }?.forEach { (key, cp) -> CheckpointEditorRow {
+        draft?.checkpointDrafts?.filterValues { it.id.isBlank() }?.forEach { (key, cp) -> CheckpointEditorRow {
             checkpoint = cp
             draftKey = key
+            codeError = errors["checkpointCode:$key"]
+            coordinateError = errors["checkpointCoordinates:$key"]
             this.key = Key(key)
             store = props.store
             busy = props.busy
@@ -1125,6 +1138,8 @@ private val CheckpointEditorHeaders = FC<Props> {
 private external interface CheckpointEditorRowProps : Props {
     var checkpoint: Checkpoint
     var draftKey: String
+    var codeError: String?
+    var coordinateError: String?
     var store: LegendStore
     var busy: Boolean
     var desktop: Boolean
@@ -1138,8 +1153,10 @@ private val CheckpointEditorRow = FC<CheckpointEditorRowProps> { props ->
     Box {
         sx { display = if (props.desktop) Display.grid else Display.flex; flexDirection = if (props.desktop) FlexDirection.row else FlexDirection.column; gridTemplateColumns = if (props.desktop) "72px minmax(0, 1fr) 185px 44px".unsafeCast<web.cssom.GridTemplateColumns>() else "none".unsafeCast<web.cssom.GridTemplateColumns>(); gap = 12.px; alignItems = AlignItems.start; paddingBottom = 8.px }
             Box { sx { display = Display.flex; flexDirection = FlexDirection.column; gap = 4.px; alignItems = AlignItems.stretch }
-                TextField {
+                StoreTextField {
                     value = code
+                    error = props.codeError != null
+                    asDynamic().onBlur = { _: dynamic -> props.store.touchField("checkpointCode:$draftKey") }
                     onTextChange { props.store.editCheckpointDraft(draftKey, props.checkpoint.copy(code = it)); props.store.markDirty(LegendSection.CHECKPOINTS) }
                     size = Size.small
                     sx { width = if (props.desktop) 72.px else 100.pct; textAlign = "center".unsafeCast<web.cssom.TextAlign>(); fontWeight = integer(700) }
@@ -1147,7 +1164,7 @@ private val CheckpointEditorRow = FC<CheckpointEditorRowProps> { props ->
             }
             Box {
                 sx { display = Display.flex; flexDirection = FlexDirection.column; gap = 4.px; minWidth = 0.px }
-                TextField {
+                StoreTextField {
                     value = description
                     onTextChange { props.store.editCheckpointDraft(draftKey, props.checkpoint.copy(description = it)); props.store.markDirty(LegendSection.CHECKPOINTS) }
                     size = Size.small
@@ -1156,15 +1173,12 @@ private val CheckpointEditorRow = FC<CheckpointEditorRowProps> { props ->
                     fullWidth = true
                 }
             }
-            TextField {
-                val coordinateErrorVisible = "checkpointCoordinates:$draftKey" in props.store.state.value.touchedFields || props.store.state.value.validationField == "checkpointCoordinates:$draftKey"
-                val coordinateInvalid = coordinates.isNotBlank() && parseCoordinates(coordinates) == null
+            StoreTextField {
                 value = coordinates
                 onTextChange { props.store.editCheckpointDraft(draftKey, props.checkpoint.copy(coordinates = it)); props.store.markDirty(LegendSection.CHECKPOINTS) }
                 size = Size.small
                 placeholder = Strings.legendCoordinateHint
-                error = coordinateErrorVisible && coordinateInvalid
-                helperText = ReactNode(if (coordinateErrorVisible && coordinateInvalid) Strings.legendFieldCoordinatesInvalid else " ")
+                error = props.coordinateError != null
                 asDynamic().onBlur = { _: dynamic -> props.store.touchField("checkpointCoordinates:$draftKey") }
                 sx { width = if (props.desktop) 185.px else 100.pct; fontFamily = "monospace".unsafeCast<web.cssom.FontFamily>(); fontSize = 13.px }
             }
@@ -1191,7 +1205,7 @@ private val ClosuresEditor = FC<ClosuresEditorProps> { props ->
         props.closures.forEachIndexed { index, closure ->
             Box {
                 sx { display = Display.flex; gap = 8.px; alignItems = AlignItems.center }
-                TextField {
+                StoreTextField {
                     value = closure
                     onTextChange { newVal ->
                         val newList = props.closures.toMutableList()
@@ -1225,7 +1239,7 @@ private val ClosuresEditor = FC<ClosuresEditorProps> { props ->
             sx { alignSelf = web.cssom.AlignSelf.flexStart }
             +Strings.legendClosure
         }
-        TextField {
+        StoreTextField {
             label = ReactNode(Strings.legendClosuresNote)
             value = props.closuresNote
             onTextChange { props.onClosuresNoteChange(it) }
@@ -1300,7 +1314,8 @@ private val RestEditor = FC<RestEditorProps> { props ->
         LegendEditField {
             label = Strings.legendRestParts
             value = props.restPartsText
-            onChange = { props.onRestPartsTextChange(it.filter(Char::isDigit)) }
+            inputType = "digits"
+            onChange = props.onRestPartsTextChange
             fullWidth = true
             disabled = props.restTimeText.toUiDurationMinutes() == 0
             helperText = " "

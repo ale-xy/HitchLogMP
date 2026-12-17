@@ -88,6 +88,7 @@ import org.jetbrains.compose.resources.stringResource
 private data class MarkDraft(
     val participantId: String?,
     val rawNumber: String?,
+    val crewNumber: String?,
     val dateText: String,
     val timeText: String,
     val restText: String,
@@ -96,6 +97,7 @@ private data class MarkDraft(
     constructor(mark: CheckpointMark) : this(
         mark.participantId,
         mark.rawNumber,
+        mark.crewNumber,
         mark.date?.let(dateFormat::format).orEmpty(),
         mark.time?.let(timeFormat::format).orEmpty(),
         mark.restUsed?.asMarkRest()?.padStart(5, '0').orEmpty(),
@@ -115,6 +117,7 @@ private data class MarkDraft(
     fun toMark(): CheckpointMark = CheckpointMark(
         participantId = participantId,
         rawNumber = rawNumber,
+        crewNumber = crewNumber,
         date = date,
         time = time,
         restUsed = restMinutes,
@@ -270,7 +273,7 @@ private fun MarkDraftCard(
     onChange: (MarkDraft) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val crewNumber = participants.firstOrNull { it.id == draft.participantId }?.raceNumber?.toString()
+    val crewNumber = draft.crewNumber ?: participants.firstOrNull { it.id == draft.participantId }?.raceNumber?.toString()
         ?: draft.rawNumber
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface),
@@ -292,7 +295,7 @@ private fun MarkDraftCard(
                 BasicTextField(
                     value = crewNumber.orEmpty(),
                     onValueChange = { number ->
-                        onChange(draft.copy(participantId = null, rawNumber = number.ifBlank { null }))
+                        onChange(draft.copy(participantId = null, rawNumber = number.ifBlank { null }, crewNumber = null))
                     },
                     modifier = Modifier.weight(1f).then(focus.modifier(index, MarkField.NUMBER))
                         .onFocusChanged { onParticipantMenu(it.isFocused) }
@@ -327,7 +330,10 @@ private fun MarkDraftCard(
                 chosenIds = chosenIds,
                 onDismiss = { onParticipantMenu(false) },
                 onSelect = { id, raw ->
-                    onChange(draft.copy(participantId = id, rawNumber = raw))
+                    if (id != draft.participantId || raw != draft.rawNumber) {
+                        val number = participants.firstOrNull { it.id == id }?.raceNumber?.toString()
+                        onChange(draft.copy(participantId = id, rawNumber = raw, crewNumber = number))
+                    }
                     onParticipantMenu(false)
                 },
             )

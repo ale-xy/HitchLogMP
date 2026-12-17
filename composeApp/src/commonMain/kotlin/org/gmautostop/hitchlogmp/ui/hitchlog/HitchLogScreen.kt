@@ -385,7 +385,6 @@ private fun HitchLog(
                                     items = items,
                                     chronicleLocked = chronicleLocked,
                                     chroniclesPublished = state.chroniclesPublished,
-                                    finishDescription = state.finishCheckpoint?.description,
                                     checkpointsById = state.checkpointsById,
                                     markCrewNumbers = state.markCrewNumbers,
                                     editRecord = editRecord,
