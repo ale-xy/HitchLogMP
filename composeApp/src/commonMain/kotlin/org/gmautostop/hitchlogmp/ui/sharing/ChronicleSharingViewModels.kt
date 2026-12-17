@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.gmautostop.hitchlogmp.data.RecentSharedChronicles
 import org.gmautostop.hitchlogmp.domain.logic.InviteCode
+import org.gmautostop.hitchlogmp.domain.repository.ChronicleViewer
 import org.gmautostop.hitchlogmp.domain.repository.ChronicleShareMode
 import org.gmautostop.hitchlogmp.domain.repository.ChronicleShareSettings
 import org.gmautostop.hitchlogmp.domain.repository.ChronicleSharingRepository
@@ -17,6 +18,8 @@ import org.gmautostop.hitchlogmp.domain.repository.SharedChronicleSummary
 
 internal data class ShareSettingsState(
     val settings: ChronicleShareSettings? = null,
+    val candidate: ChronicleViewer? = null,
+    val lookupFailed: Boolean = false,
     val code: String = "",
     val busy: Boolean = true,
     val failed: Boolean = false,
@@ -38,12 +41,36 @@ internal class ShareSettingsViewModel(
     fun changeMode(mode: ChronicleShareMode) = change { repository.setMode(logId, mode) }
 
     fun changeCode(code: String) {
-        if (code.length <= 16) state.update { it.copy(code = code, failed = false) }
+        if (!state.value.busy && code.length <= 16) {
+            state.update { it.copy(code = code, candidate = null, failed = false, lookupFailed = false) }
+        }
     }
 
-    fun addViewer() {
-        val code = InviteCode.normalize(state.value.code) ?: return
-        change(clearCode = true) { repository.addViewer(logId, code) }
+    fun findViewer() {
+        val current = state.value
+        if (current.busy || current.settings?.canShare != true) return
+        val code = InviteCode.normalize(current.code) ?: return
+        state.update { it.copy(busy = true, failed = false, lookupFailed = false) }
+        viewModelScope.launch {
+            try {
+                val viewer = repository.findViewer(logId, code)
+                state.update { it.copy(candidate = viewer, busy = false) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                state.update { it.copy(busy = false, lookupFailed = true) }
+            }
+        }
+    }
+
+    fun dismissCandidate() = state.update { it.copy(candidate = null) }
+
+    fun addViewer(canEdit: Boolean) {
+        val current = state.value
+        val candidate = current.candidate ?: return
+        val code = InviteCode.normalize(current.code) ?: return
+        if (canEdit && current.settings?.isRace != false) return
+        change(clearCode = true) { repository.addViewer(logId, code, candidate.uid, canEdit) }
     }
 
     fun removeViewer(uid: String) = change { repository.removeViewer(logId, uid) }
@@ -56,7 +83,7 @@ internal class ShareSettingsViewModel(
         request: suspend () -> ChronicleShareSettings,
     ) {
         if (state.value.busy && !allowWhileBusy) return
-        state.update { it.copy(busy = true, failed = false) }
+        state.update { it.copy(busy = true, failed = false, candidate = null, lookupFailed = false) }
         viewModelScope.launch {
             try {
                 val settings = request()
@@ -70,7 +97,9 @@ internal class ShareSettingsViewModel(
     }
 }
 
-internal data class SharedChronicleItem(val summary: SharedChronicleSummary, val token: String? = null)
+internal data class SharedChronicleItem(val summary: SharedChronicleSummary, val token: String? = null) {
+    val canEdit: Boolean get() = token == null && !summary.isRace && summary.canEdit
+}
 
 internal data class SharedListState(
     val entries: List<SharedChronicleItem> = emptyList(),
@@ -116,7 +145,9 @@ internal class SharedChronicleListViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                state.update { it.copy(busy = false, failed = true) }
+                state.update {
+                    if (reset) SharedListState(failed = true) else it.copy(busy = false, failed = true)
+                }
             }
         }
     }

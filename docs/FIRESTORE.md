@@ -29,7 +29,7 @@ publicRaces/{raceId}               public page snapshot: race, legend, checkpoin
 **Firebase:** Every query must be allowed by the rules as a whole: logs by `userId` / `memberUids array-contains` / `raceId` (arbiter); races by `createdBy` / `arbiters`; `publicRaces/{id}` — get without sign-in; collection group `members` by `uid == me` («Мои гонки»)
 
 **Firestore rules:** `firestore.rules` (tests in `firestore-tests/`, `rules.test.js` + `races.test.js`).
-Personal logs, records and history are owner-only (`userId`); race chronicles — members (`memberUids`) write, members + race arbiters read; records are soft-deleted, history is append-only.
+Personal logs belong to `userId`. Invited editors may get a specific personal log and read its records and history; race chronicles — members (`memberUids`) write, members + race arbiters read; records are soft-deleted, history is append-only.
 
 The optional `logs/{logId}.lastRecordSync` contains `acceptedAt` (a server timestamp) and the record and history IDs. An updated client writes it together with the record and the new history entry in one batch. Rules check `request.time`, that the record's `lastHistoryId` changed to the marker's history ID, and that the linked history entry is new. This link distinguishes even concurrent writes whose record content is identical. The timestamp exists only on the log; reads and metadata updates do not advance it. A pending timestamp is read using the previous accepted value, if any.
 
@@ -44,8 +44,13 @@ Published chronicle snapshots and their directory (`publicChronicleDirectory/cur
 `chronicleSharing` mediates all share operations. The callable checks source ownership/active crew membership for race owners on
 management writes and checks both the current grant and race end on reads. A named viewer uses their signed-in UID.
 A link reader supplies the token without signing in. Switching away from link mode deletes its token in the same
-transaction. Changing a log's source context invalidates its old settings. Customers never read these collections
-or source records through sharing Rules. The callable returns an allowlisted timeline of active records.
+transaction. Changing a log's source context invalidates its old settings. Clients cannot read the grant or token collections.
+Read-only viewers receive active records through the callable. Named editors use the original record editor.
+Rules check editorUids against the current owner, creation time, personal scope and sharingResetAt.
+Editor writes require a fresh history entry, attribution and a sync marker in the same batch.
+Only the owner may change settings or attach a log. Attachment sets sharingResetAt to server time.
+An old client cannot attach a log with editors until their access is revoked. Keep the marker on return
+to personal status so old grants cannot reactivate. Deploy #68 and #69 before enabling the new client.
 
 CI deploys rules and indexes to dev on pushes to `develop`. For manual rules deployment, verify in dev first: `firebase deploy --only firestore:rules --project dev`, then `--project prod` (aliases in `.firebaserc`; the default project is dev).
 `scripts/firebase-setup/setup.sh --env prod|dev --check --only rules` shows whether the deployed rules match the file.

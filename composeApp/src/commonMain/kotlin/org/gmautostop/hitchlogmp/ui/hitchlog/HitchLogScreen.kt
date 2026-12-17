@@ -110,6 +110,7 @@ fun HitchLogScreen(
     navigateToLogHistory: () -> Unit,
     onOpenRace: (String) -> Unit = {},
     currentUserUid: String? = null,
+    sharedEditor: Boolean = false,
     onOpenSharing: () -> Unit = {},
 ) {
     val state: ViewState<HitchLogState> by viewModel.state.collectAsStateWithLifecycle()
@@ -137,13 +138,17 @@ fun HitchLogScreen(
 
     when (state) {
         is ViewState.Loading -> HLLoadingState()
-        is ViewState.Error   -> Error((state as ViewState.Error).error.displayMessage)
+        is ViewState.Error -> if (sharedEditor) {
+            LaunchedEffect(Unit) { navigateUp() }
+        } else {
+            Error((state as ViewState.Error).error.displayMessage)
+        }
         is ViewState.Show    -> {
             val hitchLogState = (state as ViewState.Show<HitchLogState>).value
             HitchLog(
                 state = hitchLogState,
                 navigateUp = navigateUp,
-                editLog = editLog,
+                editLog = editLog.takeUnless { sharedEditor },
                 createRecord = createRecord,
                 editRecord = editRecord,
                 navigateToLogHistory = navigateToLogHistory,
@@ -164,7 +169,7 @@ fun HitchLogScreen(
 private fun HitchLog(
     state: HitchLogState,
     navigateUp: () -> Unit,
-    editLog: (logId: String) -> Unit,
+    editLog: ((logId: String) -> Unit)?,
     createRecord: (HitchLogRecordType) -> Unit,
     editRecord: (id: String) -> Unit,
     navigateToLogHistory: () -> Unit,
@@ -377,7 +382,7 @@ private fun HitchLog(
                                 team = if (isRace) state.raceCrew else state.team,
                                 comment = state.comment,
                                 color = state.color,
-                                onEdit = { editLog(state.logId) }
+                                onEdit = editLog?.let { edit -> { edit(state.logId) } }
                             )
                         }
                         if (isEmpty) item(key = "empty") {
@@ -517,7 +522,7 @@ private fun ChroniclePropertiesSection(
     team: String?,
     comment: String?,
     color: LogColor,
-    onEdit: () -> Unit
+    onEdit: (() -> Unit)?
 ) {
     val cardShape = RoundedCornerShape(12.dp)
     Row(
@@ -550,7 +555,7 @@ private fun ChroniclePropertiesSection(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = onEdit) {
+                if (onEdit != null) IconButton(onClick = onEdit) {
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = stringResource(Res.string.edit_chronicle),

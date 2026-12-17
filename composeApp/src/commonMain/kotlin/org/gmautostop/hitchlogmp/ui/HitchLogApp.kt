@@ -16,7 +16,10 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import org.gmautostop.hitchlogmp.domain.repository.Repository
+import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.gmautostop.hitchlogmp.data.AuthService
 import org.gmautostop.hitchlogmp.data.FirestoreSyncTracker
 import org.gmautostop.hitchlogmp.data.LastOpenedLogPreferences
@@ -180,7 +183,11 @@ fun HitchLogApp(navController: NavHostController, initialShareToken: String? = n
                                 koinViewModel<SharedChronicleListViewModel>(key = uid) { parametersOf(uid) }
                             },
                             openShared = { entry ->
-                                navController.navigate(Screen.SharedChronicle(entry.summary.logId, entry.token.orEmpty()))
+                                if (entry.canEdit) {
+                                    navController.navigate(Screen.Log(entry.summary.logId, sharedEditor = true))
+                                } else {
+                                    navController.navigate(Screen.SharedChronicle(entry.summary.logId, entry.token.orEmpty()))
+                                }
                             },
                         )
                     }
@@ -248,22 +255,27 @@ fun HitchLogApp(navController: NavHostController, initialShareToken: String? = n
                     val hitchLog: Screen.Log = backStackEntry.toRoute()
                     val lastOpenedLogPreferences = koinInject<LastOpenedLogPreferences>()
                     LaunchedEffect(hitchLog.logId) {
-                        lastOpenedLogPreferences.save(hitchLog.logId)
+                        if (!hitchLog.sharedEditor) lastOpenedLogPreferences.save(hitchLog.logId)
                     }
                     HitchLogScreen(
                         viewModel = koinViewModel<HitchLogViewModel> { parametersOf(hitchLog.logId) },
                         navigateUp = { navController.navigateUp() },
                         editLog = { logId -> navController.navigate(Screen.EditLog(logId)) },
                         createRecord = { type ->
-                            navController.navigate(Screen.EditRecord(logId = hitchLog.logId, recordType = type.name))
+                            navController.navigate(
+                                Screen.EditRecord(hitchLog.logId, recordType = type.name, sharedEditor = hitchLog.sharedEditor)
+                            )
                         },
                         editRecord = { id ->
-                            navController.navigate(Screen.EditRecord(logId = hitchLog.logId, recordId = id))
+                            navController.navigate(
+                                Screen.EditRecord(hitchLog.logId, recordId = id, sharedEditor = hitchLog.sharedEditor)
+                            )
                         },
                         navigateToLogHistory = {
                             navController.navigate(Screen.LogHistory(hitchLog.logId))
                         },
                         onOpenRace = { raceId -> navController.navigate(Screen.Race(raceId)) },
+                        sharedEditor = hitchLog.sharedEditor,
                         currentUserUid = currentUser?.id,
                         onOpenSharing = { navController.navigate(Screen.ShareSettings(hitchLog.logId)) }
                     )
@@ -295,6 +307,15 @@ fun HitchLogApp(navController: NavHostController, initialShareToken: String? = n
                 }
                 composable<Screen.EditRecord> { backStackEntry ->
                     val editRecord: Screen.EditRecord = backStackEntry.toRoute()
+                    if (editRecord.sharedEditor) {
+                        val repository = koinInject<Repository>()
+                        LaunchedEffect(backStackEntry) {
+                            val failure = repository.getLog(editRecord.logId).firstOrNull { it is Response.Failure }
+                            if (failure != null && navController.currentBackStackEntry == backStackEntry) {
+                                navController.popBackStack()
+                            }
+                        }
+                    }
                     EditRecordScreen(
                         koinViewModel<EditRecordViewModel> {
                             parametersOf(

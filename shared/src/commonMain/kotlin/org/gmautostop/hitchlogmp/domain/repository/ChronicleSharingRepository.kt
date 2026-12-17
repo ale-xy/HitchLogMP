@@ -9,7 +9,7 @@ import org.gmautostop.hitchlogmp.domain.model.race.displayNumberFromName
 enum class ChronicleShareMode { PRIVATE, USERS, LINK }
 
 @Serializable
-data class ChronicleViewer(val uid: String, val displayName: String)
+data class ChronicleViewer(val uid: String, val displayName: String, val canEdit: Boolean = false)
 
 @Serializable
 data class ChronicleShareSettings(
@@ -29,6 +29,7 @@ data class SharedChronicleSummary(
     val creationTime: Long?,
     val isRace: Boolean,
     val raceName: String = "",
+    val canEdit: Boolean = false,
 ) {
     val raceNumber: Int? get() = displayNumberFromName(raceName)
 }
@@ -63,7 +64,8 @@ data class SharedChronicle(
 interface ChronicleSharingRepository {
     suspend fun settings(logId: String): ChronicleShareSettings
     suspend fun setMode(logId: String, mode: ChronicleShareMode): ChronicleShareSettings
-    suspend fun addViewer(logId: String, code: String): ChronicleShareSettings
+    suspend fun findViewer(logId: String, code: String): ChronicleViewer
+    suspend fun addViewer(logId: String, code: String, viewerUid: String, canEdit: Boolean): ChronicleShareSettings
     suspend fun removeViewer(logId: String, uid: String): ChronicleShareSettings
     suspend fun list(after: String? = null): SharedChroniclePage
     suspend fun readForViewer(logId: String): SharedChronicle

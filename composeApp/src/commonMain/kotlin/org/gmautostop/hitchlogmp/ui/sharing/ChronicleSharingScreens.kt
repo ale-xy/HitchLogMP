@@ -24,7 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Schedule
@@ -74,7 +77,11 @@ import org.gmautostop.hitchlogmp.ui.hitchlog.RecordItem
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Instant
 import hitchlogmp.composeapp.generated.resources.share_access_title
-import hitchlogmp.composeapp.generated.resources.share_add
+import hitchlogmp.composeapp.generated.resources.share_find
+import hitchlogmp.composeapp.generated.resources.share_lookup_failed
+import hitchlogmp.composeapp.generated.resources.share_grant_read
+import hitchlogmp.composeapp.generated.resources.share_grant_edit
+import hitchlogmp.composeapp.generated.resources.share_editing
 import hitchlogmp.composeapp.generated.resources.share_add_by_code
 import hitchlogmp.composeapp.generated.resources.share_close
 import hitchlogmp.composeapp.generated.resources.share_code_hint
@@ -141,15 +148,14 @@ internal fun ShareSettingsScreen(viewModel: ShareSettingsViewModel, onClose: () 
                     settings.mode == ChronicleShareMode.USERS, settings.canShare && !state.busy) {
                     viewModel.changeMode(ChronicleShareMode.USERS)
                 }
+                if (settings.mode == ChronicleShareMode.USERS) ShareViewers(state, viewModel)
                 ShareModeRow(Icons.Default.Link, stringResource(Res.string.share_link),
                     stringResource(Res.string.share_link_access),
                     settings.mode == ChronicleShareMode.LINK, settings.canShare && !state.busy) {
                     viewModel.changeMode(ChronicleShareMode.LINK)
                 }
-                when (settings.mode) {
-                    ChronicleShareMode.PRIVATE -> Unit
-                    ChronicleShareMode.USERS -> ShareViewers(state, viewModel)
-                    ChronicleShareMode.LINK -> settings.linkToken?.let { ShareLinkPanel(viewModel.linkUrl(it), it) }
+                if (settings.mode == ChronicleShareMode.LINK) {
+                    settings.linkToken?.let { ShareLinkPanel(viewModel.linkUrl(it), it) }
                 }
                 if (state.failed) {
                     Text(
@@ -208,6 +214,25 @@ private fun ShareModeRow(
 
 @Composable
 private fun ShareViewers(state: ShareSettingsState, viewModel: ShareSettingsViewModel) {
+    val settings = state.settings ?: return
+    state.candidate?.let { viewer ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissCandidate,
+            title = { Text(viewer.displayName) },
+            confirmButton = {
+                TextButton(onClick = { viewModel.addViewer(false) }) {
+                    Text(stringResource(Res.string.share_grant_read))
+                }
+            },
+            dismissButton = {
+                if (!settings.isRace) {
+                    TextButton(onClick = { viewModel.addViewer(true) }) {
+                        Text(stringResource(Res.string.share_grant_edit))
+                    }
+                }
+            },
+        )
+    }
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(Res.string.share_add_by_code).uppercase(), style = MaterialTheme.typography.labelMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -217,12 +242,16 @@ private fun ShareViewers(state: ShareSettingsState, viewModel: ShareSettingsView
                 placeholder = { Text(stringResource(Res.string.share_code_placeholder)) },
             )
             Button(
-                onClick = viewModel::addViewer, enabled = !state.busy && InviteCode.normalize(state.code) != null,
+                onClick = viewModel::findViewer,
+                enabled = settings.canShare && !state.busy && InviteCode.normalize(state.code) != null,
                 modifier = Modifier.height(56.dp),
-            ) { Text(stringResource(Res.string.share_add)) }
+            ) { Text(stringResource(Res.string.share_find)) }
         }
         Text(stringResource(Res.string.share_code_hint), style = MaterialTheme.typography.bodySmall)
-        val viewers = state.settings?.viewers.orEmpty()
+        if (state.lookupFailed) {
+            Text(stringResource(Res.string.share_lookup_failed), color = MaterialTheme.colorScheme.error)
+        }
+        val viewers = settings.viewers
         if (viewers.isNotEmpty()) {
             Text(stringResource(Res.string.share_viewers).uppercase(), style = MaterialTheme.typography.labelMedium)
             Column(
@@ -236,6 +265,7 @@ private fun ShareViewers(state: ShareSettingsState, viewModel: ShareSettingsView
                     ) {
                         ViewerInitials(viewer.displayName)
                         Text(viewer.displayName, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        AccessIcon(viewer.canEdit)
                         IconButton(onClick = { viewModel.removeViewer(viewer.uid) }, enabled = !state.busy) {
                             Icon(Icons.Default.Close, contentDescription = stringResource(Res.string.share_remove_viewer))
                         }
@@ -322,6 +352,16 @@ internal fun SharedChronicleCards(viewModel: SharedChronicleListViewModel, onOpe
 }
 
 @Composable
+private fun AccessIcon(canEdit: Boolean, modifier: Modifier = Modifier) {
+    Icon(
+        if (canEdit) Icons.Default.Edit else Icons.Default.Visibility,
+        contentDescription = stringResource(if (canEdit) Res.string.share_editing else Res.string.share_view),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier,
+    )
+}
+
+@Composable
 private fun SharedChronicleCard(entry: SharedChronicleItem, onOpen: (SharedChronicleItem) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
@@ -332,8 +372,8 @@ private fun SharedChronicleCard(entry: SharedChronicleItem, onOpen: (SharedChron
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Icon(
-            Icons.Default.Visibility, contentDescription = null, tint = colors.onSurfaceVariant,
+        AccessIcon(
+            entry.canEdit,
             modifier = Modifier.size(40.dp).clip(CircleShape).background(colors.surfaceVariant).padding(9.dp),
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

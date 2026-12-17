@@ -9,6 +9,7 @@ import org.gmautostop.hitchlogmp.FirebasePublicConfig
 import org.gmautostop.hitchlogmp.domain.repository.ChronicleShareMode
 import org.gmautostop.hitchlogmp.domain.repository.ChronicleShareSettings
 import org.gmautostop.hitchlogmp.domain.repository.ChronicleSharingRepository
+import org.gmautostop.hitchlogmp.domain.repository.ChronicleViewer
 import org.gmautostop.hitchlogmp.domain.repository.SharedChronicle
 import org.gmautostop.hitchlogmp.domain.repository.SharedChroniclePage
 import org.gmautostop.hitchlogmp.domain.repository.SharedChronicleSummary
@@ -22,6 +23,7 @@ private data class SharingRequest(
     val viewerUid: String? = null,
     val token: String? = null,
     val after: String? = null,
+    val canEdit: Boolean? = null,
 )
 
 internal class FirebaseChronicleSharingRepository(
@@ -34,8 +36,16 @@ internal class FirebaseChronicleSharingRepository(
     override suspend fun setMode(logId: String, mode: ChronicleShareMode): ChronicleShareSettings =
         request(SharingRequest("setMode", logId, mode = mode))
 
-    override suspend fun addViewer(logId: String, code: String): ChronicleShareSettings =
-        request(SharingRequest("addViewer", logId, code = code))
+    override suspend fun findViewer(logId: String, code: String): ChronicleViewer =
+        request(SharingRequest("findViewer", logId, code = code))
+
+    override suspend fun addViewer(
+        logId: String,
+        code: String,
+        viewerUid: String,
+        canEdit: Boolean,
+    ): ChronicleShareSettings =
+        request(SharingRequest("addViewer", logId, code = code, viewerUid = viewerUid, canEdit = canEdit))
 
     override suspend fun removeViewer(logId: String, uid: String): ChronicleShareSettings =
         request(SharingRequest("removeViewer", logId, viewerUid = uid))

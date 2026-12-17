@@ -180,12 +180,16 @@ internal class FirestoreRepository(
         stored.toHitchLogRecord(logTimeZone(logId))
     }
 
+    // Invited editors, like crew members, need attribution and server acknowledgement.
+    private fun HitchLog?.recordAuthor(uid: String): String? =
+        uid.takeIf { this != null && (isRaceLog || userId != uid) }
+
     override fun addRecord(logId: String, record: HitchLogRecord) = flows.repositoryFlow(isWrite = true) {
         val userId = flows.requireAuth()
         val id = Uuid.random().toString()
         val log = cachedLog(logId)
         val timeZone = timeZoneOrDevice(log?.timeZone)
-        val authorUid = userId.takeIf { log?.isRaceLog == true }
+        val authorUid = log.recordAuthor(userId)
 
         val firestoreRecord = FirestoreHitchLogRecord(
             record,
@@ -206,7 +210,7 @@ internal class FirestoreRepository(
         val existing = logRecordsRef(logId).document(record.id).get(Source.CACHE).data<FirestoreHitchLogRecord>()
         val log = cachedLog(logId)
         val timeZone = timeZoneOrDevice(log?.timeZone)
-        val authorUid = userId.takeIf { log?.isRaceLog == true }
+        val authorUid = log.recordAuthor(userId)
 
         // The edit form only carries HH:mm, so compare at minute precision and keep the
         // stored timestamp (including its ordering seconds) if the minute didn't change.
@@ -225,7 +229,7 @@ internal class FirestoreRepository(
 
     override fun deleteRecord(logId: String, record: HitchLogRecord) = flows.repositoryFlow(isWrite = true) {
         val userId = flows.requireAuth()
-        val authorUid = userId.takeIf { cachedLog(logId)?.isRaceLog == true }
+        val authorUid = cachedLog(logId).recordAuthor(userId)
         val existing = logRecordsRef(logId).document(record.id).get(Source.CACHE).data<FirestoreHitchLogRecord>()
 
         writeRecordChange(logId, existing.copy(id = record.id), ChangeType.DELETE, authorUid) { ref, historyId ->

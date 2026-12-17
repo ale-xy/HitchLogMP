@@ -462,7 +462,11 @@
     <string name="share_send">Поделиться</string>
     <string name="share_link_help">Смотреть можно без входа в приложение. Редактировать хронику по ссылке нельзя.</string>
     <string name="share_add_by_code">Добавить по коду</string>
-    <string name="share_add">Добавить</string>
+    <string name="share_find">Найти</string>
+    <string name="share_lookup_failed">Не удалось найти человека. Проверьте код и повторите поиск.</string>
+    <string name="share_grant_read">Читать</string>
+    <string name="share_grant_edit">Редактировать</string>
+    <string name="share_editing">Редактирование</string>
     <string name="share_code_placeholder">XXXX-XXXX</string>
     <string name="share_code_hint">Код человека — из его профиля, как «Мой код для гонок»</string>
     <string name="share_viewers">Видят хронику</string>
