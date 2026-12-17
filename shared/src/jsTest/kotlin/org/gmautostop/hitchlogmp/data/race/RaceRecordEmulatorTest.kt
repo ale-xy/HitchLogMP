@@ -5,9 +5,11 @@ import dev.gitlive.firebase.firestore.Source
 import dev.gitlive.firebase.firestore.Timestamp
 import dev.gitlive.firebase.firestore.js
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.await
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
@@ -19,9 +21,11 @@ import org.gmautostop.hitchlogmp.domain.model.CheckpointMark
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.loadTimeZoneDatabase
+import kotlin.time.Clock
 import org.gmautostop.hitchlogmp.toInstant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -49,15 +53,13 @@ class RaceRecordEmulatorTest {
         withOpenChronicles(writers, logId) {
             for (writer in writers) writer.firestore.disableNetwork()
 
-            coroutineScope {
-                val leaderWrite = async { crew.leader.records.addRecord(logId, record).success() }
-                val partnerWrite = async { crew.partner.records.addRecord(logId, record.copy(text = "КП 2")).success() }
-                leaderWrite.await()
-                partnerWrite.await()
+            // A queued write is visible locally before the server can acknowledge it.
+            val creates = writers.mapIndexed { index, writer ->
+                async { writer.records.addRecord(logId, record.copy(text = "КП ${index + 1}")).success() }
             }
-
             for ((writer, comment) in writers.zip(listOf("КП 1", "КП 2"))) {
-                val local = writer.firestore.collection(recordsPath).get(Source.CACHE).documents.single()
+                val local = writer.firestore.collection(recordsPath).snapshots
+                    .first { it.documents.size == 1 }.documents.single()
                 val localRecord = writer.records.getRecord(logId, local.id).success()
                 assertEquals(writer.uid, localRecord.authorUid)
                 assertEquals(comment, localRecord.text)
@@ -69,6 +71,7 @@ class RaceRecordEmulatorTest {
                 assertEquals(1, writer.firestore.collection("$recordsPath/${local.id}/history").get(Source.CACHE).documents.size)
             }
             assertEquals(0, count(recordsPath))
+            creates.forEach { assertFalse(it.isCompleted) }
             assertNull(admin.document(logPath).get(Source.SERVER).data<HitchLog>().lastRecordSync)
 
             for (writer in writers) {
@@ -79,6 +82,7 @@ class RaceRecordEmulatorTest {
                 assertEquals(writer.uid, acceptedRecord.authorUid)
                 assertEquals(acceptedRecord.serverCreatedAt, accepted.acceptedAt)
             }
+            creates.forEach { it.await() }
             val created = assertNotNull(admin.document(logPath).get(Source.SERVER).data<HitchLog>().lastRecordSync)
             val stored = admin.collection(recordsPath).get().documents.map { it.data<FirestoreHitchLogRecord>() }
             assertEquals(writers.map { it.uid }.toSet(), stored.map { it.authorUid }.toSet())
@@ -97,18 +101,22 @@ class RaceRecordEmulatorTest {
                 assertEquals(2, writer.firestore.collection(recordsPath).get(Source.SERVER).documents.size)
                 writer.firestore.disableNetwork()
             }
-            for ((index, writer) in writers.withIndex()) {
+            val edits = writers.mapIndexed { index, writer ->
                 val original = writer.records.getRecord(logId, recordId).success()
-                writer.records.updateRecord(logId, original.copy(text = changes[index])).success()
+                async { writer.records.updateRecord(logId, original.copy(text = changes[index])).success() }
+            }
+            writers.forEachIndexed { index, writer ->
+                writer.firestore.document(recordPath).snapshots.first {
+                    it.exists && it.data<FirestoreHitchLogRecord>().text == changes[index]
+                }
                 val local = writer.firestore.document(logPath).get(Source.CACHE)
                     .data<HitchLog>(ServerTimestampBehavior.PREVIOUS)
                 assertEquals(created.acceptedAt, local.lastRecordSync?.acceptedAt)
             }
             assertEquals(created, admin.document(logPath).get(Source.SERVER).data<HitchLog>().lastRecordSync)
-            for (writer in writers) {
-                writer.firestore.enableNetwork()
-                waitForPendingWrites(writer.firestore.js).await()
-            }
+            edits.forEach { assertFalse(it.isCompleted) }
+            for (writer in writers) writer.firestore.enableNetwork()
+            edits.forEach { it.await() }
 
             val updated = admin.document(recordPath).get().data<FirestoreHitchLogRecord>()
             assertEquals(crew.leader.uid, updated.authorUid)
@@ -141,7 +149,7 @@ class RaceRecordEmulatorTest {
     }
 
     @Test
-    fun rejectedQueuedEditLeavesNeitherChangeNorHistory() = raceEmulatorTest {
+    fun publicationRejectsQueuedEditAndLeavesHistoryUnchanged() = raceEmulatorTest {
         val crew = linkedCrew()
         val logId = crew.leader.races.createRaceLog(storedRace(crew.raceId), crew.participant).success()
         crew.leader.records.addRecord(logId, record).success()
@@ -152,29 +160,39 @@ class RaceRecordEmulatorTest {
         assertEquals(record.text, online.text)
         assertEquals(record.checkpointId, online.checkpointId)
         assertEquals(record.marks, online.marks)
-        val recordId = withOpenChronicles(listOf(crew.partner), logId) {
-            val stored = crew.partner.firestore.collection(path).get(Source.CACHE).documents.single()
-            crew.partner.firestore.disableNetwork()
-            val cached = crew.partner.records.getRecord(logId, stored.id).success()
-            crew.partner.records.updateRecord(logId, cached.copy(text = "Правка после отвязки")).success()
-            stored.id
+        coroutineScope writes@{
+            val (recordId, edit) = withOpenChronicles(listOf(crew.partner), logId) {
+                val stored = crew.partner.firestore.collection(path).get(Source.CACHE).documents.single()
+                crew.partner.firestore.disableNetwork()
+                val cached = crew.partner.records.getRecord(logId, stored.id).success()
+                val changed = cached.copy(text = "Офлайн-правка до публикации")
+                val pending = this@writes.async { crew.partner.records.updateRecord(logId, changed).failure() }
+                crew.partner.firestore.document("$path/${stored.id}").snapshots.first {
+                    it.exists && it.data<FirestoreHitchLogRecord>().text == changed.text
+                }
+                assertFalse(pending.isCompleted)
+                stored.id to pending
+            }
+
+            // Apply the publication marker while the writer is still offline.
+            admin.document("races/${crew.raceId}").updateFields {
+                "chroniclesPublishedAt" to Clock.System.now().toFirestoreTimestamp()
+            }
+            crew.partner.firestore.enableNetwork()
+            assertTrue(edit.await().isPermissionDenied())
+
+            val recordPath = "$path/$recordId"
+            assertEquals(record.text, admin.document(recordPath).get().data<FirestoreHitchLogRecord>().text)
+            assertEquals(1, count("$recordPath/history"))
+            assertEquals(accepted, admin.document("logs/$logId").get(Source.SERVER).data<HitchLog>().lastRecordSync)
         }
-
-        crew.organizer.races.unlinkMember(crew.raceId, crew.participant.id, crew.participant.memberId(1)).success()
-        crew.partner.firestore.enableNetwork()
-        waitForPendingWrites(crew.partner.firestore.js).await()
-
-        val recordPath = "$path/$recordId"
-        assertEquals(record.text, admin.document(recordPath).get().data<FirestoreHitchLogRecord>().text)
-        assertEquals(1, count("$recordPath/history"))
-        assertEquals(accepted, admin.document("logs/$logId").get(Source.SERVER).data<HitchLog>().lastRecordSync)
     }
 
     /** Web Firestore keeps documents in its memory cache while their screen subscriptions are active. */
     private suspend fun <T> withOpenChronicles(
         users: List<TestUser>,
         logId: String,
-        body: suspend () -> T,
+        body: suspend CoroutineScope.() -> T,
     ): T = coroutineScope {
         val ready = users.flatMap { user ->
             val logLoaded = CompletableDeferred<Unit>()

@@ -69,6 +69,7 @@ import hitchlogmp.composeapp.generated.resources.export_title
 import hitchlogmp.composeapp.generated.resources.export_xlsx
 import hitchlogmp.composeapp.generated.resources.history_menu
 import hitchlogmp.composeapp.generated.resources.new_record
+import hitchlogmp.composeapp.generated.resources.race_chronicle_published
 import hitchlogmp.composeapp.generated.resources.race_chronicle_finished
 import hitchlogmp.composeapp.generated.resources.race_finished_checkpoint_banner
 import hitchlogmp.composeapp.generated.resources.race_finished_time_banner
@@ -174,7 +175,8 @@ private fun HitchLog(
     val isRace = state.raceId.isNotBlank()
     val raceTitle = state.raceTitle?.asString()
     val isEmpty = state.records.isEmpty()
-    val chronicleLocked = isRace && state.records.any { !it.deleted && it.type == HitchLogRecordType.FINISH }
+    val chronicleLocked = isRace && (state.chroniclesPublished ||
+        state.records.any { !it.deleted && it.type == HitchLogRecordType.FINISH })
     val showChronicleProperties = !chronicleLocked && (isRace || !isEmpty)
 
     var exportMenuExpanded by remember { mutableStateOf(false) }
@@ -338,8 +340,12 @@ private fun HitchLog(
                         )
                         Text(
                             stringResource(
-                                if (state.finishCheckpoint != null && state.finishCheckpoint.finishMode != FinishMode.CONDITION) Res.string.race_finished_checkpoint_banner
-                                else Res.string.race_finished_time_banner
+                                when {
+                                    state.chroniclesPublished -> Res.string.race_chronicle_published
+                                    state.finishCheckpoint != null && state.finishCheckpoint.finishMode != FinishMode.CONDITION ->
+                                        Res.string.race_finished_checkpoint_banner
+                                    else -> Res.string.race_finished_time_banner
+                                }
                             ),
                             style = HLTypography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -366,8 +372,8 @@ private fun HitchLog(
                                 modifier = if (isRace) Modifier else Modifier.fillParentMaxSize(),
                                 icon = Icons.AutoMirrored.Filled.DirectionsWalk,
                                 message = stringResource(Res.string.chronicle_empty),
-                                primaryAction = stringResource(Res.string.start) to { createRecord(HitchLogRecordType.START) },
-                                secondaryAction = stringResource(Res.string.different_record_type) to { sheetOpen = true }
+                                primaryAction = if (!chronicleLocked) stringResource(Res.string.start) to { createRecord(HitchLogRecordType.START) } else null,
+                                secondaryAction = if (!chronicleLocked) stringResource(Res.string.different_record_type) to { sheetOpen = true } else null
                             )
                         }
                         groups.forEach { (date, items) ->
@@ -378,6 +384,7 @@ private fun HitchLog(
                                 RecordGroupCard(
                                     items = items,
                                     chronicleLocked = chronicleLocked,
+                                    chroniclesPublished = state.chroniclesPublished,
                                     finishDescription = state.finishCheckpoint?.description,
                                     checkpointsById = state.checkpointsById,
                                     markCrewNumbers = state.markCrewNumbers,
