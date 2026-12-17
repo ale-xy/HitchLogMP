@@ -116,7 +116,7 @@ internal fun RecordItem(
     editableFinish: Boolean = false,
     checkpoint: Checkpoint? = null,
     markCrewNumbers: Map<String, String> = emptyMap(),
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     author: ChronicleAuthor? = null,
     isPossibleDuplicate: Boolean = false,
 ) {
@@ -139,7 +139,7 @@ internal fun RecordItem(
         Modifier
             .fillMaxWidth()
             .then(duplicateHighlight)
-            .clickable(enabled = !locked || isPossibleDuplicate, onClick = onClick)
+            .then(if (onClick == null) Modifier else Modifier.clickable(enabled = !locked || isPossibleDuplicate, onClick = onClick))
     ) {
         Row(
             Modifier
