@@ -220,6 +220,7 @@ class HitchLogViewModel(
                                                     recordAuthors = info?.recordAuthors.orEmpty(),
                                                     possibleDuplicates = info?.possibleDuplicates.orEmpty(),
                                                     finishCheckpoint = info?.finishCheckpoint,
+                                                    chroniclesPublished = info?.race?.chroniclesPublishedAt != null,
                                                     checkpointsById = info?.checkpointsById.orEmpty(),
                                                     markCrewNumbers = info?.markCrewNumbers.orEmpty(),
                                                 )

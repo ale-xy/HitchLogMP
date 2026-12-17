@@ -53,6 +53,7 @@ data class ChronicleView(
     val activeRecordCount: Int,
     val editCount: Int,
     val state: String?,
+    val lastSync: String,
     val publicPage: Boolean = false,
 )
 

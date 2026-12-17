@@ -29,6 +29,7 @@ import { EmulatorBillingClient } from "./killSwitch/emulatorBillingClient";
 import { handleBudgetMessage } from "./killSwitch/handler";
 import { manageChroniclePublication } from "./manageChroniclePublication";
 import { publishDueRaceChronicles, publishRaceChronicles } from "./publishChronicles";
+import { manageChronicleSharing } from "./manageChronicleSharing";
 
 const functionsRegion = defineString("FUNCTIONS_REGION", {
   default: "europe-west1",
@@ -179,4 +180,9 @@ export const scheduleParticipantChronicles = onDocumentWritten(
     const race = database().collection("races").doc(params.raceId);
     await reconcilePublication(race, publicationQueue());
   },
+);
+
+export const chronicleSharing = onCall(
+  { serviceAccount: "publish-chronicles@", memory: "256MiB", timeoutSeconds: 30 },
+  (request) => manageChronicleSharing(database(), request.auth?.uid, request.data),
 );

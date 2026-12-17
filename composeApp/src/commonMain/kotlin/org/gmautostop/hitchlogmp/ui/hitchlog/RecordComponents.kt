@@ -72,6 +72,7 @@ fun DateHeader(date: LocalDate) {
 fun RecordGroupCard(
     items: List<HitchLogRecord>,
     chronicleLocked: Boolean = false,
+    chroniclesPublished: Boolean = false,
     checkpointsById: Map<String, Checkpoint> = emptyMap(),
     markCrewNumbers: Map<String, String> = emptyMap(),
     editRecord: (String) -> Unit,
@@ -92,8 +93,8 @@ fun RecordGroupCard(
             RecordItem(
                 record = record,
                 isLast = idx == items.lastIndex,
-                locked = chronicleLocked && record.type != HitchLogRecordType.FINISH,
-                editableFinish = chronicleLocked && record.type == HitchLogRecordType.FINISH,
+                locked = chroniclesPublished || (chronicleLocked && record.type != HitchLogRecordType.FINISH),
+                editableFinish = chronicleLocked && !chroniclesPublished && record.type == HitchLogRecordType.FINISH,
                 checkpoint = if (record.type == HitchLogRecordType.CHECKPOINT) {
                     record.checkpointId?.let(checkpointsById::get)
                 } else null,
@@ -212,7 +213,7 @@ internal fun RecordItem(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (editableFinish || record.type == HitchLogRecordType.CHECKPOINT) record.marks.forEach { mark ->
+                if (record.type == HitchLogRecordType.FINISH || record.type == HitchLogRecordType.CHECKPOINT) record.marks.forEach { mark ->
                     val summary = markSummaryText(mark, mark.participantId?.let(markCrewNumbers::get))
                     if (summary.isNotBlank()) {
                         Text(

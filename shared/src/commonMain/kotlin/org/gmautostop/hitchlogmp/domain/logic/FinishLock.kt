@@ -4,7 +4,7 @@ import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
 
-enum class FinishLockDecision { ALLOW, LOCKED, NEEDS_FINISH_MODE }
+enum class FinishLockDecision { ALLOW, LOCKED, PUBLISHED, NEEDS_FINISH_MODE }
 
 /**
  * Checks a mutation in a race chronicle against the device's current record snapshot.
@@ -15,7 +15,9 @@ fun checkFinishLock(
     proposed: HitchLogRecord,
     deleting: Boolean,
     finishMode: FinishMode? = null,
+    chroniclesPublished: Boolean = false,
 ): FinishLockDecision {
+    if (chroniclesPublished) return FinishLockDecision.PUBLISHED
     val activeFinishes = records.filter { !it.deleted && it.type == HitchLogRecordType.FINISH }
     if (activeFinishes.isEmpty()) return FinishLockDecision.ALLOW
 

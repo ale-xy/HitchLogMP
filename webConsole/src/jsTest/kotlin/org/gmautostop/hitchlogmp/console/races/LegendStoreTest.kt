@@ -137,7 +137,7 @@ class LegendStoreTest {
     fun validatesCheckpointCodeAndUniquenessBeforeWriting() = runTest(UnconfinedTestDispatcher()) {
         val store = store()
         store.saveCheckpoint(Checkpoint(code = "Ф"))
-        assertEquals("Введите код: число, число с буквой или одну букву. Код «Ф» зарезервирован для финиша.", store.state.value.validationError)
+        assertEquals("Номер КП должен быть числом, числом с буквой или одной буквой. Буква «Ф» зарезервирована для финиша.", store.state.value.validationError)
         assertTrue(repository.savedCheckpoints.isEmpty())
 
         store.saveCheckpoint(Checkpoint(code = "А"))
@@ -151,6 +151,24 @@ class LegendStoreTest {
     }
 
     @Test
+    fun checkpointErrorsIdentifyEachInvalidFieldAndClearAfterCorrection() = runTest(UnconfinedTestDispatcher()) {
+        val editor = store()
+        editor.editCheckpointDraft("new-1", Checkpoint(code = " а ", coordinates = "bad"))
+        editor.editCheckpointDraft("new-2", Checkpoint())
+        editor.saveCheckpoints()
+
+        val state = editor.state.value
+        val expected = setOf("checkpointCode:new-1", "checkpointCoordinates:new-1", "checkpointCode:new-2")
+        assertEquals(expected, editor.checkpointErrors(requireNotNull(state.draft)).keys)
+        assertTrue(state.touchedFields.containsAll(expected))
+        assertTrue(repository.savedCheckpoints.isEmpty())
+
+        editor.editCheckpointDraft("new-1", Checkpoint(code = "2"))
+        editor.editCheckpointDraft("new-2", Checkpoint(code = "3"))
+        assertTrue(editor.checkpointErrors(requireNotNull(editor.state.value.draft)).isEmpty())
+    }
+
+    @Test
     fun validatesWholeCheckpointDraftBeforeFirstWriteAndSupportsMultipleRows() = runTest(UnconfinedTestDispatcher()) {
         val store = store()
         store.editCheckpointDraft("new-1", Checkpoint(code = "1А", description = "first"))
@@ -158,7 +176,7 @@ class LegendStoreTest {
         store.markDirty(LegendSection.CHECKPOINTS)
         store.saveCheckpoints()
         assertTrue(repository.savedCheckpoints.isEmpty())
-        assertEquals("Введите код: число, число с буквой или одну букву. Код «Ф» зарезервирован для финиша.", store.state.value.validationError)
+        assertEquals("Номер КП должен быть числом, числом с буквой или одной буквой. Буква «Ф» зарезервирована для финиша.", store.state.value.validationError)
 
         store.editCheckpointDraft("new-2", Checkpoint(code = "1Б", description = "second"))
         store.saveCheckpoints()
@@ -473,6 +491,18 @@ class LegendStoreTest {
             matchMedia.call(browser, if (query.contains("pointer: fine")) "all" else query)
         }
         try {
+            render(LegendSection.CHECKPOINTS)
+            val description = fields()[1].querySelector("textarea")
+            description.focus()
+            val setValue = js("Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set")
+            setValue.call(description, "До КП")
+            description.setSelectionRange(3, 3)
+            description.dispatchEvent(js("new Event('input', {bubbles:true})"))
+            // The parent has not received the store update yet.
+            assertEquals("До КП", description.value as String)
+            render(LegendSection.CHECKPOINTS)
+            assertEquals(3, fields()[1].querySelector("textarea").selectionStart as Int)
+
             render(LegendSection.START)
             assertEquals("text", fields()[0].querySelector("input").type as String)
             assertEquals(0, host.querySelectorAll("input[type='time']").length as Int)

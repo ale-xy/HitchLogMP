@@ -47,6 +47,7 @@ import org.gmautostop.hitchlogmp.domain.model.race.FINISH_CODE
 import org.gmautostop.hitchlogmp.domain.model.race.FinishMode
 import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import org.gmautostop.hitchlogmp.domain.model.race.PublicParticipant
+import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.repository.Repository
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.gmautostop.hitchlogmp.parseFlexibleTime
@@ -90,6 +91,9 @@ data class EditRecordUiState(
     val finishCheckpoint: Checkpoint? = null,
     val finishLegendLoading: Boolean = false,
     val raceFinished: Boolean = false,
+    val chroniclesPublished: Boolean = false,
+    val waitingForRace: Boolean = false,
+    val isWriting: Boolean = false,
     val today: LocalDate = PLACEHOLDER_RECORD.time.date,
     
     // REST_OFF banner data (null if not applicable)
@@ -107,6 +111,13 @@ data class EditRecordUiState(
         return publishedParticipants.any { it.id == ownParticipantId && it.raceNumber == number }
     }
 
+    val canEditFields: Boolean
+        get() = !waitingForRace && !chroniclesPublished &&
+            (!raceFinished || (record.type == HitchLogRecordType.FINISH && record.id.isNotBlank()))
+
+    val canDelete: Boolean
+        get() = canEditFields && !raceFinished && record.id.isNotBlank()
+
     val finishMode: FinishMode?
         get() = when {
             record.finishCondition != null -> FinishMode.CONDITION
@@ -123,6 +134,7 @@ class EditRecordViewModel(
     raceRepository: RaceRepository? = null,
     private val observePublicParticipants: (String) -> Flow<Response<List<PublicParticipant>>> = { flowOf(Response.Success(emptyList())) },
     private val observeCheckpoints: (String) -> Flow<Response<List<Checkpoint>>>,
+    private val observeRace: (String) -> Flow<Response<Race>> = { flowOf(Response.Success(Race(id = it))) },
 ): ViewModel(), EditRecordCallbacks {
 
     val uiState: StateFlow<EditRecordUiState>
@@ -157,6 +169,7 @@ class EditRecordViewModel(
                         it.copy(
                             raceId = chronicle.raceId,
                             ownParticipantId = chronicle.participantId,
+                            waitingForRace = chronicle.isRaceLog,
                             today = now().date,
                             finishLegendLoading = chronicle.isRaceLog && itemType == HitchLogRecordType.FINISH && recordId.isNullOrBlank(),
                         )
@@ -175,6 +188,19 @@ class EditRecordViewModel(
 
     private fun observeRaceRecord(chronicle: HitchLog) {
         if (!chronicle.isRaceLog) return
+        viewModelScope.launch {
+            observeRace(chronicle.raceId).collect { response ->
+                if (response is Response.Success) {
+                    uiState.update {
+                        it.copy(
+                            waitingForRace = false,
+                            chroniclesPublished = response.data.chroniclesPublishedAt != null,
+                        )
+                    }
+                    validateAndUpdateState()
+                }
+            }
+        }
         viewModelScope.launch {
             repository.getLogRecords(logId).collect { response ->
                 if (response is Response.Success) {
@@ -238,7 +264,7 @@ class EditRecordViewModel(
 
     override fun selectCheckpoint(checkpointId: String) {
         uiState.update { state ->
-            if (state.raceFinished || state.record.type != HitchLogRecordType.CHECKPOINT ||
+            if (!state.canEditFields || state.isWriting || state.record.type != HitchLogRecordType.CHECKPOINT ||
                 state.record.checkpointId == checkpointId
             ) return@update state
             val checkpoint = state.checkpoints.firstOrNull { it.id == checkpointId } ?: return@update state
@@ -375,9 +401,8 @@ class EditRecordViewModel(
         }
         
         val state = uiState.value
-        val lockAllowsSave = !state.raceFinished ||
-            (state.record.type == HitchLogRecordType.FINISH && state.record.id.isNotBlank())
-        val canSave = validationError == null && !state.isLoading && !state.finishLegendLoading && lockAllowsSave
+        val canSave = validationError == null && !state.isLoading && !state.isWriting &&
+            !state.finishLegendLoading && state.canEditFields
 
         log.d { "Validation result: dateValid=$dateValid, timeValid=$timeValid, isLoading=${uiState.value.isLoading}, canSave=$canSave" }
 
@@ -534,7 +559,7 @@ class EditRecordViewModel(
     private fun writeRecord(record: HitchLogRecord, deleting: Boolean) {
         if (uiState.value.isLoading || recordWriteJob?.isActive == true) return
         recordWriteJob = viewModelScope.launch {
-            uiState.update { it.copy(isLoading = true, canSave = false, error = null) }
+            uiState.update { it.copy(isWriting = true, canSave = false, error = null) }
             val guardError = checkWrite(record, deleting)
             val result = if (guardError != null) {
                 Response.Failure(guardError)
@@ -545,11 +570,11 @@ class EditRecordViewModel(
 
             when (result) {
                 is Response.Success -> {
-                    uiState.update { it.copy(isLoading = false) }
+                    uiState.update { it.copy(isWriting = false) }
                     navigationEventChannel.send(Unit)
                 }
                 is Response.Failure -> {
-                    uiState.update { it.copy(isLoading = false, error = result.error) }
+                    uiState.update { it.copy(isWriting = false, error = result.error) }
                     validateAndUpdateState()
                 }
                 is Response.Loading -> Unit
@@ -566,7 +591,13 @@ class EditRecordViewModel(
         }
         if (raceId.isBlank()) return null
 
-        val error = checkLatestFinish(record, deleting)
+        val race = observeRace(raceId).first { it !is Response.Loading }
+        val chroniclesPublished = when (race) {
+            is Response.Success -> race.data.chroniclesPublishedAt != null
+            is Response.Failure -> return race.error
+            is Response.Loading -> return AppError.NotFound
+        }
+        val error = checkLatestFinish(record, deleting, chroniclesPublished = chroniclesPublished)
         if (error != AppError.RaceFinishModeUnavailable) return error
 
         val checkpoints = observeCheckpoints(raceId).first { it !is Response.Loading }
@@ -583,6 +614,7 @@ class EditRecordViewModel(
         record: HitchLogRecord,
         deleting: Boolean,
         finishMode: FinishMode? = null,
+        chroniclesPublished: Boolean = false,
     ): AppError? = when (val latest = repository.getLogRecords(logId).first { it !is Response.Loading }) {
         is Response.Success -> {
             // An offline FINISH can acquire its server timestamp while its editor is open.
@@ -590,9 +622,13 @@ class EditRecordViewModel(
             val proposal = current?.let {
                 record.copy(edited = it.edited, authorUid = it.authorUid, serverCreatedAt = it.serverCreatedAt)
             } ?: record
-            when (checkFinishLock(latest.data, proposal, deleting, finishMode)) {
+            when (checkFinishLock(
+                latest.data, proposal, deleting, finishMode,
+                chroniclesPublished = chroniclesPublished || uiState.value.chroniclesPublished,
+            )) {
                 FinishLockDecision.ALLOW -> null
                 FinishLockDecision.LOCKED -> AppError.RaceChronicleFinished
+                FinishLockDecision.PUBLISHED -> AppError.RaceChroniclePublished
                 FinishLockDecision.NEEDS_FINISH_MODE -> AppError.RaceFinishModeUnavailable
             }
         }

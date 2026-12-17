@@ -118,7 +118,7 @@ internal fun MeetingField(number: String?, names: List<String>, onClick: () -> U
                 CrewNumberBadge(number)
             }
         },
-        trailing = Icons.Default.ChevronRight,
+        trailing = Icons.Default.ChevronRight.takeIf { onClick != null },
         onClick = onClick,
     ) {
         if (names.isEmpty() && number == null) Text(
@@ -137,10 +137,10 @@ internal fun MeetingField(number: String?, names: List<String>, onClick: () -> U
 }
 
 @Composable
-internal fun MarksSummaryField(marks: List<CheckpointMark>, participants: List<PublicParticipant>, onClick: () -> Unit) {
+internal fun MarksSummaryField(marks: List<CheckpointMark>, participants: List<PublicParticipant>, onClick: (() -> Unit)?) {
     RaceRecordField(
         leading = { Icon(Icons.AutoMirrored.Filled.List, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-        trailing = Icons.Default.ChevronRight,
+        trailing = Icons.Default.ChevronRight.takeIf { onClick != null },
         onClick = onClick,
     ) {
         Text(
@@ -183,7 +183,7 @@ internal fun markRestSummary(mark: CheckpointMark): String? {
 @Composable
 internal fun RaceRecordField(
     leading: @Composable () -> Unit,
-    trailing: ImageVector,
+    trailing: ImageVector?,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -196,7 +196,7 @@ internal fun RaceRecordField(
         ) {
             Box(Modifier.widthIn(min = 24.dp), contentAlignment = Alignment.Center) { leading() }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }
-            Icon(trailing, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (trailing != null) Icon(trailing, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
