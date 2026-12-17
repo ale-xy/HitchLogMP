@@ -13,6 +13,7 @@ import org.gmautostop.hitchlogmp.domain.model.CheckpointMark
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordHistoryEntry
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
+import org.gmautostop.hitchlogmp.domain.model.displayText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
@@ -26,6 +27,7 @@ class FirestoreRaceRecordMappingTest {
         time = LocalTime(12, 30),
         restUsed = 90,
         restParts = 2,
+        crewNumber = "42",
     )
 
     @Test
@@ -45,11 +47,26 @@ class FirestoreRaceRecordMappingTest {
             type = HitchLogRecordType.CHECKPOINT,
             text = "Марка частично стёрта",
             checkpointId = "checkpoint-1",
+            checkpointCode = "1А",
+            checkpointDescription = "Мост",
             marks = listOf(mark, CheckpointMark(rawNumber = "99?")),
         )
         val meet = HitchLogRecord(time = time, type = HitchLogRecordType.MEET, meetRawNumber = "99?")
-        for (record in listOf(atCheckpoint, meet, meet.copy(meetParticipantId = "crew-2"))) {
-            assertEquals(record, FirestoreHitchLogRecord(record, TimeZone.UTC).toHitchLogRecord(TimeZone.UTC))
+        val linkedMeet = meet.copy(meetParticipantId = "crew-2", meetNumber = "2", meetNames = "Анна\nБорис")
+        val checkpointFinish = atCheckpoint.copy(type = HitchLogRecordType.FINISH, checkpointCode = "Ф")
+        val conditionFinish = HitchLogRecord(time = time, type = HitchLogRecordType.FINISH, finishCondition = "До 20:00")
+        val checkpointDetails = "№42 · 2026-12-15 · 12:30 · 1:30 · 2\n№99?\nМарка частично стёрта"
+        val cases = listOf(
+            atCheckpoint to "1А · Мост\n$checkpointDetails",
+            meet to "№99?",
+            linkedMeet to "№2\nАнна\nБорис",
+            checkpointFinish to "Ф · Мост\n$checkpointDetails",
+            conditionFinish to "До 20:00",
+        )
+        for ((record, expectedDisplayText) in cases) {
+            val restored = FirestoreHitchLogRecord(record, TimeZone.UTC).toHitchLogRecord(TimeZone.UTC)
+            assertEquals(record, restored)
+            assertEquals(expectedDisplayText, restored.displayText)
             val history = HitchLogRecordHistoryEntry(
                 historyId = "history",
                 editedAt = Instant.parse("2026-12-15T13:01:00Z"),
@@ -60,6 +77,11 @@ class FirestoreRaceRecordMappingTest {
                 checkpointId = record.checkpointId,
                 meetParticipantId = record.meetParticipantId,
                 meetRawNumber = record.meetRawNumber,
+                checkpointCode = record.checkpointCode,
+                checkpointDescription = record.checkpointDescription,
+                finishCondition = record.finishCondition,
+                meetNumber = record.meetNumber,
+                meetNames = record.meetNames,
                 marks = record.marks,
             )
             assertEquals(

@@ -8,7 +8,6 @@ import mui.material.Divider
 import mui.material.Paper
 import mui.material.PaperVariant
 import mui.material.Stack
-import mui.material.TextField
 import mui.material.Typography
 import mui.material.styles.TypographyVariant
 import mui.system.responsive
@@ -20,6 +19,7 @@ import org.gmautostop.hitchlogmp.console.session.SignInStore
 import org.gmautostop.hitchlogmp.console.ui.GoogleIcon
 import org.gmautostop.hitchlogmp.console.ui.LogoIcon
 import org.gmautostop.hitchlogmp.console.ui.PlainTopBar
+import org.gmautostop.hitchlogmp.console.ui.StoreTextField
 import org.gmautostop.hitchlogmp.console.ui.onTextChange
 import org.gmautostop.hitchlogmp.console.ui.useIsDesktop
 import org.gmautostop.hitchlogmp.console.ui.useStateFlow
@@ -106,7 +106,7 @@ val SignInScreen = FC {
                             +Strings.signInOr
                         }
                     }
-                    TextField {
+                    StoreTextField {
                         label = ReactNode(Strings.email)
                         type = InputType.email
                         name = "email"
@@ -117,7 +117,7 @@ val SignInScreen = FC {
                         disabled = state.inProgress
                         onTextChange { store.onEmailChange(it) }
                     }
-                    TextField {
+                    StoreTextField {
                         label = ReactNode(Strings.password)
                         type = InputType.password
                         name = "password"
