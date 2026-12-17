@@ -23,6 +23,7 @@ import org.gmautostop.hitchlogmp.domain.logic.formatMinutes
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordHistoryEntry
+import org.gmautostop.hitchlogmp.domain.model.displayText
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.export.ChronicleFormatter
 import org.gmautostop.hitchlogmp.formatDateLocale
@@ -109,7 +110,7 @@ class HtmlChronicleFormatter(private val timeZoneNames: TimeZoneNames) : Chronic
                                         style = "background-color: $color;"
                                         td { text(timeStr) }
                                         td { text(typeLabel) }
-                                        td { text(record.text) }
+                                        td { text(record.displayText) }
                                     }
                                 }
                             }

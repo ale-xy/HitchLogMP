@@ -11,7 +11,8 @@ let db: Firestore;
 beforeAll(() => {
   if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error("Firestore emulator required");
   app = initializeApp({ projectId: "demo-hitchlogmp" }, "chronicle-publication-test");
-  db = getFirestore(app);
+  // Isolate direct scheduler calls from background triggers on the default database.
+  db = getFirestore(app, "publication-tests");
 });
 
 afterAll(async () => {

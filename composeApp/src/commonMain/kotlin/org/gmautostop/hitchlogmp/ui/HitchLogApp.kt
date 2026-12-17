@@ -16,10 +16,14 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import org.gmautostop.hitchlogmp.domain.repository.Repository
+import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.gmautostop.hitchlogmp.data.AuthService
 import org.gmautostop.hitchlogmp.data.FirestoreSyncTracker
 import org.gmautostop.hitchlogmp.data.LastOpenedLogPreferences
+import org.gmautostop.hitchlogmp.data.RecentSharedChronicles
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.platformWindowInsetsPadding
 import org.gmautostop.hitchlogmp.ui.auth.AuthScreen
@@ -53,15 +57,21 @@ import org.gmautostop.hitchlogmp.ui.races.MyRacesRoot
 import org.gmautostop.hitchlogmp.ui.races.RaceRoot
 import org.gmautostop.hitchlogmp.ui.races.MyRacesViewModel
 import org.gmautostop.hitchlogmp.ui.races.RaceDetailViewModel
+import org.gmautostop.hitchlogmp.ui.sharing.ShareSettingsScreen
+import org.gmautostop.hitchlogmp.ui.sharing.ShareSettingsViewModel
+import org.gmautostop.hitchlogmp.ui.sharing.SharedChronicleListViewModel
+import org.gmautostop.hitchlogmp.ui.sharing.SharedChronicleScreen
+import org.gmautostop.hitchlogmp.ui.sharing.SharedChronicleViewModel
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-fun HitchLogApp(navController: NavHostController) {
+fun HitchLogApp(navController: NavHostController, initialShareToken: String? = null) {
     val authService = koinInject<AuthService>()
     val currentUser by authService.currentUser.collectAsState()
-    val startDestination: Screen = if (currentUser != null) Screen.LogList else Screen.Auth
+    val home: Screen = if (currentUser != null) Screen.LogList else Screen.Auth
+    val startDestination: Screen = initialShareToken?.let { Screen.SharedChronicle(token = it) } ?: home
 
     HLTheme {
         Surface(
@@ -169,6 +179,16 @@ fun HitchLogApp(navController: NavHostController) {
                             createLog = { navController.navigate(Screen.EditLog()) },
                             editLog = { id -> navController.navigate(Screen.EditLog(id)) },
                             onSelectSection = { section -> navController.navigateToSection(section) },
+                            sharedViewModel = currentUser?.id?.let { uid ->
+                                koinViewModel<SharedChronicleListViewModel>(key = uid) { parametersOf(uid) }
+                            },
+                            openShared = { entry ->
+                                if (entry.canEdit) {
+                                    navController.navigate(Screen.Log(entry.summary.logId, sharedEditor = true))
+                                } else {
+                                    navController.navigate(Screen.SharedChronicle(entry.summary.logId, entry.token.orEmpty()))
+                                }
+                            },
                         )
                     }
                 }
@@ -235,26 +255,67 @@ fun HitchLogApp(navController: NavHostController) {
                     val hitchLog: Screen.Log = backStackEntry.toRoute()
                     val lastOpenedLogPreferences = koinInject<LastOpenedLogPreferences>()
                     LaunchedEffect(hitchLog.logId) {
-                        lastOpenedLogPreferences.save(hitchLog.logId)
+                        if (!hitchLog.sharedEditor) lastOpenedLogPreferences.save(hitchLog.logId)
                     }
                     HitchLogScreen(
                         viewModel = koinViewModel<HitchLogViewModel> { parametersOf(hitchLog.logId) },
                         navigateUp = { navController.navigateUp() },
                         editLog = { logId -> navController.navigate(Screen.EditLog(logId)) },
                         createRecord = { type ->
-                            navController.navigate(Screen.EditRecord(logId = hitchLog.logId, recordType = type.name))
+                            navController.navigate(
+                                Screen.EditRecord(hitchLog.logId, recordType = type.name, sharedEditor = hitchLog.sharedEditor)
+                            )
                         },
                         editRecord = { id ->
-                            navController.navigate(Screen.EditRecord(logId = hitchLog.logId, recordId = id))
+                            navController.navigate(
+                                Screen.EditRecord(hitchLog.logId, recordId = id, sharedEditor = hitchLog.sharedEditor)
+                            )
                         },
                         navigateToLogHistory = {
                             navController.navigate(Screen.LogHistory(hitchLog.logId))
                         },
-                        onOpenRace = { raceId -> navController.navigate(Screen.Race(raceId)) }
+                        onOpenRace = { raceId -> navController.navigate(Screen.Race(raceId)) },
+                        sharedEditor = hitchLog.sharedEditor,
+                        currentUserUid = currentUser?.id,
+                        onOpenSharing = { navController.navigate(Screen.ShareSettings(hitchLog.logId)) }
+                    )
+                }
+                composable<Screen.ShareSettings> { entry ->
+                    val route: Screen.ShareSettings = entry.toRoute()
+                    ShareSettingsScreen(
+                        viewModel = koinViewModel<ShareSettingsViewModel> { parametersOf(route.logId) },
+                        onClose = { navController.navigateUp() },
+                    )
+                }
+                composable<Screen.SharedChronicle> { entry ->
+                    val route: Screen.SharedChronicle = entry.toRoute()
+                    val recentLinks = koinInject<RecentSharedChronicles>()
+                    SharedChronicleScreen(
+                        viewModel = koinViewModel<SharedChronicleViewModel> { parametersOf(route.logId, route.token) },
+                        onBack = {
+                            if (!navController.navigateUp()) {
+                                navController.navigate(home) { popUpTo(navController.graph.id) { inclusive = true } }
+                            }
+                        },
+                        onOpened = {
+                            val signedInUser = currentUser
+                            if (signedInUser != null && route.token.isNotEmpty()) {
+                                recentLinks.remember(signedInUser.id, route.token)
+                            }
+                        },
                     )
                 }
                 composable<Screen.EditRecord> { backStackEntry ->
                     val editRecord: Screen.EditRecord = backStackEntry.toRoute()
+                    if (editRecord.sharedEditor) {
+                        val repository = koinInject<Repository>()
+                        LaunchedEffect(backStackEntry) {
+                            val failure = repository.getLog(editRecord.logId).firstOrNull { it is Response.Failure }
+                            if (failure != null && navController.currentBackStackEntry == backStackEntry) {
+                                navController.popBackStack()
+                            }
+                        }
+                    }
                     EditRecordScreen(
                         koinViewModel<EditRecordViewModel> {
                             parametersOf(

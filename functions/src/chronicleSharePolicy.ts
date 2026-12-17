@@ -33,6 +33,7 @@ export function chronicleShareScope(log: DocumentData) {
     ownerUid: log.userId,
     raceId: log.raceId || "",
     participantId: log.participantId || "",
+    sharingResetAt: log.sharingResetAt instanceof Timestamp ? log.sharingResetAt : null,
     createdAt: log.creationTime instanceof Timestamp ? log.creationTime : null,
   };
 }
@@ -43,6 +44,8 @@ export function isSameChronicleShareScope(stored: unknown, log: DocumentData): b
   const current = chronicleShareScope(log);
   return scope.ownerUid === current.ownerUid && scope.raceId === current.raceId &&
     scope.participantId === current.participantId &&
+    (current.sharingResetAt === null ? scope.sharingResetAt == null
+      : scope.sharingResetAt instanceof Timestamp && scope.sharingResetAt.isEqual(current.sharingResetAt)) &&
     (current.createdAt === null ? scope.createdAt === null
       : scope.createdAt instanceof Timestamp && scope.createdAt.isEqual(current.createdAt));
 }
