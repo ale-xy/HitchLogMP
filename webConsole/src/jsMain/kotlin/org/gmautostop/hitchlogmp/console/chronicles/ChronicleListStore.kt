@@ -63,6 +63,7 @@ class ChronicleListStore(
                 state = if (log == null) "—" else Strings.chronicleInfoRunning,
                 recordCount = if (log == null) "—" else "…", editCount = if (log == null) "—" else "…",
                 hasChronicle = log != null,
+                lastSync = log.formatLastSync(),
             )
             if (log == null) flowOf(base) else combine(
                 repository.getLogRecords(log.id), repository.getLogHistory(log.id),
