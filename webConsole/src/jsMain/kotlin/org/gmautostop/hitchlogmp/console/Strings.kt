@@ -162,6 +162,7 @@ object Strings {
     const val arbiterContact = "Контакт для заявок и связи"
     const val removeArbiter = "Убрать арбитра"
     const val addArbiter = "Добавить арбитра"
+    const val addSelfAsArbiter = "Добавить себя"
     const val deleteSection = "Удаление"
     const val deleteDraft = "Удалить черновик гонки"
     const val delete = "Удалить"

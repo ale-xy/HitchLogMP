@@ -263,11 +263,17 @@ private val SettingsSections = FC<SectionsProps> { props ->
                 }
             }
             Box {
-                sx { padding = 8.px }
+                sx { padding = 8.px; display = Display.flex; flexWrap = FlexWrap.wrap; gap = 8.px }
                 Button {
                     startIcon = PlusIcon.create()
+                    disabled = busy
                     onClick = { store.openAddArbiter() }
                     +Strings.addArbiter
+                }
+                if (view.canAddSelfAsArbiter) Button {
+                    disabled = busy
+                    onClick = { store.addSelfAsArbiter() }
+                    +Strings.addSelfAsArbiter
                 }
             }
         }
