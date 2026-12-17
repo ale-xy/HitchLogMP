@@ -4,7 +4,6 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import mui.material.Button
-import mui.material.TextField
 import mui.material.Typography
 import org.gmautostop.hitchlogmp.console.Strings
 import org.gmautostop.hitchlogmp.console.access.OrganizerStore
@@ -12,6 +11,7 @@ import org.gmautostop.hitchlogmp.console.di.inject
 import org.gmautostop.hitchlogmp.console.session.ConsoleAuth
 import org.gmautostop.hitchlogmp.console.session.SessionState
 import org.gmautostop.hitchlogmp.console.session.SessionStore
+import org.gmautostop.hitchlogmp.console.ui.StoreTextField
 import org.gmautostop.hitchlogmp.console.ui.onTextChange
 import org.gmautostop.hitchlogmp.console.ui.useFlow
 import org.gmautostop.hitchlogmp.console.ui.useStateFlow
@@ -92,7 +92,7 @@ private val AccountPanel = FC {
     }
     if ((role as? Response.Success)?.data == true) {
         Typography { +Strings.addOrganizer }
-        TextField {
+        StoreTextField {
             label = ReactNode(Strings.targetCode)
             value = form.input
             disabled = form.busy

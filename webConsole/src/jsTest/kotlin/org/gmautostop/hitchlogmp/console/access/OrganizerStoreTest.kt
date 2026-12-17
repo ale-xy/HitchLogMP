@@ -40,11 +40,15 @@ class OrganizerStoreTest {
     fun requiresNewLookupAfterFailure() = runTest(UnconfinedTestDispatcher()) {
         val profiles = FakeProfileRepository()
         profiles.codes = mapOf("ABCDEFGH" to InviteCodeOwner("target", "Name"))
-        val store = OrganizerStore(this, profiles) { _, _ -> error("stale") }
+        val store = OrganizerStore(this, profiles) { _, _ -> throw js("new Error('stale')").unsafeCast<Throwable>() }
         store.edit("ABCDEFGH")
         store.find()
         store.confirm()
         assertNull(store.form.value.owner)
         assertEquals(Strings.accountFailure, store.form.value.message)
+        assertFalse(store.form.value.busy)
+        store.find()
+        assertEquals("target", store.form.value.owner?.uid)
+        assertNull(store.form.value.message)
     }
 }
