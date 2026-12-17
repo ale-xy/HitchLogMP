@@ -68,6 +68,7 @@ import hitchlogmp.composeapp.generated.resources.export_text
 import hitchlogmp.composeapp.generated.resources.export_title
 import hitchlogmp.composeapp.generated.resources.export_xlsx
 import hitchlogmp.composeapp.generated.resources.history_menu
+import hitchlogmp.composeapp.generated.resources.share_access_title
 import hitchlogmp.composeapp.generated.resources.new_record
 import hitchlogmp.composeapp.generated.resources.race_chronicle_published
 import hitchlogmp.composeapp.generated.resources.race_chronicle_finished
@@ -108,6 +109,9 @@ fun HitchLogScreen(
     editRecord: (id: String) -> Unit,
     navigateToLogHistory: () -> Unit,
     onOpenRace: (String) -> Unit = {},
+    currentUserUid: String? = null,
+    sharedEditor: Boolean = false,
+    onOpenSharing: () -> Unit = {},
 ) {
     val state: ViewState<HitchLogState> by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -134,17 +138,22 @@ fun HitchLogScreen(
 
     when (state) {
         is ViewState.Loading -> HLLoadingState()
-        is ViewState.Error   -> Error((state as ViewState.Error).error.displayMessage)
+        is ViewState.Error -> if (sharedEditor) {
+            LaunchedEffect(Unit) { navigateUp() }
+        } else {
+            Error((state as ViewState.Error).error.displayMessage)
+        }
         is ViewState.Show    -> {
             val hitchLogState = (state as ViewState.Show<HitchLogState>).value
             HitchLog(
                 state = hitchLogState,
                 navigateUp = navigateUp,
-                editLog = editLog,
+                editLog = editLog.takeUnless { sharedEditor },
                 createRecord = createRecord,
                 editRecord = editRecord,
                 navigateToLogHistory = navigateToLogHistory,
                 onOpenRace = onOpenRace,
+                onOpenSharing = onOpenSharing.takeIf { hitchLogState.ownerUid == currentUserUid },
                 snackbarHostState = snackbarHostState,
                 onToggleRest = { viewModel.toggleRestDisplay() },
                 onExport = { format -> viewModel.export(format) },
@@ -160,7 +169,7 @@ fun HitchLogScreen(
 private fun HitchLog(
     state: HitchLogState,
     navigateUp: () -> Unit,
-    editLog: (logId: String) -> Unit,
+    editLog: ((logId: String) -> Unit)?,
     createRecord: (HitchLogRecordType) -> Unit,
     editRecord: (id: String) -> Unit,
     navigateToLogHistory: () -> Unit,
@@ -168,6 +177,7 @@ private fun HitchLog(
     onToggleRest: () -> Unit,
     onExport: (ExportFormat) -> Unit,
     onOpenRace: (String) -> Unit = {},
+    onOpenSharing: (() -> Unit)?,
     onDeletePossibleDuplicate: suspend (HitchLogRecord, String) -> AppError? = { _, _ -> null },
 ) {
     val density = LocalDensity.current
@@ -263,24 +273,29 @@ private fun HitchLog(
                     Box {
                         IconButton(
                             onClick = { exportMenuExpanded = true },
-                            enabled = !isEmpty
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Share,
-                                contentDescription = stringResource(Res.string.export_title),
-                                tint = if (isEmpty) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                                contentDescription = stringResource(Res.string.share_access_title),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         DropdownMenu(
                             expanded = exportMenuExpanded,
                             onDismissRequest = { exportMenuExpanded = false }
                         ) {
+                            if (onOpenSharing != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.share_access_title)) },
+                                    onClick = {
+                                        exportMenuExpanded = false
+                                        onOpenSharing()
+                                    }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(stringResource(Res.string.export_text)) },
+                                enabled = !isEmpty,
                                 onClick = {
                                     exportMenuExpanded = false
                                     onExport(ExportFormat.Text)
@@ -288,6 +303,7 @@ private fun HitchLog(
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(Res.string.export_csv)) },
+                                enabled = !isEmpty,
                                 onClick = {
                                     exportMenuExpanded = false
                                     onExport(ExportFormat.Csv)
@@ -295,6 +311,7 @@ private fun HitchLog(
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(Res.string.export_html)) },
+                                enabled = !isEmpty,
                                 onClick = {
                                     exportMenuExpanded = false
                                     onExport(ExportFormat.Html)
@@ -302,6 +319,7 @@ private fun HitchLog(
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(Res.string.export_xlsx)) },
+                                enabled = !isEmpty,
                                 onClick = {
                                     exportMenuExpanded = false
                                     onExport(ExportFormat.Xlsx)
@@ -364,7 +382,7 @@ private fun HitchLog(
                                 team = if (isRace) state.raceCrew else state.team,
                                 comment = state.comment,
                                 color = state.color,
-                                onEdit = { editLog(state.logId) }
+                                onEdit = editLog?.let { edit -> { edit(state.logId) } }
                             )
                         }
                         if (isEmpty) item(key = "empty") {
@@ -503,7 +521,7 @@ private fun ChroniclePropertiesSection(
     team: String?,
     comment: String?,
     color: LogColor,
-    onEdit: () -> Unit
+    onEdit: (() -> Unit)?
 ) {
     val cardShape = RoundedCornerShape(12.dp)
     Row(
@@ -536,7 +554,7 @@ private fun ChroniclePropertiesSection(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = onEdit) {
+                if (onEdit != null) IconButton(onClick = onEdit) {
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = stringResource(Res.string.edit_chronicle),
@@ -656,6 +674,7 @@ private fun HitchLogScreenPreview(
                         snackbarHostState = remember { SnackbarHostState() },
                         onToggleRest = {},
                         onExport = {},
+                        onOpenSharing = null,
                     )
                 }
             }

@@ -195,6 +195,7 @@ class HitchLogViewModel(
                                             ViewState.Show(
                                                 HitchLogState(
                                                     logId = logId,
+                                                    ownerUid = log.userId,
                                                     logName = logResponse.data.name,
                                                     teamId = logResponse.data.teamId,
                                                     team = logResponse.data.team,

@@ -4,6 +4,8 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
 import androidx.navigation.compose.rememberNavController
 import kotlinx.browser.document
+import kotlinx.browser.window
+import org.gmautostop.hitchlogmp.domain.repository.parseSharedChroniclePath
 import org.jetbrains.compose.resources.configureWebResources
 import org.gmautostop.hitchlogmp.di.initKoin
 import org.gmautostop.hitchlogmp.ui.HitchLogApp
@@ -24,9 +26,10 @@ fun main() {
         }
         initializeFirebaseForWeb()
         initKoin()
+        val initialShareToken = parseSharedChroniclePath(window.location.pathname)
         ComposeViewport(document.getElementById("ComposeTarget")!!) {
             val navController = rememberNavController()
-            HitchLogApp(navController)
+            HitchLogApp(navController, initialShareToken)
         }
     } catch (e: Throwable) {
         console.error("HitchLogMP: Initialization failed", e)

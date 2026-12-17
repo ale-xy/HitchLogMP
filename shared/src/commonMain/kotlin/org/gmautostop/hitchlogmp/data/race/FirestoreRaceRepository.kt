@@ -717,6 +717,7 @@ internal class FirestoreRaceRepository(
                 "memberUids" to participant.memberUids,
                 "timeZone" to race.timeZone,
                 "chronicleReservationId" to participant.id,
+                "sharingResetAt" to FieldValue.serverTimestamp,
             ))
             .commit()
     }
