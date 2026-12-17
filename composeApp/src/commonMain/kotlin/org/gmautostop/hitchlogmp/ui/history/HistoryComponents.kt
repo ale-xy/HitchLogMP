@@ -1,5 +1,7 @@
 package org.gmautostop.hitchlogmp.ui.history
 
+import org.gmautostop.hitchlogmp.domain.model.selectionText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -146,6 +148,7 @@ fun InlineDiff(before: RecordFields?, after: RecordFields?, changeType: ChangeTy
                     text = field.formattedTime,
                     style = HLTypography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface)
+                field.selectionText.takeIf(String::isNotBlank)?.let { Text(it) }
                 field.text?.let {
                     Text(
                         text = it,
@@ -162,6 +165,7 @@ fun InlineDiff(before: RecordFields?, after: RecordFields?, changeType: ChangeTy
             ChangeType.UPDATE -> {
                 val timeChanged = before?.time != after?.time
                 val typeChanged = before?.type != after?.type
+                val selectionChanged = before?.selectionText != after?.selectionText
                 val textChanged = before?.text != after?.text
                 if (timeChanged) {
                     before?.let {
@@ -184,6 +188,10 @@ fun InlineDiff(before: RecordFields?, after: RecordFields?, changeType: ChangeTy
                     before?.let { TypePill(it.type, strike = true) }
                     after?.let { TypePill(it.type) }
                 }
+                if (selectionChanged) {
+                    before?.selectionText?.takeIf(String::isNotBlank)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    after?.selectionText?.takeIf(String::isNotBlank)?.let { Text(it) }
+                }
                 if (textChanged) {
                     before?.text?.let {
                         Text(
@@ -201,7 +209,7 @@ fun InlineDiff(before: RecordFields?, after: RecordFields?, changeType: ChangeTy
                         )
                     }
                 }
-                if (!timeChanged && !typeChanged && !textChanged && before?.marks == after?.marks) {
+                if (!timeChanged && !typeChanged && !textChanged && !selectionChanged && before?.marks == after?.marks) {
                     Text(
                         text = stringResource(Res.string.change_type_update),
                         style = HLTypography.bodyMedium,
