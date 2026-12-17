@@ -1,4 +1,4 @@
-import { getApps, initializeApp } from "firebase-admin/app";
+import { defaultAdminApp } from "../adminApp";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import type { BillingClient, ProjectBillingInfo } from "./billingClient";
 
@@ -13,8 +13,7 @@ export const EMULATOR_BILLING_COLLECTION = "_emulatorBilling";
  */
 export class EmulatorBillingClient implements BillingClient {
   private doc(projectId: string) {
-    if (getApps().length === 0) initializeApp();
-    return getFirestore().collection(EMULATOR_BILLING_COLLECTION).doc(projectId);
+    return getFirestore(defaultAdminApp()).collection(EMULATOR_BILLING_COLLECTION).doc(projectId);
   }
 
   async getBillingInfo(projectId: string): Promise<ProjectBillingInfo> {

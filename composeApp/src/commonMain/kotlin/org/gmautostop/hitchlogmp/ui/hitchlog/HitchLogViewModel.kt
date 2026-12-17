@@ -2,6 +2,7 @@ package org.gmautostop.hitchlogmp.ui.hitchlog
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -20,22 +21,26 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import org.gmautostop.hitchlogmp.ui.races.displayTitle
+import org.gmautostop.hitchlogmp.domain.AppError
+import org.gmautostop.hitchlogmp.domain.logic.FinishLockDecision
+import org.gmautostop.hitchlogmp.domain.logic.checkFinishLock
 import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
-import org.gmautostop.hitchlogmp.domain.model.race.FINISH_CODE
-import org.gmautostop.hitchlogmp.ui.races.crewLabel
-import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.logic.chronicleTimeZone
 import org.gmautostop.hitchlogmp.domain.logic.computeLiveRestMinutes
 import org.gmautostop.hitchlogmp.domain.logic.computeLiveState
 import org.gmautostop.hitchlogmp.domain.logic.computeRestDivisions
 import org.gmautostop.hitchlogmp.domain.logic.formatMinutes
 import org.gmautostop.hitchlogmp.domain.logic.nextActionLadder
+import org.gmautostop.hitchlogmp.domain.logic.possibleRecordDuplicates
+import org.gmautostop.hitchlogmp.domain.logic.timeZoneOrDevice
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
+import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordHistoryEntry
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
-import org.gmautostop.hitchlogmp.domain.repository.Repository
+import org.gmautostop.hitchlogmp.domain.model.race.FINISH_CODE
+import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
+import org.gmautostop.hitchlogmp.domain.repository.Repository
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.gmautostop.hitchlogmp.export.ChronicleFormatter
 import org.gmautostop.hitchlogmp.export.ExportFormat
@@ -43,12 +48,17 @@ import org.gmautostop.hitchlogmp.export.FileSaver
 import org.gmautostop.hitchlogmp.ui.ViewState
 import org.gmautostop.hitchlogmp.ui.export.ExportStrings
 import org.gmautostop.hitchlogmp.ui.export.buildExportStrings
+import org.gmautostop.hitchlogmp.ui.races.ChronicleAuthor
+import org.gmautostop.hitchlogmp.ui.races.chronicleAuthors
+import org.gmautostop.hitchlogmp.ui.races.crewLabel
+import org.gmautostop.hitchlogmp.ui.races.displayTitle
 import org.lighthousegames.logging.logging
-import kotlin.time.Clock
 
 private data class RaceChronicleInfo(
     val race: Race?,
     val crew: String?,
+    val recordAuthors: Map<String, ChronicleAuthor>,
+    val possibleDuplicates: Map<String, HitchLogRecord>,
     val totalCheckpoints: Int?,
     val finishCheckpoint: Checkpoint?,
     val checkpointsById: Map<String, Checkpoint>,
@@ -139,9 +149,16 @@ class HitchLogViewModel(
                                                 val crew = (participant as? Response.Success)?.data
                                                     ?.takeIf { it.id == log.participantId }
                                                 val points = (checkpoints as? Response.Success)?.data
+                                                val authors = crew.chronicleAuthors()
                                                 RaceChronicleInfo(
                                                     race = (race as? Response.Success)?.data,
                                                     crew = crew?.crewLabel(),
+                                                    recordAuthors = authors,
+                                                    possibleDuplicates = possibleRecordDuplicates(
+                                                        recordResponse.data,
+                                                        authors.keys,
+                                                        log.chronicleTimeZone,
+                                                    ),
                                                     totalCheckpoints = points?.count { it.code != FINISH_CODE },
                                                     finishCheckpoint = points?.firstOrNull { it.code == FINISH_CODE },
                                                     checkpointsById = points.orEmpty().associateBy(Checkpoint::id),
@@ -200,6 +217,8 @@ class HitchLogViewModel(
                                                     raceId = logResponse.data.raceId,
                                                     raceTitle = info?.race?.displayTitle(),
                                                     raceCrew = info?.crew,
+                                                    recordAuthors = info?.recordAuthors.orEmpty(),
+                                                    possibleDuplicates = info?.possibleDuplicates.orEmpty(),
                                                     finishCheckpoint = info?.finishCheckpoint,
                                                     checkpointsById = info?.checkpointsById.orEmpty(),
                                                     markCrewNumbers = info?.markCrewNumbers.orEmpty(),
@@ -212,6 +231,30 @@ class HitchLogViewModel(
                     }
                 }
                 .collect { state.value = it }
+        }
+    }
+
+    suspend fun deletePossibleDuplicate(record: HitchLogRecord, otherId: String): AppError? {
+        val current = (state.value as? ViewState.Show)?.value ?: return AppError.NotFound
+        if (current.raceId.isBlank()) return AppError.NotFound
+        val records = when (val response = repository.getLogRecords(logId).first { it !is Response.Loading }) {
+            is Response.Success -> response.data
+            is Response.Failure -> return response.error
+            is Response.Loading -> return AppError.NotFound
+        }
+        val matches = possibleRecordDuplicates(
+            records,
+            current.recordAuthors.keys,
+            timeZoneOrDevice(current.timeZone),
+        )
+        if (matches[record.id]?.id != otherId && matches[otherId]?.id != record.id) return null
+        val latest = records.firstOrNull { it.id == record.id } ?: return null
+        if (checkFinishLock(records, latest, deleting = true) != FinishLockDecision.ALLOW) {
+            return AppError.RaceChronicleFinished
+        }
+        return when (val response = repository.deleteRecord(logId, latest).first { it !is Response.Loading }) {
+            is Response.Failure -> response.error
+            else -> null
         }
     }
 

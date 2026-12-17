@@ -174,6 +174,7 @@ private fun RaceScreen(
     LaunchedEffect(events) {
         events.collect { event ->
             when (event) {
+                is RaceDetailEvent.ChronicleCreated -> onOpenLog(event.logId)
                 is RaceDetailEvent.OperationFailed -> showError(event.error.displayMessage)
             }
         }
@@ -214,10 +215,10 @@ private fun RaceScreen(
                         }
                         Spacer(Modifier.height(20.dp))
                     }
-                    d.race?.let { race ->
+                    if (d.race != null) {
                         RaceChronicleLinkSheet(
                             visible = d.linkSheetVisible,
-                            raceTitle = race.name,
+                            raceTitle = title,
                             logs = d.linkableLogs,
                             selectedLogId = d.selectedChronicleId,
                             isLoading = d.isLinkingChronicle,

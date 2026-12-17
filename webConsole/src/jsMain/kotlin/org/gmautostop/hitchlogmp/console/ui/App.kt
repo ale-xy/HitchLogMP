@@ -19,8 +19,10 @@ import org.gmautostop.hitchlogmp.console.ui.races.RacesScreen
 import org.gmautostop.hitchlogmp.console.ui.chronicles.ChronicleListScreen
 import org.gmautostop.hitchlogmp.console.ui.chronicles.ChronicleScreen
 import org.gmautostop.hitchlogmp.console.ui.signin.SignInScreen
+import org.gmautostop.hitchlogmp.console.ui.publicrace.PublicChronicleScreen
 import org.gmautostop.hitchlogmp.console.ui.publicrace.PublicRaceScreen
 import org.gmautostop.hitchlogmp.console.ui.theme.consoleTheme
+import org.gmautostop.hitchlogmp.domain.model.race.Race
 import react.FC
 import react.Props
 
@@ -40,6 +42,7 @@ private val SessionGate = FC {
         SessionState.Initializing -> FullScreenLoader()
         SessionState.SignedOut -> SignInScreen()
         is SessionState.SignedIn -> AccessGate {
+            key = react.Key(session.userId)
             userId = session.userId
             userLabel = session.email ?: session.userId
             onSignOut = sessionStore::signOut
@@ -51,13 +54,23 @@ private val SessionGate = FC {
 private val RouteGate = FC {
     val router = inject<Router>()
     when (val route = useStateFlow(router.route)) {
-        is ConsoleRoute.PublicRace -> PublicRaceScreen { raceId = route.raceId }
+        is ConsoleRoute.PublicRace -> PublicRaceScreen {
+            key = react.Key(route.raceId)
+            raceId = route.raceId
+            showChronicles = route.showChronicles
+        }
+        is ConsoleRoute.PublicChronicle -> PublicChronicleScreen {
+            key = react.Key(route.path)
+            raceId = route.raceId
+            participantId = route.participantId
+        }
         else -> SessionGate()
     }
 }
 
 /** The signed-in user and what they may do; passed to every console screen. */
 external interface ConsoleScreenProps : Props {
+    var managedRaces: List<Race>
     var userId: String
     /** Shown in the top bar and «Вы вошли как …»: the email (no display name in the session yet). */
     var userLabel: String
@@ -67,6 +80,7 @@ external interface ConsoleScreenProps : Props {
 }
 
 fun ConsoleScreenProps.copyFrom(other: ConsoleScreenProps) {
+    managedRaces = other.managedRaces
     userId = other.userId
     userLabel = other.userLabel
     onSignOut = other.onSignOut
@@ -90,6 +104,7 @@ private val AccessGate = FC<ConsoleScreenProps> { props ->
             error = Strings.consoleError(access.error)
         }
         is AccessState.Granted -> ConsoleScreen {
+            managedRaces = access.managedRaces
             userId = props.userId
             userLabel = props.userLabel
             onSignOut = props.onSignOut
@@ -112,10 +127,12 @@ private val ConsoleScreen = FC<ConsoleScreenProps> { props ->
             raceId = route.raceId
         }
         is ConsoleRoute.ChronicleList -> ChronicleListScreen {
+            key = react.Key(route.path)
             copyFrom(props)
             raceId = route.raceId
         }
         is ConsoleRoute.Chronicle -> ChronicleScreen {
+            key = react.Key(route.path)
             copyFrom(props)
             raceId = route.raceId
             participantId = route.participantId

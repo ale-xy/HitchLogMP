@@ -48,6 +48,7 @@ internal class MyRacesViewModel(
 internal enum class RaceTab { LEGEND, PARTICIPANTS }
 
 internal sealed interface RaceDetailEvent {
+    data class ChronicleCreated(val logId: String) : RaceDetailEvent
     data class OperationFailed(val error: AppError) : RaceDetailEvent
 }
 
@@ -165,7 +166,10 @@ internal class RaceDetailViewModel(
         viewModelScope.launch {
             try {
                 when (val response = repository.createRaceLog(race, participant, name).first { it !is Response.Loading }) {
-                    is Response.Success -> linkSheetVisible.value = false
+                    is Response.Success -> {
+                        linkSheetVisible.value = false
+                        _events.send(RaceDetailEvent.ChronicleCreated(response.data))
+                    }
                     is Response.Failure -> _events.send(RaceDetailEvent.OperationFailed(response.error))
                     is Response.Loading -> Unit
                 }

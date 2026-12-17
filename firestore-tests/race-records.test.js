@@ -22,6 +22,8 @@ const legacy = {
 const structured = {
   ...legacy,
   checkpointId: "checkpoint-1",
+  checkpointCode: "1А",
+  checkpointDescription: "Мост",
   marks: [{ rawNumber: "12?" }],
 };
 let env;
@@ -74,7 +76,7 @@ test("replacing a structured document must preserve or explicitly clear its fiel
   await assertFails(setDoc(record, { ...legacy, text: "Старый редактор" }));
   await assertSucceeds(updateDoc(record, { text: "Заметка участника" }));
   expect((await getDoc(record)).data().marks).toEqual(structured.marks);
-  await assertSucceeds(setDoc(record, { ...legacy, checkpointId: null, marks: [] }));
+  await assertSucceeds(setDoc(record, { ...legacy, checkpointId: null, checkpointCode: null, checkpointDescription: null, marks: [] }));
   await assertSucceeds(setDoc(record, legacy));
 });
 
@@ -92,7 +94,9 @@ test("record and history writes validate top-level structured field types", asyn
   const record = doc(db, recordPath);
   const version = doc(db, recordPath, "history", "version");
   await assertFails(setDoc(record, { ...legacy, checkpointId: 1 }));
+  await assertFails(setDoc(record, { ...legacy, meetNames: ["Анна"] }));
   await assertSucceeds(setDoc(record, structured));
+  await assertFails(setDoc(version, { ...structured, finishCondition: true }));
   await assertFails(setDoc(version, { ...structured, marks: "12?" }));
   await assertSucceeds(setDoc(version, structured));
 });
@@ -152,3 +156,85 @@ test.each([{ deleting: true }, { cancellation: "IN_PROGRESS" }, { cancellation: 
     await assertFails(setDoc(doc(record, "history", "revision"), legacy));
   },
 );
+
+test("sharing ACLs and bearer token lookups are server-only", async () => {
+  const paths = ["chronicleShares/log", "chronicleShareLinks/test-token"];
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const path of paths) {
+      await setDoc(doc(db, path), { mode: "LINK", viewerUids: [partnerUid], logId: "log" });
+    }
+  });
+  const contexts = [env.authenticatedContext(crewUid), env.authenticatedContext(partnerUid), env.unauthenticatedContext()];
+  for (const context of contexts) {
+    for (const path of paths) {
+      const ref = doc(context.firestore(), path);
+      await assertFails(getDoc(ref));
+      await assertFails(setDoc(ref, { mode: "PRIVATE" }));
+    }
+  }
+});
+
+test("only a record change with fresh history can move the server acceptance time", async () => {
+  const db = env.authenticatedContext(crewUid).firestore();
+  const log = doc(db, "logs/log");
+  const record = doc(db, recordPath);
+  const first = doc(record, "history", "first");
+  const accepted = { acceptedAt: serverTimestamp(), recordId: "record", historyId: first.id };
+
+  await assertFails(updateDoc(log, { lastRecordSync: accepted }));
+  await assertFails(setDoc(record, { ...legacy, lastHistoryId: first.id }));
+  await assertFails(writeBatch(db)
+    .set(record, { ...legacy, lastHistoryId: first.id })
+    .update(log, { lastRecordSync: accepted })
+    .commit());
+  expect((await getDoc(record)).exists()).toBe(false);
+
+  await assertFails(writeBatch(db)
+    .set(record, { ...legacy, lastHistoryId: first.id })
+    .set(first, { ...legacy, historyId: first.id, changeType: "CREATE" })
+    .update(log, { lastRecordSync: { ...accepted, acceptedAt: Timestamp.fromMillis(0) } })
+    .commit());
+  await assertSucceeds(writeBatch(db)
+    .set(record, { ...legacy, lastHistoryId: first.id, serverCreatedAt: serverTimestamp(), authorUid: crewUid })
+    .set(first, { ...legacy, historyId: first.id, changeType: "CREATE" })
+    .update(log, { lastRecordSync: accepted })
+    .commit());
+  const original = (await getDoc(log)).data().lastRecordSync;
+  expect(original.acceptedAt).toEqual((await getDoc(record)).data().serverCreatedAt);
+  expect(original.historyId).toBe(first.id);
+  await assertFails(updateDoc(log, { lastRecordSync: accepted }));
+  await assertFails(updateDoc(log, { lastRecordSync: null }));
+
+  const partnerDb = env.authenticatedContext(partnerUid).firestore();
+  const partnerLog = doc(partnerDb, log.path);
+  const partnerRecord = doc(partnerDb, record.path);
+  const second = doc(partnerRecord, "history", "second");
+  const secondMarker = { acceptedAt: serverTimestamp(), recordId: record.id, historyId: second.id };
+  await assertFails(writeBatch(partnerDb)
+    .set(second, { ...legacy, historyId: second.id, changeType: "UPDATE" })
+    .update(partnerLog, { lastRecordSync: secondMarker })
+    .commit());
+  await assertSucceeds(writeBatch(partnerDb)
+    .update(partnerRecord, { deleted: true, lastHistoryId: second.id })
+    .set(second, { ...legacy, historyId: second.id, changeType: "DELETE" })
+    .update(partnerLog, { lastRecordSync: secondMarker })
+    .commit());
+  const latest = (await getDoc(log)).data().lastRecordSync;
+  expect(latest.historyId).toBe(second.id);
+  expect(latest.acceptedAt.toMillis()).toBeGreaterThanOrEqual(original.acceptedAt.toMillis());
+  await assertSucceeds(updateDoc(log, { name: "Название" }));
+  await assertSucceeds(updateDoc(record, { text: "Редакция старым клиентом" }));
+  expect((await getDoc(log)).data().lastRecordSync).toEqual(latest);
+
+  const outsiderDb = env.authenticatedContext("outsider").firestore();
+  await assertFails(updateDoc(doc(outsiderDb, log.path), { lastRecordSync: accepted }));
+});
+
+test("a chronicle cannot be created with a client-supplied acceptance time", async () => {
+  const db = env.authenticatedContext(crewUid).firestore();
+  await assertFails(setDoc(doc(db, "logs/new"), {
+    userId: crewUid,
+    lastRecordSync: { acceptedAt: serverTimestamp(), recordId: "new", historyId: "new" },
+  }));
+});
