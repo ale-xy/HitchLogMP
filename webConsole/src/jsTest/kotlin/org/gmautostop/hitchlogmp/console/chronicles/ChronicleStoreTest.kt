@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.console.chronicles
 
+import dev.gitlive.firebase.firestore.Timestamp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -13,11 +14,13 @@ import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordHistoryEntry
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
+import org.gmautostop.hitchlogmp.domain.model.RecordSync
 import org.gmautostop.hitchlogmp.domain.model.race.Participant
 import org.gmautostop.hitchlogmp.domain.model.race.Race
 import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import org.gmautostop.hitchlogmp.domain.repository.Repository
 import org.gmautostop.hitchlogmp.domain.repository.Response
+import org.gmautostop.hitchlogmp.toTimestamp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -95,6 +98,27 @@ class ChronicleStoreTest {
         assertEquals("—", (list.state.first { it is ChronicleListState.Loaded && it.items.single().editCount == "—" }
             as ChronicleListState.Loaded).items.single().editCount)
         assertIs<ChronicleContent.Error>(detail.state.first { it.content is ChronicleContent.Error }.content)
+    }
+
+    @Test
+    fun listAndDetailUseOnlyTheAcceptedTimeInTheChronicleZone() = runTest(UnconfinedTestDispatcher()) {
+        val oldLog = HitchLog(id = "log", raceId = "r", participantId = "crew", timeZone = "Asia/Yekaterinburg")
+        val list = ChronicleListStore("r", "judge", races, records, backgroundScope) {}
+        val detail = ChronicleStore("r", "crew", "judge", races, records, backgroundScope)
+
+        val acceptedAt = Instant.parse("2026-04-18T22:51:00Z").toTimestamp()
+        val accepted = RecordSync(acceptedAt, "f", "version")
+        for ((marker, expected) in listOf(
+            null to "—",
+            accepted.copy(acceptedAt = Timestamp.ServerTimestamp) to "—",
+            accepted to "19.04.2026 03:51",
+        )) {
+            races.logs.value = Response.Success(listOf(oldLog.copy(lastRecordSync = marker)))
+            val row = assertIs<ChronicleListState.Loaded>(list.state.first { it is ChronicleListState.Loaded }).items.single()
+            val view = assertIs<ChronicleContent.Loaded>(detail.state.first { it.content is ChronicleContent.Loaded }.content).view
+            assertEquals(expected, row.lastSync)
+            assertEquals(expected, view.lastSync)
+        }
     }
 
     @Test
