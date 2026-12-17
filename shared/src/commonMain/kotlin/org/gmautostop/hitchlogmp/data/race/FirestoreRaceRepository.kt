@@ -5,8 +5,10 @@ import dev.gitlive.firebase.firestore.CollectionReference
 import dev.gitlive.firebase.firestore.DocumentReference
 import dev.gitlive.firebase.firestore.DocumentSnapshot
 import dev.gitlive.firebase.firestore.FieldValue
+import dev.gitlive.firebase.firestore.FieldsAndValuesUpdateDSL
 import dev.gitlive.firebase.firestore.FirebaseFirestore
 import dev.gitlive.firebase.firestore.QuerySnapshot
+import dev.gitlive.firebase.firestore.ServerTimestampBehavior
 import dev.gitlive.firebase.firestore.Source
 import dev.gitlive.firebase.firestore.Timestamp
 import dev.gitlive.firebase.firestore.Transaction
@@ -190,16 +192,14 @@ internal class FirestoreRaceRepository(
             startAt = updated.startAt,
             controlEndsAt = updated.controlEndsAt,
             legend = updated.legend,
-        ) }) { _, _ ->
-            updateFields(raceRef(race.id)) {
-                "name" to updated.name
-                "kind" to updated.kind.name
-                "timeZone" to updated.timeZone
-                "publicPage" to updated.publicPage
-                "startAt" to updated.startAt?.toFirestoreTimestamp()
-                "controlEndsAt" to updated.controlEndsAt?.toFirestoreTimestamp()
-                "legend" to FirestoreLegend(updated.legend)
-            }
+        ) }) {
+            "name" to updated.name
+            "kind" to updated.kind.name
+            "timeZone" to updated.timeZone
+            "publicPage" to updated.publicPage
+            "startAt" to updated.startAt?.toFirestoreTimestamp()
+            "controlEndsAt" to updated.controlEndsAt?.toFirestoreTimestamp()
+            "legend" to FirestoreLegend(updated.legend)
         }
     }
 
@@ -208,12 +208,10 @@ internal class FirestoreRaceRepository(
         writePublicSnapshotChange(raceId, change = { current ->
             val updated = change(current)
             current.copy(startAt = updated.startAt, legend = updated.legend).withControlEndsAt()
-        }) { _, updated ->
-            updateFields(raceRef(raceId)) {
-                "startAt" to updated.startAt?.toFirestoreTimestamp()
-                "controlEndsAt" to updated.controlEndsAt?.toFirestoreTimestamp()
-                "legend" to FirestoreLegend(updated.legend)
-            }
+        }) { updated ->
+            "startAt" to updated.startAt?.toFirestoreTimestamp()
+            "controlEndsAt" to updated.controlEndsAt?.toFirestoreTimestamp()
+            "legend" to FirestoreLegend(updated.legend)
         }
     }
 
@@ -221,15 +219,15 @@ internal class FirestoreRaceRepository(
         flows.requireAuth()
         writePublicSnapshotChange(raceId, change = { race ->
             race.copy(legend = race.legend.copy(freeText = freeText))
-        }) { _, _ ->
-            updateFields(raceRef(raceId)) { "legend.freeText" to freeText }
+        }) {
+            "legend.freeText" to freeText
         }
     }
 
     override fun setRaceStatus(raceId: String, status: RaceStatus) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
-        writePublicSnapshotChange(raceId, change = { it.copy(status = status) }) { _, _ ->
-            updateFields(raceRef(raceId)) { "status" to status.name }
+        writePublicSnapshotChange(raceId, change = { it.copy(status = status) }) {
+            "status" to status.name
         }
     }
 
@@ -269,18 +267,21 @@ internal class FirestoreRaceRepository(
     override fun addArbiterByCode(raceId: String, code: String) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
         val (normalized, owner) = resolveCode(code)
-        writePublicSnapshotChange(raceId, change = { current -> current.copy(
-            arbiters = (current.arbiters + owner.uid).distinct(),
-            arbiterInfo = current.arbiterInfo + (owner.uid to ArbiterInfo(name = owner.displayName)),
-        ) }) { _, _ ->
-            if (get(membersRef(raceId).document(owner.uid)).exists) {
-                throw RaceRoleConflictException(Role.PARTICIPANT)
-            }
-            set(linkProofRef(raceId), linkProofData(owner.uid, normalized))
-            updateFields(raceRef(raceId)) {
-                "arbiters" to FieldValue.arrayUnion(owner.uid)
-                "arbiterInfo.${owner.uid}" to FirestoreArbiterInfo(name = owner.displayName)
-            }
+        writePublicSnapshotChange(
+            raceId,
+            change = { current -> current.copy(
+                arbiters = (current.arbiters + owner.uid).distinct(),
+                arbiterInfo = current.arbiterInfo + (owner.uid to ArbiterInfo(name = owner.displayName)),
+            ) },
+            write = {
+                if (get(membersRef(raceId).document(owner.uid)).exists) {
+                    throw RaceRoleConflictException(Role.PARTICIPANT)
+                }
+                set(linkProofRef(raceId), linkProofData(owner.uid, normalized))
+            },
+        ) { updated ->
+            "arbiters" to updated.arbiters
+            "arbiterInfo.${owner.uid}" to FirestoreArbiterInfo(name = owner.displayName)
         }
     }
 
@@ -288,11 +289,9 @@ internal class FirestoreRaceRepository(
         flows.requireAuth()
         writePublicSnapshotChange(raceId, change = { current ->
             current.copy(arbiters = current.arbiters - uid, arbiterInfo = current.arbiterInfo - uid)
-        }) { _, _ ->
-            updateFields(raceRef(raceId)) {
-                "arbiters" to FieldValue.arrayRemove(uid)
-                "arbiterInfo.$uid" to FieldValue.delete
-            }
+        }) { updated ->
+            "arbiters" to updated.arbiters
+            "arbiterInfo.$uid" to FieldValue.delete
         }
     }
 
@@ -300,8 +299,8 @@ internal class FirestoreRaceRepository(
         flows.requireAuth()
         writePublicSnapshotChange(raceId, change = { current ->
             current.copy(arbiterInfo = current.arbiterInfo + (uid to info))
-        }) { _, _ ->
-            updateFields(raceRef(raceId)) { "arbiterInfo.$uid" to FirestoreArbiterInfo(info) }
+        }) {
+            "arbiterInfo.$uid" to FirestoreArbiterInfo(info)
         }
     }
 
@@ -321,7 +320,8 @@ internal class FirestoreRaceRepository(
         writePublicSnapshotChange(
             raceId,
             checkpoints = { current -> current.filter { it.id != id } + saved },
-        ) { _, _ -> set(checkpointsRef(raceId).document(id), FirestoreCheckpoint(saved)) }
+            write = { set(checkpointsRef(raceId).document(id), FirestoreCheckpoint(saved)) },
+        )
         id
     }
 
@@ -330,7 +330,8 @@ internal class FirestoreRaceRepository(
         writePublicSnapshotChange(
             raceId,
             checkpoints = { current -> current.filter { it.id != checkpointId } },
-        ) { _, _ -> delete(checkpointsRef(raceId).document(checkpointId)) }
+            write = { delete(checkpointsRef(raceId).document(checkpointId)) },
+        )
     }
 
     // ----- public page -----
@@ -347,7 +348,7 @@ internal class FirestoreRaceRepository(
 
     override fun publishPublicSnapshot(raceId: String) = flows.repositoryFlow(isWrite = true) {
         flows.requireAuth()
-        writePublicSnapshotChange(raceId) { _, _ -> }
+        writePublicSnapshotChange(raceId)
     }
 
     /**
@@ -360,7 +361,8 @@ internal class FirestoreRaceRepository(
         change: (Race) -> Race = { it },
         checkpoints: (List<Checkpoint>) -> List<Checkpoint> = { it },
         allowParticipantsPublishBy: String? = null,
-        write: suspend Transaction.(Race, Race) -> Unit,
+        write: suspend Transaction.() -> Unit = {},
+        raceFields: FieldsAndValuesUpdateDSL.(Race) -> Unit = {},
     ) {
         repeat(MAX_SNAPSHOT_WRITE_ATTEMPTS) { attempt ->
             val initial = raceRef(raceId).get()
@@ -385,8 +387,13 @@ internal class FirestoreRaceRepository(
                     }
                     val before = latestDto.toRace(raceId)
                     val after = change(before)
-                    write(before, after)
-                    updateFields(raceRef(raceId)) { "snapshotVersion" to version + 1 }
+                    write()
+                    // A self-removing arbiter loses write access with this update.
+                    // Include the version in the same write as the changed race fields.
+                    updateFields(raceRef(raceId)) {
+                        raceFields(after)
+                        "snapshotVersion" to version + 1
+                    }
 
                     val publicRef = publicRaceRef(raceId)
                     if (!after.publicPage) {
@@ -409,10 +416,16 @@ internal class FirestoreRaceRepository(
                 // Some Firestore emulators/rules configurations report the losing concurrent
                 // transaction as PERMISSION_DENIED before the SDK retries it. Retry only when the
                 // race fence actually advanced; ordinary authorization failures are preserved.
-                val current = raceRef(raceId).get()
-                if (!current.exists || current.data<FirestoreRace>().snapshotVersion == version
-                    || attempt == MAX_SNAPSHOT_WRITE_ATTEMPTS - 1
-                ) throw error
+                if (attempt == MAX_SNAPSHOT_WRITE_ATTEMPTS - 1) throw error
+                val current = try {
+                    raceRef(raceId).get()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    // Loss of read access must not mask the original commit failure.
+                    throw error
+                }
+                if (!current.exists || current.data<FirestoreRace>().snapshotVersion == version) throw error
             }
         }
     }
@@ -649,12 +662,10 @@ internal class FirestoreRaceRepository(
             raceId,
             change = { it.copy(participantsPublishedAt = publishedAt) },
             allowParticipantsPublishBy = uid,
-        ) { _, _ ->
-            updateFields(raceRef(raceId)) {
-                "participantsPublishedAt" to publishedAt.toFirestoreTimestamp()
-                "participantsPublishOwner" to null
-                "participantsPublishLeaseUntil" to null
-            }
+        ) {
+            "participantsPublishedAt" to publishedAt.toFirestoreTimestamp()
+            "participantsPublishOwner" to null
+            "participantsPublishLeaseUntil" to null
         }
     }
 
@@ -706,6 +717,7 @@ internal class FirestoreRaceRepository(
                 "memberUids" to participant.memberUids,
                 "timeZone" to race.timeZone,
                 "chronicleReservationId" to participant.id,
+                "sharingResetAt" to FieldValue.serverTimestamp,
             ))
             .commit()
     }
@@ -747,7 +759,7 @@ internal class FirestoreRaceRepository(
         documents.map { it.data<FirestoreRace>().toRace(it.id) }
 
     private fun QuerySnapshot.toLogs(): List<HitchLog> =
-        documents.map { it.data<HitchLog>().apply { id = it.id } }
+        documents.map { it.data<HitchLog>(ServerTimestampBehavior.PREVIOUS).apply { id = it.id } }
             .sortedByDescending { it.creationTime.seconds }
 
     private companion object {

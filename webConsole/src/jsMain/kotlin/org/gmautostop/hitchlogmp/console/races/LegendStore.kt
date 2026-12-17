@@ -298,10 +298,12 @@ class LegendStore(
         finishEditing(section)
     }
 
+    private var nextCheckpointKey = 0
+
     fun setAddingCheckpoint(value: Boolean) = editDraft {
         if (!value) copy(addingCheckpoint = false)
         else {
-            val key = "new-${checkpointDrafts.size + 1}"
+            val key = "new-${++nextCheckpointKey}"
             copy(checkpointDrafts = checkpointDrafts + (key to Checkpoint()), addingCheckpoint = false)
         }
     }
@@ -318,22 +320,46 @@ class LegendStore(
         else copy(checkpointDrafts = checkpointDrafts - key, deletedCheckpointIds = deletedCheckpointIds + checkpoint.id)
     }
 
+    internal fun checkpointErrors(draft: LegendDraft): Map<String, String> = buildMap {
+        val rows = checkpoints.orEmpty().filter { it.id !in draft.deletedCheckpointIds }
+            .associateBy { it.id } + draft.checkpointDrafts
+        val counts = rows.values.groupingBy { it.code.trim().uppercase() }.eachCount()
+        for ((key, cp) in draft.checkpointDrafts) {
+            val code = cp.code.trim().uppercase()
+            when {
+                code.isEmpty() -> put("checkpointCode:$key", Strings.legendCheckpointCodeRequired)
+                !CHECKPOINT_CODE.matches(code) || code == FINISH_CODE ->
+                    put("checkpointCode:$key", Strings.legendCheckpointCodeInvalid)
+                counts.getValue(code) > 1 -> put("checkpointCode:$key", Strings.legendCheckpointCodeDuplicate)
+            }
+            if (cp.coordinates.isNotBlank() && parseCoordinates(cp.coordinates) == null) {
+                put("checkpointCoordinates:$key", Strings.legendCoordinatesInvalid)
+            }
+        }
+    }
+
     /** Validate every changed row before writing the checkpoint block. */
     fun saveCheckpoints() {
         val draft = ui.value.draft ?: return
         if (ui.value.busy) return
-        val edited = draft.checkpointDrafts.values
-        for ((draftKey, checkpoint) in draft.checkpointDrafts) if (checkpoint.coordinates.isNotBlank() && parseCoordinates(checkpoint.coordinates) == null) {
-            setFieldValidationError(LegendSection.CHECKPOINTS, "checkpointCoordinates:$draftKey", Strings.legendCoordinatesInvalid); return
+        val errors = checkpointErrors(draft)
+        if (errors.isNotEmpty()) {
+            val (field, message) = errors.entries.first()
+            ui.update {
+                it.copy(
+                    validationSection = LegendSection.CHECKPOINTS,
+                    validationField = field,
+                    validationError = message,
+                    touchedFields = it.touchedFields + errors.keys,
+                )
+            }
+            return
         }
-        val normalized = edited.map { cp -> cp.copy(code = cp.code.trim().uppercase(), coordinates = cp.coordinates.trim().takeIf { it.isNotEmpty() }?.let(::parseCoordinates)?.canonical().orEmpty()) }
-        val codes = normalized.map { it.code }
-        if (normalized.any { !CHECKPOINT_CODE.matches(it.code) || it.code == FINISH_CODE }) {
-            setValidationError(LegendSection.CHECKPOINTS, Strings.legendCheckpointCodeInvalid); return
-        }
-        val unchanged = checkpoints.orEmpty().filter { cp -> cp.id !in draft.deletedCheckpointIds && edited.none { it.id == cp.id } }
-        if (codes.distinct().size != codes.size || codes.any { code -> unchanged.any { it.code.equals(code, true) } }) {
-            setValidationError(LegendSection.CHECKPOINTS, Strings.legendCheckpointCodeDuplicate); return
+        val normalized = draft.checkpointDrafts.values.map { cp ->
+            cp.copy(
+                code = cp.code.trim().uppercase(),
+                coordinates = cp.coordinates.trim().takeIf { it.isNotEmpty() }?.let(::parseCoordinates)?.canonical().orEmpty(),
+            )
         }
         saveWithConfirmation(LegendSection.CHECKPOINTS) {
             var failure: Response.Failure<*>? = null

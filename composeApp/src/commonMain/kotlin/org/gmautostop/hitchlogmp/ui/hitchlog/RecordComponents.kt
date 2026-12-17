@@ -1,5 +1,7 @@
 package org.gmautostop.hitchlogmp.ui.hitchlog
 
+import org.gmautostop.hitchlogmp.domain.model.selectionText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,7 +72,7 @@ fun DateHeader(date: LocalDate) {
 fun RecordGroupCard(
     items: List<HitchLogRecord>,
     chronicleLocked: Boolean = false,
-    finishDescription: String? = null,
+    chroniclesPublished: Boolean = false,
     checkpointsById: Map<String, Checkpoint> = emptyMap(),
     markCrewNumbers: Map<String, String> = emptyMap(),
     editRecord: (String) -> Unit,
@@ -91,9 +93,8 @@ fun RecordGroupCard(
             RecordItem(
                 record = record,
                 isLast = idx == items.lastIndex,
-                locked = chronicleLocked && record.type != HitchLogRecordType.FINISH,
-                editableFinish = chronicleLocked && record.type == HitchLogRecordType.FINISH,
-                finishDescription = finishDescription,
+                locked = chroniclesPublished || (chronicleLocked && record.type != HitchLogRecordType.FINISH),
+                editableFinish = chronicleLocked && !chroniclesPublished && record.type == HitchLogRecordType.FINISH,
                 checkpoint = if (record.type == HitchLogRecordType.CHECKPOINT) {
                     record.checkpointId?.let(checkpointsById::get)
                 } else null,
@@ -113,17 +114,18 @@ internal fun RecordItem(
     isLast: Boolean,
     locked: Boolean = false,
     editableFinish: Boolean = false,
-    finishDescription: String? = null,
     checkpoint: Checkpoint? = null,
     markCrewNumbers: Map<String, String> = emptyMap(),
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     author: ChronicleAuthor? = null,
     isPossibleDuplicate: Boolean = false,
 ) {
     val recordTypeUi = record.type.toUi()
     val chipColors = recordChipColors(recordTypeUi.color, recordTypeUi.end)
-    val label = if (checkpoint == null) stringResource(record.type.toStringResource())
-    else stringResource(Res.string.race_checkpoint_title, checkpoint.code)
+    val checkpointCode = record.checkpointCode ?: checkpoint?.code
+    val label = if (record.type == HitchLogRecordType.CHECKPOINT && checkpointCode != null) {
+        stringResource(Res.string.race_checkpoint_title, checkpointCode)
+    } else stringResource(record.type.toStringResource())
     val duplicateColors = recordChipColors(RecordColor.YELLOW, end = false)
     val duplicateHighlight = if (isPossibleDuplicate) {
         Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
@@ -137,7 +139,7 @@ internal fun RecordItem(
         Modifier
             .fillMaxWidth()
             .then(duplicateHighlight)
-            .clickable(enabled = !locked || isPossibleDuplicate, onClick = onClick)
+            .then(if (onClick == null) Modifier else Modifier.clickable(enabled = !locked || isPossibleDuplicate, onClick = onClick))
     ) {
         Row(
             Modifier
@@ -195,8 +197,12 @@ internal fun RecordItem(
                         }
                     }
                 }
-                val description = checkpoint?.description?.takeIf(String::isNotBlank)
-                    ?: finishDescription?.takeIf { editableFinish && it.isNotBlank() }
+                val description = when (record.type) {
+                    HitchLogRecordType.MEET -> record.selectionText
+                    HitchLogRecordType.FINISH -> record.selectionText
+                    HitchLogRecordType.CHECKPOINT -> record.checkpointDescription.orEmpty()
+                    else -> ""
+                }.takeIf(String::isNotBlank)
                 if (description != null && description.trim() != record.text.trim()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -207,7 +213,7 @@ internal fun RecordItem(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (editableFinish || record.type == HitchLogRecordType.CHECKPOINT) record.marks.forEach { mark ->
+                if (record.type == HitchLogRecordType.FINISH || record.type == HitchLogRecordType.CHECKPOINT) record.marks.forEach { mark ->
                     val summary = markSummaryText(mark, mark.participantId?.let(markCrewNumbers::get))
                     if (summary.isNotBlank()) {
                         Text(

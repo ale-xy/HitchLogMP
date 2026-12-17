@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,16 +72,22 @@ import org.gmautostop.hitchlogmp.ui.designsystem.components.HLSection
 import org.gmautostop.hitchlogmp.ui.designsystem.components.HLTopBar
 import org.gmautostop.hitchlogmp.ui.designsystem.theme.HLTheme
 import org.gmautostop.hitchlogmp.ui.designsystem.tokens.HLTypography
+import org.gmautostop.hitchlogmp.ui.sharing.ChronicleListTabs
+import org.gmautostop.hitchlogmp.ui.sharing.SharedChronicleCards
+import org.gmautostop.hitchlogmp.ui.sharing.SharedChronicleItem
+import org.gmautostop.hitchlogmp.ui.sharing.SharedChronicleListViewModel
 import org.jetbrains.compose.resources.stringResource
 
 
 @Composable
-fun LogListScreen(
+internal fun LogListScreen(
     viewModel: LogListViewModel,
     openLog: (id: String) -> Unit,
     createLog: () -> Unit,
     editLog: (id: String) -> Unit,
     onSelectSection: (HLSection) -> Unit,
+    sharedViewModel: SharedChronicleListViewModel? = null,
+    openShared: (SharedChronicleItem) -> Unit = {},
 ) {
     val uiState by viewModel.state.collectAsStateWithLifecycle()
 
@@ -97,6 +104,8 @@ fun LogListScreen(
             createLog = createLog,
             editLog = editLog,
             onSelectSection = onSelectSection,
+            sharedViewModel = sharedViewModel,
+            openShared = openShared,
         )
     }
 }
@@ -110,8 +119,12 @@ private fun LogListScreen(
     createLog: () -> Unit,
     editLog: (id: String) -> Unit,
     onSelectSection: (HLSection) -> Unit,
+    sharedViewModel: SharedChronicleListViewModel? = null,
+    openShared: (SharedChronicleItem) -> Unit = {},
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
+    var selectedShared by rememberSaveable { mutableStateOf(false) }
+    val showShared = selectedShared && sharedViewModel != null
     val lazyListState = rememberLazyListState()
 
     // Bottom navigation (design RcNotes): the profile section replaces the logout icon.
@@ -133,7 +146,7 @@ private fun LogListScreen(
                 onNavigateUp = { /* not used */ },
                 actions = {
                     // Sort button
-                    Box {
+                    if (!showShared) Box {
                         IconButton(
                             onClick = { showSortMenu = !showSortMenu },
                             modifier = if (showSortMenu) {
@@ -163,8 +176,12 @@ private fun LogListScreen(
                 }
             )
 
+            if (sharedViewModel != null) ChronicleListTabs(showShared) { selectedShared = it }
+
             // Content
-            if (logs.isEmpty()) {
+            if (showShared) {
+                SharedChronicleCards(sharedViewModel, openShared)
+            } else if (logs.isEmpty()) {
                 HLEmptyState(
                     icon = Icons.AutoMirrored.Filled.MenuBook,
                     message = stringResource(Res.string.no_logs),
@@ -197,7 +214,7 @@ private fun LogListScreen(
         }
 
         // FAB
-        FloatingActionButton(
+        if (!showShared) FloatingActionButton(
             onClick = createLog,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -216,7 +233,7 @@ private fun LogListScreen(
         }
 
         // Version text at bottom-left (Android only)
-        getAppVersion()?.let { version ->
+        if (!showShared) getAppVersion()?.let { version ->
             Text(
                 text = version,
                 modifier = Modifier

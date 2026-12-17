@@ -25,11 +25,18 @@ import org.gmautostop.hitchlogmp.ui.races.MyRacesViewModel
 import org.gmautostop.hitchlogmp.ui.races.RaceDetailViewModel
 import org.gmautostop.hitchlogmp.ui.timezone.TimeZoneNames
 import org.gmautostop.hitchlogmp.ui.timezone.platformTimeZoneNames
+import org.gmautostop.hitchlogmp.ui.sharing.ShareSettingsViewModel
+import org.gmautostop.hitchlogmp.ui.sharing.SharedChronicleListViewModel
+import org.gmautostop.hitchlogmp.ui.sharing.SharedChronicleViewModel
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 val appModule = module {
+    viewModel { parameters -> ShareSettingsViewModel(get(), parameters.get()) }
+    viewModel { parameters -> SharedChronicleListViewModel(get(), get(), parameters.get()) }
+    viewModel { parameters -> SharedChronicleViewModel(get(), parameters[0], parameters[1]) }
+
     // Data-layer bindings (AuthService, Repository, FirestoreSyncTracker, LastOpenedLogPreferences)
     // live in :shared — see dataModule.
     single { SortPreferences() }
@@ -83,6 +90,7 @@ val appModule = module {
             raceRepository = races,
             observePublicParticipants = races::observePublicParticipants,
             observeCheckpoints = races::observeCheckpoints,
+            observeRace = races::observeRace,
         )
     }
     viewModel { params ->

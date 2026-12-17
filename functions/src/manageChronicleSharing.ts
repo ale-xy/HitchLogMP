@@ -29,6 +29,7 @@ const MAX_SCANNED_RECORDS = 2_000;
 interface Viewer {
   uid: string;
   displayName: string;
+  canEdit: boolean;
 }
 
 function documentId(value: unknown): string {
@@ -60,8 +61,16 @@ function storedToken(value: unknown): string | null {
   return typeof value === "string" && LINK_TOKEN_FORMAT.test(value) ? value : null;
 }
 
-function invitedViewers(share: DocumentData | undefined): Viewer[] {
-  return Array.isArray(share?.viewers) ? share.viewers as Viewer[] : [];
+function supportsEditors(log: DocumentData): boolean {
+  return !log.raceId && !log.participantId && log.creationTime instanceof Timestamp;
+}
+
+function invitedViewers(share: DocumentData | undefined, log: DocumentData): Viewer[] {
+  if (share?.mode !== "USERS" || !Array.isArray(share.viewers)) return [];
+  const editors = supportsEditors(log) && Array.isArray(share.editorUids) ? share.editorUids : [];
+  return share.viewers.map(({ uid, displayName }: Viewer) => ({
+    uid, displayName, canEdit: editors.includes(uid),
+  }));
 }
 
 async function loadChronicle(tx: Transaction, log: DocumentReference) {
@@ -77,7 +86,7 @@ async function manageShare(
   db: Firestore,
   caller: string,
   input: Record<string, unknown>,
-  action: "settings" | "setMode" | "addViewer" | "removeViewer",
+  action: "settings" | "setMode" | "findViewer" | "addViewer" | "removeViewer",
 ) {
   const logId = documentId(input.logId);
   const log = db.collection("logs").doc(logId);
@@ -96,10 +105,14 @@ async function manageShare(
     const stored = (await tx.get(settings)).data();
     const current = isSameChronicleShareScope(stored?.scope, data) ? stored : undefined;
     let mode: ChronicleShareMode = isShareMode(current?.mode) ? current.mode : "PRIVATE";
-    let viewers = invitedViewers(current);
+    let viewers = invitedViewers(current, data);
     const oldToken = storedToken(stored?.linkToken);
     const currentToken = storedToken(current?.linkToken);
     if (action === "settings") {
+      if (stored && !current) {
+        if (oldToken) tx.delete(linkRef(db, oldToken));
+        tx.delete(settings);
+      }
       return {
         ...logInfo, mode: canShare ? mode : "PRIVATE", canShare, viewers: canShare && mode === "USERS" ? viewers : [],
         linkToken: canShare && mode === "LINK" ? currentToken : null,
@@ -114,7 +127,7 @@ async function manageShare(
       throw new HttpsError("failed-precondition", "Race chronicles can be shared after the race ends");
     }
 
-    if (action === "addViewer") {
+    if (action === "findViewer" || action === "addViewer") {
       if (mode !== "USERS" || typeof input.code !== "string" || input.code.length > 64) {
         throw new HttpsError("invalid-argument", "Invalid invite code or share mode");
       }
@@ -126,11 +139,30 @@ async function manageShare(
       if (data.userId === uid || (Array.isArray(crew?.memberUids) && crew.memberUids.includes(uid))) {
         throw new HttpsError("invalid-argument", "Chronicle owner and crew already have access");
       }
-      if (!viewers.some((viewer) => viewer.uid === uid)) {
+      const existing = viewers.find((viewer) => viewer.uid === uid);
+      const displayName = publicLabel(match?.displayName).trim();
+      if (!displayName && (action === "findViewer" || input.viewerUid != null)) {
+        throw new HttpsError("failed-precondition", "Invitee must have a display name");
+      }
+      if (action === "findViewer") return { uid, displayName, canEdit: existing?.canEdit ?? false };
+      if (input.viewerUid != null && documentId(input.viewerUid) !== uid) {
+        throw new HttpsError("failed-precondition", "Invite code has changed");
+      }
+      if (input.canEdit != null && typeof input.canEdit !== "boolean") {
+        throw new HttpsError("invalid-argument", "Invalid editor permission");
+      }
+      const canEdit = input.canEdit === true;
+      if (canEdit && (input.viewerUid !== uid || !supportsEditors(data))) {
+        throw new HttpsError("failed-precondition", "Editing requires a confirmed viewer and a personal chronicle");
+      }
+      const viewer = { uid, displayName, canEdit };
+      if (existing) {
+        viewers = viewers.map((entry) => entry.uid === uid ? viewer : entry);
+      } else {
         if (viewers.length >= MAX_CHRONICLE_VIEWERS) {
           throw new HttpsError("resource-exhausted", "Too many chronicle viewers");
         }
-        viewers = [...viewers, { uid, displayName: publicLabel(match?.displayName) }];
+        viewers.push(viewer);
       }
     }
     if (action === "removeViewer") {
@@ -144,6 +176,7 @@ async function manageShare(
     const activeViewers = mode === "USERS" ? viewers : [];
     tx.set(settings, {
       scope: chronicleShareScope(data), mode, linkToken, viewers: activeViewers,
+      editorUids: activeViewers.filter((viewer) => viewer.canEdit).map((viewer) => viewer.uid),
       viewerUids: activeViewers.map((viewer) => viewer.uid),
     });
     return { ...logInfo, mode, canShare, viewers: activeViewers, linkToken };
@@ -173,14 +206,16 @@ async function readShare(db: Firestore, uid: string | undefined, input: Record<s
     const settings = (await tx.get(shareRef(db, logId))).data();
     if (token
       ? settings?.mode !== "LINK" || settings.linkToken !== token
-      : settings?.mode !== "USERS" || !invitedViewers(settings).some((viewer) => viewer.uid === caller)) {
+      : settings?.mode !== "USERS" || !Array.isArray(settings.viewerUids) || !settings.viewerUids.includes(caller)) {
       unavailable();
     }
     const log = db.collection("logs").doc(logId);
     const { data, raceData, canShare } = await loadChronicle(tx, log);
     if (!canShare || !isSameChronicleShareScope(settings?.scope, data)) unavailable();
+    const viewer = invitedViewers(settings, data).find((entry) => entry.uid === caller);
+    if (!token && !viewer) unavailable();
     const metadata = await sharedMetadata(tx, data, db);
-    if (summary) return { ...metadata, raceName: publicLabel(raceData?.name) };
+    if (summary) return { ...metadata, canEdit: viewer?.canEdit ?? false, raceName: publicLabel(raceData?.name) };
     const records = await tx.get(log.collection("records").orderBy("timestamp").limit(MAX_SCANNED_RECORDS + 1));
     if (records.size > MAX_SCANNED_RECORDS) {
       throw new HttpsError("resource-exhausted", "Shared chronicle is too large");
@@ -209,10 +244,15 @@ async function listShares(db: Firestore, uid: string, after: unknown) {
       const log = db.collection("logs").doc(share.id);
       const logData = (await tx.get(log)).data();
       if (!logData || !isSameChronicleShareScope(sharing.scope, logData)) return null;
+      const viewer = invitedViewers(sharing, logData).find((entry) => entry.uid === uid);
+      if (!viewer) return null;
       const race = logData.raceId
         ? (await tx.get(db.collection("races").doc(documentId(logData.raceId)))).data() : undefined;
       if (!chronicleCanBeShared(logData, race, Timestamp.now())) return null;
-      return { logId: share.id, ...(await sharedMetadata(tx, logData, db)), raceName: publicLabel(race?.name) };
+      return {
+        logId: share.id, canEdit: viewer.canEdit,
+        ...(await sharedMetadata(tx, logData, db)), raceName: publicLabel(race?.name),
+      };
     }));
     return {
       items: items.filter((item) => item !== null),
@@ -229,7 +269,8 @@ export async function manageChronicleSharing(db: Firestore, uid: string | undefi
   const action = input.action;
   if (action === "read" || action === "summary") return readShare(db, uid, input, action === "summary");
   if (action === "list") return listShares(db, viewerUid(uid), input.after);
-  if (action === "settings" || action === "setMode" || action === "addViewer" || action === "removeViewer") {
+  if (action === "settings" || action === "setMode" ||
+      action === "findViewer" || action === "addViewer" || action === "removeViewer") {
     return manageShare(db, viewerUid(uid), input, action);
   }
   throw new HttpsError("invalid-argument", "Unknown sharing action");
