@@ -1,10 +1,12 @@
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 
-const [flag, projectId, ...extra] = process.argv.slice(2);
-if (flag !== "--project" || !projectId || extra.length) {
-  throw new Error("Укажите явный ID проекта через --project.");
+const [flag, projectId, mode = "--dry-run", ...extra] = process.argv.slice(2);
+if (flag !== "--project" || !projectId || projectId.startsWith("-") || extra.length ||
+    !["--dry-run", "--apply"].includes(mode)) {
+  throw new Error("Укажите --project <ID проекта> и режим --dry-run или --apply.");
 }
+const preview = mode === "--dry-run";
 const db = getFirestore(initializeApp({ projectId }));
 const crews = await db.collectionGroup("participants").get();
 let prepared = 0;
@@ -27,13 +29,14 @@ for (const crew of crews.docs) {
       || (original && !memberUids.includes(original.get("userId")))) {
       return "conflict";
     }
+    if (preview) return "prepared";
     if (original) {
       transaction.set(reservation, { logId: original.id, participantId: crew.id });
       transaction.update(original.ref, { chronicleReservationId: crew.id, memberUids });
     }
     transaction.update(crew.ref, { chronicleReservationsReady: true });
     return "prepared";
-  });
+  }, { readOnly: preview });
   if (result === "conflict") {
     console.error(`Нужно согласовать оригинал хроники: ${crew.ref.path}`);
     conflicts++;
@@ -41,5 +44,5 @@ for (const crew of crews.docs) {
   if (result === "prepared") prepared++;
 }
 
-console.log(`Подготовлено экипажей: ${prepared}. Конфликтов: ${conflicts}.`);
+console.log(`${preview ? "Без записи, можно подготовить экипажей" : "Подготовлено экипажей"}: ${prepared}. Конфликтов: ${conflicts}.`);
 if (conflicts) process.exitCode = 1;
