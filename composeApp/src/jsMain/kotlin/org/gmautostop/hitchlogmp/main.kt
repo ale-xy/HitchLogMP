@@ -4,6 +4,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
 import androidx.navigation.compose.rememberNavController
 import kotlinx.browser.document
+import org.jetbrains.compose.resources.configureWebResources
 import org.gmautostop.hitchlogmp.di.initKoin
 import org.gmautostop.hitchlogmp.ui.HitchLogApp
 
@@ -14,6 +15,13 @@ fun main() {
         js("require('@js-joda/timezone')")
         console.log("js-joda timezone database loaded")
         
+        // Compose reads byte ranges from .cvr using offsets compiled into this JS bundle.
+        val buildHash = js("__webpack_hash__") as String
+        configureWebResources {
+            resourcePathMapping { path ->
+                if (path.endsWith(".cvr")) "./$path?v=$buildHash" else "./$path"
+            }
+        }
         initializeFirebaseForWeb()
         initKoin()
         ComposeViewport(document.getElementById("ComposeTarget")!!) {
