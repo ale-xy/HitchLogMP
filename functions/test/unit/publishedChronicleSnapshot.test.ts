@@ -17,13 +17,14 @@ describe("published chronicle projection", () => {
       {
         timestamp, type: "CHECKPOINT", text: "КП", checkpointId: "cp", authorUid: "private",
         history: [{ text: "private" }], serverCreatedAt: timestamp,
+        checkpointCode: "2А", checkpointDescription: "Мост",
         marks: [{
           participantId: "other", rawNumber: "12А", date: "2026-12-15",
-          time: "12:00", restUsed: 75, restParts: 2, authorUid: "private",
+          time: "12:00", restUsed: 75, restParts: 2, crewNumber: "12", authorUid: "private",
         }],
       },
       { timestamp, deleted: true, text: "private" },
-      { timestamp, type: "MEET", meetParticipantId: "other", meetRawNumber: "12А" },
+      { timestamp, type: "MEET", meetParticipantId: "other", meetRawNumber: "12А", meetNumber: "12", meetNames: "Анна" },
     ]);
     expect(projected).toEqual({
       participantId: "crew", raceNumber: 8, timeZone: "Europe/Moscow",
@@ -31,15 +32,15 @@ describe("published chronicle projection", () => {
       records: [
         {
           timestamp, type: "CHECKPOINT", text: "КП", checkpointId: "cp",
-          meetParticipantId: null, meetRawNumber: null,
+          meetParticipantId: null, meetRawNumber: null, checkpointCode: "2А", checkpointDescription: "Мост",
           marks: [{
             participantId: "other", rawNumber: "12А", date: "2026-12-15",
-            time: "12:00", restUsed: 75, restParts: 2,
+            time: "12:00", restUsed: 75, restParts: 2, crewNumber: "12",
           }],
         },
         {
           timestamp, type: "MEET", text: "", checkpointId: null,
-          meetParticipantId: "other", meetRawNumber: "12А", marks: [],
+          meetParticipantId: "other", meetRawNumber: "12А", meetNumber: "12", meetNames: "Анна", marks: [],
         },
       ],
     });
