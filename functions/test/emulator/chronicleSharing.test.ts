@@ -101,3 +101,91 @@ test("only the current race owner can open sharing after the deadline", async ()
   await expect(manageChronicleSharing(db, "crew-owner", request))
     .rejects.toMatchObject({ code: "permission-denied" });
 });
+
+test("lookup never grants access and editor confirmation rechecks the code", async () => {
+  const log = db.collection("logs").doc();
+  const share = db.collection("chronicleShares").doc(log.id);
+  await log.set({ userId: "editor-owner", creationTime: Timestamp.now() });
+  const code = "ABCD2345";
+  const profile = { uid: "editor", displayName: "Editor" };
+  const invite = db.collection("userCodes").doc(code);
+  await invite.set(profile);
+  const update = (options: object) =>
+    manageChronicleSharing(db, "editor-owner", { logId: log.id, ...options });
+  const list = () => manageChronicleSharing(db, profile.uid, { action: "list" });
+  const grant = { action: "addViewer", code, viewerUid: profile.uid, canEdit: true };
+  await update({ action: "setMode", mode: "USERS" });
+  await expect(manageChronicleSharing(db, "other", { action: "findViewer", code, logId: log.id }))
+    .rejects.toMatchObject({ code: "permission-denied" });
+  expect(await update({ action: "findViewer", code })).toEqual({ ...profile, canEdit: false });
+  expect(await list()).toMatchObject({ items: [] });
+  await expect(update({ action: "addViewer", code, canEdit: true }))
+    .rejects.toMatchObject({ code: "failed-precondition" });
+  await invite.update({ displayName: " " });
+  await expect(update({ action: "findViewer", code })).rejects.toMatchObject({ code: "failed-precondition" });
+  await invite.update({ uid: "someone-else", displayName: "Someone else" });
+  await expect(update(grant)).rejects.toMatchObject({ code: "failed-precondition" });
+  expect((await share.get()).data()).toMatchObject({ viewerUids: [], editorUids: [] });
+  await invite.set(profile);
+  await update(grant);
+  expect((await share.get()).data()).toMatchObject({ viewerUids: [profile.uid], editorUids: [profile.uid] });
+  expect(await update({ action: "settings" })).toMatchObject({ viewers: [{ ...profile, canEdit: true }] });
+  expect(await list()).toMatchObject({ items: [{ logId: log.id, canEdit: true }] });
+  expect(await manageChronicleSharing(db, profile.uid, { action: "summary", logId: log.id }))
+    .toMatchObject({ canEdit: true });
+  await update({ ...grant, canEdit: false });
+  expect(await list()).toMatchObject({ items: [{ canEdit: false }] });
+  await update(grant);
+  await update({ action: "removeViewer", viewerUid: profile.uid });
+  expect((await share.get()).data()).toMatchObject({ viewerUids: [], editorUids: [] });
+  await update(grant);
+  await update({ action: "setMode", mode: "LINK" });
+  expect((await share.get()).data()).toMatchObject({ viewerUids: [], editorUids: [] });
+});
+
+test("legacy scopes survive until the owner, creation time or race attachment changes", async () => {
+  const log = db.collection("logs").doc();
+  const share = db.collection("chronicleShares").doc(log.id);
+  const personal = { userId: "reset-owner", creationTime: Timestamp.fromMillis(1_000) };
+  await log.set(personal);
+  const code = "ABCD6789";
+  const uid = "reset-editor";
+  await db.collection("userCodes").doc(code).set({ uid, displayName: "New editor" });
+  const update = (options: object) =>
+    manageChronicleSharing(db, personal.userId, { logId: log.id, ...options });
+  const list = () => manageChronicleSharing(db, uid, { action: "list" });
+  await share.set({
+    mode: "USERS", viewerUids: [uid], viewers: [{ uid, displayName: "" }],
+    scope: { ownerUid: personal.userId, createdAt: personal.creationTime, raceId: "", participantId: "" },
+  });
+  expect(await list()).toMatchObject({ items: [{ canEdit: false }] });
+  const grant = { action: "addViewer", code, viewerUid: uid, canEdit: true };
+  await update(grant);
+  await log.update({ userId: "new-owner" });
+  expect(await list()).toMatchObject({ items: [] });
+  await log.set({ ...personal, creationTime: Timestamp.fromMillis(2_000) });
+  expect(await list()).toMatchObject({ items: [] });
+  const race = db.collection("races").doc();
+  await race.set({ status: "CLOSED", startAt: personal.creationTime, controlEndsAt: personal.creationTime });
+  const sharingResetAt = Timestamp.now();
+  const memberUids = [personal.userId];
+  await race.collection("participants").doc("team").set({ memberUids });
+  const attached = { ...personal, raceId: race.id, participantId: "team", memberUids, sharingResetAt };
+  await log.set(attached);
+  expect(await list()).toMatchObject({ items: [] });
+  await log.set({ ...personal, sharingResetAt });
+  expect(await list()).toMatchObject({ items: [] });
+  await expect(manageChronicleSharing(db, uid, { action: "read", logId: log.id }))
+    .rejects.toMatchObject({ code: "not-found" });
+  expect(await update({ action: "settings" })).toMatchObject({ mode: "PRIVATE", viewers: [] });
+  expect((await share.get()).exists).toBe(false);
+  await update({ action: "setMode", mode: "USERS" });
+  await update(grant);
+  expect(await list()).toMatchObject({ items: [{ canEdit: true }] });
+  await log.set(attached);
+  await update({ action: "setMode", mode: "USERS" });
+  await expect(update(grant)).rejects.toMatchObject({ code: "failed-precondition" });
+  await update({ action: "addViewer", code });
+  expect(await list()).toMatchObject({ items: [{ canEdit: false }] });
+  expect((await share.get()).data()).toMatchObject({ editorUids: [] });
+});
