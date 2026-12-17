@@ -26,6 +26,7 @@ import org.gmautostop.hitchlogmp.console.ui.useStateFlow
 import react.FC
 import react.ReactNode
 import react.create
+import react.useMemo
 import react.dom.html.ReactHTML.form
 import web.cssom.AlignItems
 import web.cssom.Display
@@ -46,7 +47,7 @@ import web.html.submit
  * Email/password below the design's content stays: it is the sign-in method projects have today.
  */
 val SignInScreen = FC {
-    val store = inject<SignInStore>()
+    val store = useMemo(Unit) { inject<SignInStore>() }
     val state = useStateFlow(store.state)
     val formError = state.error
     val desktop = useIsDesktop()
@@ -84,7 +85,7 @@ val SignInScreen = FC {
                         variant = TypographyVariant.h5
                         component = react.dom.html.ReactHTML.h1
                         sx { fontWeight = integer(400) }
-                        +Strings.signInTitle
+                        +(if (state.registering) Strings.createAccount else Strings.signInTitle)
                     }
                     Button {
                         type = ButtonType.button
@@ -121,12 +122,25 @@ val SignInScreen = FC {
                         label = ReactNode(Strings.password)
                         type = InputType.password
                         name = "password"
-                        autoComplete = "current-password"
+                        autoComplete = if (state.registering) "new-password" else "current-password"
                         fullWidth = true
                         value = state.password
-                        error = formError == SignInError.EmptyPassword
+                        error = formError == SignInError.EmptyPassword || formError == SignInError.WeakPassword
                         disabled = state.inProgress
                         onTextChange { store.onPasswordChange(it) }
+                    }
+                    if (state.registering) {
+                        TextField {
+                            label = ReactNode(Strings.confirmPassword)
+                            type = InputType.password
+                            name = "confirmation"
+                            autoComplete = "new-password"
+                            fullWidth = true
+                            value = state.confirmation
+                            error = formError == SignInError.PasswordMismatch
+                            disabled = state.inProgress
+                            onTextChange { store.onConfirmationChange(it) }
+                        }
                     }
                     if (formError != null) {
                         Alert {
@@ -139,7 +153,18 @@ val SignInScreen = FC {
                         variant = ButtonVariant.contained
                         fullWidth = true
                         disabled = state.inProgress
-                        +(if (state.inProgress) Strings.signingIn else Strings.signIn)
+                        +(when {
+                            state.registering && state.inProgress -> Strings.registering
+                            state.registering -> Strings.createAccount
+                            state.inProgress -> Strings.signingIn
+                            else -> Strings.signIn
+                        })
+                    }
+                    Button {
+                        type = ButtonType.button
+                        disabled = state.inProgress
+                        onClick = { store.toggleRegistration() }
+                        +(if (state.registering) Strings.backToLogin else Strings.createAccount)
                     }
                 }
             }

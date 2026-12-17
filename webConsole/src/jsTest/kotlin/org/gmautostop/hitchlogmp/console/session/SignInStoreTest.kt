@@ -28,6 +28,13 @@ class FakeConsoleAuth : ConsoleAuth {
         signInResult.await()
     }
 
+    val registrations = mutableListOf<String>()
+
+    override suspend fun register(email: String, password: String) {
+        registrations += email
+        signInResult.await()
+    }
+
     var googleCalls = 0
     var googleResult: CompletableDeferred<Unit> = CompletableDeferred(Unit)
 
@@ -46,6 +53,52 @@ class SignInStoreTest {
     private val auth = FakeConsoleAuth()
 
     private fun TestScope.store() = SignInStore(auth, backgroundScope)
+
+    @Test
+    fun registrationValidatesAndWaitsForSession() = runTest(UnconfinedTestDispatcher()) {
+        val store = store()
+        val session = SessionStore(auth, backgroundScope)
+        store.toggleRegistration()
+        store.onEmailChange("bad")
+        store.submit()
+        assertEquals(SignInError.InvalidEmail, store.state.value.error)
+        store.onEmailChange(" new@example.org ")
+        store.onPasswordChange("short")
+        store.submit()
+        assertEquals(SignInError.WeakPassword, store.state.value.error)
+        store.onPasswordChange("secret")
+        store.submit()
+        assertEquals(SignInError.PasswordMismatch, store.state.value.error)
+        store.onConfirmationChange("secret")
+        auth.signInResult = CompletableDeferred()
+        store.submit()
+        store.toggleRegistration()
+        store.submit()
+        store.signInWithGoogle()
+        assertEquals(listOf("new@example.org"), auth.registrations)
+        assertEquals(0, auth.googleCalls)
+        assertTrue(store.state.value.registering)
+        auth.signInResult.complete(Unit)
+        assertEquals(SignInFormState(email = "new@example.org"), store.state.value)
+        assertEquals(SessionState.SignedOut, session.state.value)
+    }
+
+    @Test
+    fun registrationFailureAllowsLoginWithoutRetainingPasswords() = runTest(UnconfinedTestDispatcher()) {
+        val store = store()
+        store.toggleRegistration()
+        store.onEmailChange("used@example.org")
+        store.onPasswordChange("secret")
+        store.onConfirmationChange("secret")
+        auth.signInResult = CompletableDeferred()
+        store.submit()
+        auth.signInResult.completeExceptionally(Exception("auth/email-already-in-use"))
+        assertEquals(SignInError.EmailTaken, store.state.value.error)
+        assertEquals("", store.state.value.password)
+        assertEquals("", store.state.value.confirmation)
+        store.toggleRegistration()
+        assertEquals(SignInFormState(email = "used@example.org"), store.state.value)
+    }
 
     @Test
     fun emptyEmailIsRejectedWithoutRequest() = runTest(UnconfinedTestDispatcher()) {

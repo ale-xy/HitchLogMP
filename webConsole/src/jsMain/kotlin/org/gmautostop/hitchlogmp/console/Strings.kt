@@ -64,6 +64,10 @@ object Strings {
     const val publicMapFile = "GPX для навигатора"
 
     // Sign-in
+    const val createAccount = "Создать аккаунт"
+    const val backToLogin = "Вернуться ко входу"
+    const val confirmPassword = "Повторите пароль"
+    const val registering = "Регистрация…"
     const val signInTitle = "Вход в консоль"
     const val signInWithGoogle = "Войти через Google"
     const val signInOr = "или"
@@ -74,6 +78,9 @@ object Strings {
     const val signOut = "Выйти"
 
     fun signInError(error: SignInError): String = when (error) {
+        SignInError.EmailTaken -> "Этот email уже используется"
+        SignInError.WeakPassword -> "Минимум 6 символов"
+        SignInError.PasswordMismatch -> "Пароли не совпадают"
         SignInError.EmptyEmail -> "Введите почту"
         SignInError.EmptyPassword -> "Введите пароль"
         SignInError.InvalidEmail -> "Неверный формат почты"
