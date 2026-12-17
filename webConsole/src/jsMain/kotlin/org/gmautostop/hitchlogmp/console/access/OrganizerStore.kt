@@ -65,7 +65,8 @@ internal class OrganizerStore(
                 action(current)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
+                // A rejected Firebase JS promise can contain a native Error, not a Kotlin Exception.
                 OrganizerForm(current.input, message = Strings.accountFailure)
             }
         }
