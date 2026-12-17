@@ -343,6 +343,7 @@ service cloud.firestore {
       match /publicParticipants/{participantId} {
         allow read: if canReadRace(raceId, raceData(raceId));
         allow create, update: if isManagerOf(getAfter(/databases/$(database)/documents/races/$(raceId)).data)
+          && raceAcceptsWrites(getAfter(/databases/$(database)/documents/races/$(raceId)).data)
           && getAfter(/databases/$(database)/documents/races/$(raceId)).data.get('participantsPublishOwner', null) == request.auth.uid
           && getAfter(/databases/$(database)/documents/races/$(raceId)).data.get('participantsPublishLeaseUntil', null) is timestamp
           && getAfter(/databases/$(database)/documents/races/$(raceId)).data.participantsPublishLeaseUntil > request.time;

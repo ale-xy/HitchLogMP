@@ -1192,20 +1192,36 @@ describe("atomic crew and chronicle ownership", () => {
     await seedBase({ race: { startAt: hoursFromNow(-1) } });
     const owner = as(MEMBER);
     const manager = as(ORG);
-    const create = writeBatch(owner);
-    create.set(doc(owner, reservationPath), { logId: LOG, participantId: PID });
-    create.set(doc(owner, logPath), raceLogData(MEMBER, [MEMBER], { chronicleReservationId: PID }));
+    function createChronicle() {
+      const create = writeBatch(owner);
+      create.set(doc(owner, reservationPath), { logId: LOG, participantId: PID });
+      create.set(doc(owner, logPath), raceLogData(MEMBER, [MEMBER], { chronicleReservationId: PID }));
+      return create.commit();
+    }
+    const removeMember = () => unlink(manager, MEMBER, []).commit();
+    const [creation, removal] = await Promise.allSettled([createChronicle(), removeMember()]);
+    const created = creation.status === "fulfilled";
+    const removed = removal.status === "fulfilled";
+    expect(created && removed).toBe(false);
 
-    const results = await Promise.allSettled([create.commit(), unlink(manager, MEMBER, []).commit()]);
-
-    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-    const log = await getDoc(doc(manager, logPath));
-    const crew = await getDoc(doc(manager, participantPath));
-    const reservation = await getDoc(doc(manager, reservationPath));
-    const membership = await getDoc(doc(manager, memberPath(MEMBER)));
-    expect(reservation.exists()).toBe(log.exists());
-    expect(membership.exists()).toBe(log.exists());
-    expect(crew.data().memberUids).toEqual(log.exists() ? [MEMBER] : []);
+    // Read the committed state independently of the winner's access rights.
+    // The emulator can reject both batches when their rule lookups contend.
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const [log, crew, reservation, membership] = await Promise.all(
+        [logPath, participantPath, reservationPath, memberPath(MEMBER)].map((path) => getDoc(doc(db, path))),
+      );
+      expect(log.exists()).toBe(created);
+      expect(reservation.exists()).toBe(created);
+      expect(membership.exists()).toBe(!removed);
+      expect(crew.data().memberUids).toEqual(removed ? [] : [MEMBER]);
+    });
+    if (removed) {
+      await assertFails(createChronicle());
+    } else {
+      if (!created) await assertSucceeds(createChronicle());
+      await assertFails(removeMember());
+    }
   });
 
   test("without a chronicle unlink works after start, while an unmigrated crew is protected", async () => {
