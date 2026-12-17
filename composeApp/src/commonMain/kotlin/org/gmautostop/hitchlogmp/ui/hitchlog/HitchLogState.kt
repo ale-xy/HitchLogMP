@@ -37,6 +37,7 @@ data class HitchLogState(
     val possibleDuplicates: Map<String, HitchLogRecord> = emptyMap(),
     val finishCheckpoint: Checkpoint? = null,
     val ownerUid: String = "",
+    val chroniclesPublished: Boolean = false,
     val checkpointsById: Map<String, Checkpoint> = emptyMap(),
     val markCrewNumbers: Map<String, String> = emptyMap(),
 )

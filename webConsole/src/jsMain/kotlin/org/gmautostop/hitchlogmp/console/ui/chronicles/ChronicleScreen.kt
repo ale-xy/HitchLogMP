@@ -184,6 +184,13 @@ val ChronicleScreen = FC<ChronicleScreenProps> { props ->
                     content.view.state?.let { status -> Typography { +status } }
                     Typography { +"${content.view.activeRecordCount} ${Strings.countWord(content.view.activeRecordCount, "запись", "записи", "записей")}" }
                     Typography { +"${content.view.editCount} ${Strings.countWord(content.view.editCount, "правка", "правки", "правок")}" }
+                    Box {
+                        Typography { +"${Strings.chronicleInfoLastSync} · ${content.view.lastSync}" }
+                        Typography {
+                            sx { fontSize = 13.px; color = "text.secondary".unsafeCast<Color>() }
+                            +Strings.chronicleInfoLastSyncHelp
+                        }
+                    }
                     if (publication.publication?.publishedAt != null) Button {
                         variant = mui.material.ButtonVariant.outlined
                         sx { if (desktop) marginLeft = "auto".unsafeCast<web.cssom.MarginLeft>() }

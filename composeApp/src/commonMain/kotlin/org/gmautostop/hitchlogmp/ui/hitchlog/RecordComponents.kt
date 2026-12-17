@@ -70,6 +70,7 @@ fun DateHeader(date: LocalDate) {
 fun RecordGroupCard(
     items: List<HitchLogRecord>,
     chronicleLocked: Boolean = false,
+    chroniclesPublished: Boolean = false,
     finishDescription: String? = null,
     checkpointsById: Map<String, Checkpoint> = emptyMap(),
     markCrewNumbers: Map<String, String> = emptyMap(),
@@ -91,8 +92,8 @@ fun RecordGroupCard(
             RecordItem(
                 record = record,
                 isLast = idx == items.lastIndex,
-                locked = chronicleLocked && record.type != HitchLogRecordType.FINISH,
-                editableFinish = chronicleLocked && record.type == HitchLogRecordType.FINISH,
+                locked = chroniclesPublished || (chronicleLocked && record.type != HitchLogRecordType.FINISH),
+                editableFinish = chronicleLocked && !chroniclesPublished && record.type == HitchLogRecordType.FINISH,
                 finishDescription = finishDescription,
                 checkpoint = if (record.type == HitchLogRecordType.CHECKPOINT) {
                     record.checkpointId?.let(checkpointsById::get)
@@ -196,7 +197,7 @@ internal fun RecordItem(
                     }
                 }
                 val description = checkpoint?.description?.takeIf(String::isNotBlank)
-                    ?: finishDescription?.takeIf { editableFinish && it.isNotBlank() }
+                    ?: finishDescription?.takeIf { record.type == HitchLogRecordType.FINISH && it.isNotBlank() }
                 if (description != null && description.trim() != record.text.trim()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -207,7 +208,7 @@ internal fun RecordItem(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (editableFinish || record.type == HitchLogRecordType.CHECKPOINT) record.marks.forEach { mark ->
+                if (record.type == HitchLogRecordType.FINISH || record.type == HitchLogRecordType.CHECKPOINT) record.marks.forEach { mark ->
                     val summary = markSummaryText(mark, mark.participantId?.let(markCrewNumbers::get))
                     if (summary.isNotBlank()) {
                         Text(

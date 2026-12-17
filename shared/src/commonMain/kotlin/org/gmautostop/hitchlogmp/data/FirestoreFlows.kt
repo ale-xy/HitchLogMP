@@ -52,7 +52,7 @@ internal class FirestoreFlows(
             emit(Response.Loading())
             val result = body()
             if (isWrite) {
-                syncTracker.trackWrite()
+                trackPendingWrite()
             }
             emit(Response.Success(result))
         }.catch { error ->
@@ -119,6 +119,8 @@ internal class FirestoreFlows(
         onUnauthenticated = { flow { throw NotAuthenticatedException() } },
         snapshotQuery = snapshotQuery
     )
+
+    fun trackPendingWrite() = syncTracker.trackWrite()
 
     /** The signed-in user's id, or [NotAuthenticatedException]. */
     fun requireAuth(): String = requireUser().id
