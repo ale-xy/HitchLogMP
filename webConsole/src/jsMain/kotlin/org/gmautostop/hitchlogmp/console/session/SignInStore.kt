@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.gmautostop.hitchlogmp.domain.logic.CredentialError
+import org.gmautostop.hitchlogmp.domain.logic.EmailValidation
 
 enum class SignInError {
     EmailTaken,
@@ -93,13 +95,24 @@ class SignInStore(
         val form = state.value
         if (form.inProgress) return
         val email = form.email.trim()
-        val validationError = when {
-            email.isEmpty() -> SignInError.EmptyEmail
-            form.registering && !email.matches(Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) -> SignInError.InvalidEmail
-            form.password.isEmpty() || (form.registering && form.password.isBlank()) -> SignInError.EmptyPassword
-            form.registering && form.password.length < 6 -> SignInError.WeakPassword
-            form.registering && form.password != form.confirmation -> SignInError.PasswordMismatch
-            else -> null
+        val validationError = if (form.registering) {
+            val error = EmailValidation.email(email)
+                ?: EmailValidation.password(form.password)
+                ?: EmailValidation.confirmation(form.password, form.confirmation)
+            when (error) {
+                CredentialError.EMPTY_EMAIL -> SignInError.EmptyEmail
+                CredentialError.INVALID_EMAIL -> SignInError.InvalidEmail
+                CredentialError.EMPTY_PASSWORD -> SignInError.EmptyPassword
+                CredentialError.WEAK_PASSWORD -> SignInError.WeakPassword
+                CredentialError.PASSWORD_MISMATCH -> SignInError.PasswordMismatch
+                null -> null
+            }
+        } else {
+            when {
+                email.isEmpty() -> SignInError.EmptyEmail
+                form.password.isEmpty() -> SignInError.EmptyPassword
+                else -> null
+            }
         }
         if (validationError != null) {
             state.update { it.copy(error = validationError) }

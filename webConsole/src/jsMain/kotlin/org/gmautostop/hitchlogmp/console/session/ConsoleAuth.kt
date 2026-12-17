@@ -37,8 +37,9 @@ class FirebaseConsoleAuth(private val authService: AuthService) : ConsoleAuth {
 
     override val repositoryUserIds: Flow<String?> = authService.currentUser.map { it?.id }
 
-    override suspend fun register(email: String, password: String) =
+    override suspend fun register(email: String, password: String) {
         authService.createUserWithEmailAndPassword(email, password)
+    }
 
     override suspend fun signIn(email: String, password: String) =
         authService.signInWithEmailAndPassword(email, password)
