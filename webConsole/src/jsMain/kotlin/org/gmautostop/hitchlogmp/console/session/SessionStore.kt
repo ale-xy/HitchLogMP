@@ -14,7 +14,7 @@ sealed interface SessionState {
 
     data object SignedOut : SessionState
 
-    data class SignedIn(val userId: String, val email: String?) : SessionState
+    data class SignedIn(val userId: String, val email: String?, val displayName: String? = null) : SessionState
 }
 
 /**
@@ -23,7 +23,7 @@ sealed interface SessionState {
  */
 fun User?.toSessionState(): SessionState =
     if (this == null || isAnonymous) SessionState.SignedOut
-    else SessionState.SignedIn(userId = id, email = email)
+    else SessionState.SignedIn(userId = id, email = email, displayName = displayName)
 
 /** Who is signed in to the console. One per app, lives as long as the page. */
 class SessionStore(

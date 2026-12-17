@@ -4,18 +4,16 @@ import mui.material.AppBar
 import mui.material.AppBarPosition
 import mui.material.Avatar
 import mui.material.Box
-import mui.material.ButtonBase
 import mui.material.CircularProgress
 import mui.material.Drawer
 import mui.material.IconButton
 import mui.material.IconButtonColor
-import mui.material.Menu
-import mui.material.MenuItem
 import mui.material.Toolbar
 import mui.material.Typography
 import mui.material.useMediaQuery
 import mui.system.sx
 import org.gmautostop.hitchlogmp.console.Strings
+import org.gmautostop.hitchlogmp.console.ui.access.AccountButton
 import org.gmautostop.hitchlogmp.console.ui.theme.ON_SECONDARY_COLOR
 import org.gmautostop.hitchlogmp.console.ui.theme.SECONDARY_COLOR
 import react.FC
@@ -25,6 +23,7 @@ import react.ReactNode
 import react.dom.html.ReactHTML.nav
 import react.useState
 import web.cssom.AlignItems
+import web.cssom.ClassName
 import web.cssom.Color
 import web.cssom.Display
 import web.cssom.FlexDirection
@@ -39,7 +38,6 @@ import web.cssom.pct
 import web.cssom.px
 import web.cssom.rgb
 import web.cssom.vh
-import web.dom.Element
 
 /** Desktop layout (side menu) from this width; below it — the phone layout of the design. */
 const val DESKTOP_QUERY = "(min-width:900px)"
@@ -192,7 +190,7 @@ val BrandTitle = FC {
         }
         LogoIcon()
         Typography {
-            sx { fontSize = 18.px; fontWeight = integer(500) }
+            sx { fontSize = 20.px; fontWeight = integer(500) }
             +Strings.brand
         }
         Typography {
@@ -221,70 +219,6 @@ val UserAvatar = FC<UserAvatarProps> { props ->
     }
 }
 
-private external interface AccountButtonProps : Props {
-    var userLabel: String
-    var showLabel: Boolean
-    var onSignOut: () -> Unit
-}
-
-/** Account in the top bar; a click opens the menu with «Выйти». */
-private val AccountButton = FC<AccountButtonProps> { props ->
-    val (accountOpen, setAccountOpen) = useState(false)
-    val (anchor, setAnchor) = useState<Element?>(null)
-    ButtonBase {
-        ariaLabel = props.userLabel
-        onClick = { event -> setAnchor(event.currentTarget) }
-        sx {
-            display = Display.flex
-            alignItems = AlignItems.center
-            gap = 10.px
-            borderRadius = 16.px
-            color = "inherit".unsafeCast<Color>()
-        }
-        if (props.showLabel) {
-            Typography {
-                sx { fontSize = 14.px }
-                +props.userLabel
-            }
-        }
-        UserAvatar { userLabel = props.userLabel }
-    }
-    Menu {
-        open = anchor != null
-        anchorEl = anchor?.let { el -> { el } }
-        onClose = { setAnchor(null) }
-        MenuItem {
-            onClick = {
-                setAnchor(null)
-                setAccountOpen(true)
-            }
-            +Strings.myRaceCode
-        }
-        MenuItem {
-            onClick = {
-                setAnchor(null)
-                props.onSignOut()
-            }
-            +Strings.signOut
-        }
-    }
-    if (accountOpen) {
-        mui.material.Dialog {
-            open = true
-            fullWidth = true
-            onClose = { _, _ -> setAccountOpen(false) }
-            mui.material.DialogTitle { +Strings.myRaceCode }
-            mui.material.DialogContent { org.gmautostop.hitchlogmp.console.ui.access.AccountTools() }
-            mui.material.DialogActions {
-                mui.material.Button {
-                    onClick = { setAccountOpen(false) }
-                    +Strings.close
-                }
-            }
-        }
-    }
-}
-
 /** Simple top bar of the pages outside the console (design: Login, NoAccess). */
 external interface PlainTopBarProps : Props {
     var userLabel: String?
@@ -293,13 +227,14 @@ external interface PlainTopBarProps : Props {
 val PlainTopBar = FC<PlainTopBarProps> { props ->
     val desktop = useIsDesktop()
     AppBar {
+        className = ClassName("account-header")
         position = AppBarPosition.static
         Toolbar {
             sx { gap = 12.px }
             if (desktop) {
                 BrandTitle()
             } else {
-                LogoIcon()
+                LogoIcon { size = 24.0 }
                 Typography {
                     sx { fontSize = 20.px; fontWeight = integer(500); flexGrow = number(1.0) }
                     +Strings.brand
