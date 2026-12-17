@@ -60,6 +60,7 @@ data class RaceSettingsView(
     val publicPage: Boolean,
     val canEnablePublicPage: Boolean,
     val arbiters: List<ArbiterRow>,
+    val canAddSelfAsArbiter: Boolean,
     /** «Удалить черновик гонки»: the creator, and only while it is a draft. */
     val canDelete: Boolean,
 )
@@ -102,6 +103,7 @@ fun Race.toSettingsView(checkpoints: List<Checkpoint>?, uid: String, now: Instan
         missing = if (status == RaceStatus.DRAFT) missingLegend else emptyList(),
         publicPage = publicPage,
         canEnablePublicPage = canPublish,
+        canAddSelfAsArbiter = createdBy == uid && !isArbiter(uid),
         arbiters = arbiters.map { arbiterUid ->
             val info = arbiterInfo[arbiterUid]
             val name = info?.name?.trim().orEmpty()
