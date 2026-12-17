@@ -28,6 +28,7 @@ import { DEFAULT_MAX_EVENT_AGE_HOURS, DEFAULT_THRESHOLD, loadKillSwitchConfig } 
 import { EmulatorBillingClient } from "./killSwitch/emulatorBillingClient";
 import { handleBudgetMessage } from "./killSwitch/handler";
 import { manageChroniclePublication } from "./manageChroniclePublication";
+import { grantOrganizer } from "./grantOrganizer";
 import { publishDueRaceChronicles, publishRaceChronicles } from "./publishChronicles";
 import { manageChronicleSharing } from "./manageChronicleSharing";
 
@@ -185,4 +186,11 @@ export const scheduleParticipantChronicles = onDocumentWritten(
 export const chronicleSharing = onCall(
   { serviceAccount: "publish-chronicles@", memory: "256MiB", timeoutSeconds: 30 },
   (request) => manageChronicleSharing(database(), request.auth?.uid, request.data),
+);
+
+export const assignOrganizer = onCall(
+  { serviceAccount: "publish-chronicles@", memory: "256MiB", timeoutSeconds: 30 },
+  (request) => grantOrganizer(
+    database(), request.auth?.uid, request.auth?.token.firebase?.sign_in_provider, request.data,
+  ),
 );
