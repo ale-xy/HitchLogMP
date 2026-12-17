@@ -28,6 +28,10 @@ publicRaces/{raceId}               public page snapshot: race, legend, checkpoin
 
 **Firestore rules:** `firestore.rules` (tests in `firestore-tests/`, `rules.test.js` + `races.test.js`).
 Personal logs, records and history are owner-only (`userId`); race chronicles — members (`memberUids`) write, members + race arbiters read; records are soft-deleted, history is append-only.
+
+The optional `logs/{logId}.lastRecordSync` contains `acceptedAt` (a server timestamp) and the record and history IDs. An updated client writes it together with the record and the new history entry in one batch. Rules check `request.time`, that the record's `lastHistoryId` changed to the marker's history ID, and that the linked history entry is new. This link distinguishes even concurrent writes whose record content is identical. The timestamp exists only on the log; reads and metadata updates do not advance it. A pending timestamp is read using the previous accepted value, if any.
+
+Older clients can still write records and history without the linkage fields, so those writes do not advance the marker. Rules protect an existing marker from omission, including full-document log settings saves sent by older clients. Updated clients save only the editable log settings. Logs without a marker need no migration.
 Races: «managers» = creator (`createdBy`) + `arbiters` write races and subcollections; participants (membership `races/{id}/members/{uid}`) read the race, checkpoints and published list; participant uids are never in the race document; races are never public — the public page reads the snapshot `publicRaces/{raceId}` (everyone reads; managers write while `publicPage`, rebuilt by `RaceRepository` after each change); crew phone (`private/contact`) — managers only.
 Accounts get into `arbiters`/`memberUids`/`members` only by invite code (managers-only `races/{id}/private/linkProof` → existing `userCodes/{code}`, checked with `getAfter`; the code never goes into documents participants or the public read), anonymous accounts can't have codes.
 Full table: `docs/RACE_SERVICE_ARCHITECTURE.md` §5.9.

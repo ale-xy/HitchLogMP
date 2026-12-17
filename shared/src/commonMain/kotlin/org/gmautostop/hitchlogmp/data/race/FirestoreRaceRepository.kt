@@ -7,6 +7,7 @@ import dev.gitlive.firebase.firestore.DocumentSnapshot
 import dev.gitlive.firebase.firestore.FieldValue
 import dev.gitlive.firebase.firestore.FirebaseFirestore
 import dev.gitlive.firebase.firestore.QuerySnapshot
+import dev.gitlive.firebase.firestore.ServerTimestampBehavior
 import dev.gitlive.firebase.firestore.Source
 import dev.gitlive.firebase.firestore.Timestamp
 import dev.gitlive.firebase.firestore.Transaction
@@ -747,7 +748,7 @@ internal class FirestoreRaceRepository(
         documents.map { it.data<FirestoreRace>().toRace(it.id) }
 
     private fun QuerySnapshot.toLogs(): List<HitchLog> =
-        documents.map { it.data<HitchLog>().apply { id = it.id } }
+        documents.map { it.data<HitchLog>(ServerTimestampBehavior.PREVIOUS).apply { id = it.id } }
             .sortedByDescending { it.creationTime.seconds }
 
     private companion object {
