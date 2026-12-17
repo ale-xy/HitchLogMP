@@ -125,6 +125,11 @@ fun computeRecordVersions(
             checkpointId = e.checkpointId,
             meetParticipantId = e.meetParticipantId,
             meetRawNumber = e.meetRawNumber,
+            checkpointCode = e.checkpointCode,
+            checkpointDescription = e.checkpointDescription,
+            finishCondition = e.finishCondition,
+            meetNumber = e.meetNumber,
+            meetNames = e.meetNames,
             marks = e.marks,
         )
         val snapshot = fields(entry)

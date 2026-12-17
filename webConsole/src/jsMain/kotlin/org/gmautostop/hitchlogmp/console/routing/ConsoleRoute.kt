@@ -30,8 +30,12 @@ sealed interface ConsoleRoute {
     }
 
     /** Public race snapshot page; intentionally available before the session and role gates. */
-    data class PublicRace(val raceId: String) : ConsoleRoute {
-        override val path = "/r/$raceId"
+    data class PublicRace(val raceId: String, val showChronicles: Boolean = false) : ConsoleRoute {
+        override val path = if (showChronicles) "/r/$raceId/chronicles" else "/r/$raceId"
+    }
+
+    data class PublicChronicle(val raceId: String, val participantId: String) : ConsoleRoute {
+        override val path = "/r/$raceId/chronicles/$participantId"
     }
 
     /** Legend editing screen for a race. */
@@ -65,6 +69,11 @@ sealed interface ConsoleRoute {
                 segments == listOf("races") -> Races
                 segments == listOf("logs") -> Logs
                 segments.size == 2 && segments[0] == "r" && raceIdPattern.matches(segments[1]) -> PublicRace(segments[1])
+                segments.size == 3 && segments[0] == "r" && raceIdPattern.matches(segments[1]) &&
+                    segments[2] == "chronicles" -> PublicRace(segments[1], showChronicles = true)
+                segments.size == 4 && segments[0] == "r" && raceIdPattern.matches(segments[1]) &&
+                    segments[2] == "chronicles" && raceIdPattern.matches(segments[3]) ->
+                    PublicChronicle(segments[1], segments[3])
                 segments.size == 3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&
                     segments[2] == "legend" -> Legend(segments[1])
                 segments.size == 3 && segments[0] == "races" && raceIdPattern.matches(segments[1]) &&

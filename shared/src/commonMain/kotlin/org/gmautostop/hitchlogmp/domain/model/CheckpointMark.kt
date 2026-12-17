@@ -14,4 +14,5 @@ data class CheckpointMark(
     /** Rest already used by the other participant, in minutes. */
     val restUsed: Int? = null,
     val restParts: Int? = null,
+    val crewNumber: String? = null,
 )

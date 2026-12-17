@@ -11,7 +11,7 @@
     "build:watch": "tsc -p tsconfig.build.json --watch",
     "lint": "eslint . && tsc -p tsconfig.json --noEmit",
     "test": "vitest run --config vitest.config.mts",
-    "test:emulator": "npm run build && firebase emulators:exec --config ../firebase.json --only functions,pubsub,firestore --project demo-hitchlogmp \"vitest run --config vitest.emulator.config.mts\"",
+    "test:emulator": "npm run build && DISABLE_PUBLICATION_TRIGGERS=true firebase emulators:exec --config ../firebase.json --only functions,pubsub,firestore --project demo-hitchlogmp \"vitest run --config vitest.emulator.config.mts\"",
     "serve": "npm run build && firebase emulators:start --config ../firebase.json --only functions,pubsub,firestore --project demo-hitchlogmp"
   },
   "dependencies": {
