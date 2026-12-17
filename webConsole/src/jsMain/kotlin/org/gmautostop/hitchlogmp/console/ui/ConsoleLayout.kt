@@ -113,12 +113,10 @@ val ConsoleLayout = FC<ConsoleLayoutProps> { props ->
                 }
                 props.mobileTrailing?.let { +it }
             }
-            if (desktop || (!props.mobileMenu && props.mobileLeading == null)) {
-                AccountButton {
-                    userLabel = props.userLabel
-                    showLabel = desktop
-                    onSignOut = props.onSignOut
-                }
+            AccountButton {
+                userLabel = props.userLabel
+                showLabel = desktop
+                onSignOut = props.onSignOut
             }
         }
     }
@@ -231,6 +229,7 @@ private external interface AccountButtonProps : Props {
 
 /** Account in the top bar; a click opens the menu with «Выйти». */
 private val AccountButton = FC<AccountButtonProps> { props ->
+    val (accountOpen, setAccountOpen) = useState(false)
     val (anchor, setAnchor) = useState<Element?>(null)
     ButtonBase {
         ariaLabel = props.userLabel
@@ -257,9 +256,31 @@ private val AccountButton = FC<AccountButtonProps> { props ->
         MenuItem {
             onClick = {
                 setAnchor(null)
+                setAccountOpen(true)
+            }
+            +Strings.myRaceCode
+        }
+        MenuItem {
+            onClick = {
+                setAnchor(null)
                 props.onSignOut()
             }
             +Strings.signOut
+        }
+    }
+    if (accountOpen) {
+        mui.material.Dialog {
+            open = true
+            fullWidth = true
+            onClose = { _, _ -> setAccountOpen(false) }
+            mui.material.DialogTitle { +Strings.myRaceCode }
+            mui.material.DialogContent { org.gmautostop.hitchlogmp.console.ui.access.AccountTools() }
+            mui.material.DialogActions {
+                mui.material.Button {
+                    onClick = { setAccountOpen(false) }
+                    +Strings.close
+                }
+            }
         }
     }
 }

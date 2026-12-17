@@ -83,6 +83,9 @@ val NoAccessScreen = FC<NoAccessScreenProps> { props ->
                 sx { fontSize = 16.px; lineHeight = number(1.5) }
                 +Strings.signedInAs(props.userLabel)
             }
+            Typography { +Strings.myRaceCode }
+            Typography { +Strings.codeHelp }
+            AccountTools()
             Box {
                 sx {
                     display = Display.flex

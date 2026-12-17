@@ -16,6 +16,21 @@ import org.gmautostop.hitchlogmp.domain.model.race.RacePhase
  * from here, so the texts are reviewed in one place and a translation can replace this object later.
  */
 object Strings {
+    const val myRaceCode = "Мой код для гонок"
+    const val codeHelp = "Передайте код действующему организатору. После назначения консоль откроется автоматически."
+    const val issueCode = "Получить код"
+    const val replaceCode = "Перевыпустить код"
+    const val replaceWarning = "Старый код перестанет действовать. Перевыпустить?"
+    const val addOrganizer = "Добавить организатора"
+    const val codeUnknown = "Код не найден. Проверьте ввод."
+    const val accountFailure = "Не удалось выполнить операцию. Проверьте подключение и повторите попытку."
+    const val organizerGranted = "Роль организатора выдана."
+    const val confirmOrganizer = "Выдать глобальную роль организатора"
+    const val organizerPower = "Аккаунт сможет создавать гонки и назначать других организаторов."
+    const val unnamedOwner = "Имя не указано. Сверьте код с владельцем."
+    const val targetCode = "Код аккаунта"
+    const val copyFailed = "Скопируйте код вручную."
+    const val codeCopied = "Код скопирован."
     fun countWord(value: Int, one: String, few: String, many: String): String {
         val mod100 = value % 100
         return when {
