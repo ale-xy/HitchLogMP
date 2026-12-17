@@ -613,6 +613,7 @@ internal class FirestoreRaceRepository(
         } else {
             updateFields(log.reference) {
                 "raceId" to ""
+                "sharingResetAt" to FieldValue.serverTimestamp
                 "participantId" to FieldValue.delete
                 "chronicleReservationId" to FieldValue.delete
                 "memberUids" to FieldValue.delete

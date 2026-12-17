@@ -309,30 +309,37 @@ test("read-only, revoked, link and stale editor grants never authorize direct ac
   await assertFails(editorBatch(db, "original", "race-edit", {}).commit());
 });
 
-test("race attachment invalidates editors, including after return to the owner", async () => {
+test.each(["current", "legacy"])("returning a %s attachment does not restore editors", async (kind) => {
   const editor = await personalFixture();
   const owner = env.authenticatedContext(crewUid).firestore();
   const log = doc(owner, personalPath);
   const reserve = doc(owner, "races/race/participants/crew/raceChronicle/reservation");
-  const attach = extra => writeBatch(owner)
-    .set(reserve, { logId: "personal", participantId: "crew" })
-    .update(log, { raceId: "race", participantId: "crew", memberUids: [crewUid, partnerUid],
+  const attach = (db, extra) => writeBatch(db)
+    .set(doc(db, reserve.path), { logId: "personal", participantId: "crew" })
+    .update(doc(db, personalPath), { raceId: "race", participantId: "crew", memberUids: [crewUid, partnerUid],
       chronicleReservationId: "crew", ...extra })
     .commit();
-  await assertFails(attach({}));
-  await assertSucceeds(attach({ sharingResetAt: serverTimestamp() }));
+  if (kind === "legacy") {
+    // An old attachment after backfilling its reservation, still without a sharing reset.
+    await env.withSecurityRulesDisabled(ctx => attach(ctx.firestore(), {}));
+  } else {
+    await assertFails(attach(owner, {}));
+    await assertSucceeds(attach(owner, { sharingResetAt: serverTimestamp() }));
+  }
   await assertFails(getDoc(doc(editor, personalPath)));
   const organizer = env.authenticatedContext("race-organizer").firestore();
-  const unlink = writeBatch(organizer)
+  const unlink = extra => writeBatch(organizer)
     .update(doc(organizer, "races/race/participants/crew"), {
       memberUids: [partnerUid], members: [{ uid: null }, { uid: partnerUid }],
     })
     .update(doc(organizer, personalPath), {
-      raceId: "", participantId: deleteField(), chronicleReservationId: deleteField(), memberUids: deleteField(),
+      raceId: "", participantId: deleteField(), chronicleReservationId: deleteField(), memberUids: deleteField(), ...extra,
     })
     .delete(doc(organizer, reserve.path));
-  await assertSucceeds(unlink.commit());
+  await assertFails(unlink({}).commit());
+  await assertSucceeds(unlink({ sharingResetAt: serverTimestamp() }).commit());
   await assertSucceeds(getDoc(doc(owner, personalPath + "/records/original")));
+  await assertSucceeds(updateDoc(log, { name: "Returned" }));
   await assertFails(editorBatch(editor, "original", "after-return", {}).commit());
   await assertFails(getDoc(doc(editor, personalPath)));
   await assertFails(updateDoc(log, { sharingResetAt: null }));

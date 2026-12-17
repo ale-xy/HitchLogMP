@@ -49,8 +49,10 @@ Read-only viewers receive active records through the callable. Named editors use
 Rules check editorUids against the current owner, creation time, personal scope and sharingResetAt.
 Editor writes require a fresh history entry, attribution and a sync marker in the same batch.
 Only the owner may change settings or attach a log. Attachment sets sharingResetAt to server time.
-An old client cannot attach a log with editors until their access is revoked. Keep the marker on return
-to personal status so old grants cannot reactivate. Deploy #68 and #69 before enabling the new client.
+An old client cannot attach a log with editors until their access is revoked. Returning the original to personal
+status always sets a fresh server timestamp, including for backfilled reservations. This invalidates previous
+links and invitations even when an older client omitted the marker on attachment. Ordinary edits preserve it.
+Deploy #68 and #69 before enabling the new client.
 
 CI deploys rules and indexes to dev on pushes to `develop`. For manual rules deployment, verify in dev first: `firebase deploy --only firestore:rules --project dev`, then `--project prod` (aliases in `.firebaserc`; the default project is dev).
 `scripts/firebase-setup/setup.sh --env prod|dev --check --only rules` shows whether the deployed rules match the file.

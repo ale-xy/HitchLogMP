@@ -1097,12 +1097,13 @@ describe("atomic crew and chronicle ownership", () => {
     return batch;
   }
 
-  function returnOriginal(batch, manager) {
+  function returnOriginal(batch, manager, reset = { sharingResetAt: serverTimestamp() }) {
     batch.update(doc(manager, logPath), {
       raceId: "",
       participantId: deleteField(),
       chronicleReservationId: deleteField(),
       memberUids: deleteField(),
+      ...reset,
     });
     batch.delete(doc(manager, reservationPath));
     return batch;
@@ -1128,12 +1129,21 @@ describe("atomic crew and chronicle ownership", () => {
     const owner = as(MEMBER);
     const before = (await getDoc(doc(owner, logPath))).data();
     await assertFails(updateDoc(doc(owner, logPath), { raceId: "" }));
+    await assertFails(returnOriginal(unlink(manager, MEMBER, [PARTNER]), manager, {}).commit());
+    await assertFails(returnOriginal(unlink(manager, MEMBER, [PARTNER]), manager, {
+      sharingResetAt: Timestamp.fromMillis(1000),
+    }).commit());
     await assertSucceeds(returnOriginal(unlink(manager, MEMBER, [PARTNER]), manager).commit());
     const { participantId, chronicleReservationId, memberUids, ...rest } = before;
     expect(participantId).toBe(PID);
     expect(chronicleReservationId).toBe(PID);
     expect(memberUids).toEqual([MEMBER, PARTNER]);
-    expect((await getDoc(doc(owner, logPath))).data()).toEqual({ ...rest, raceId: "" });
+    const returned = (await getDoc(doc(owner, logPath))).data();
+    expect(returned).toEqual({ ...rest, raceId: "", sharingResetAt: expect.any(Timestamp) });
+    await assertFails(updateDoc(doc(owner, logPath), { sharingResetAt: deleteField() }));
+    await assertFails(updateDoc(doc(owner, logPath), { sharingResetAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(owner, logPath), { name: "Личная" }));
+    expect((await getDoc(doc(owner, logPath))).data().sharingResetAt).toEqual(returned.sharingResetAt);
     expect((await getDoc(doc(manager, reservationPath))).exists()).toBe(false);
     await assertSucceeds(getDoc(doc(owner, historyPath)));
     await assertSucceeds(updateDoc(doc(owner, `${logPath}/records/r1`), { text: "edited personally" }));
@@ -1186,6 +1196,31 @@ describe("atomic crew and chronicle ownership", () => {
     await seed({ [participantPath]: participantData([MEMBER], { chronicleReservationsReady: false }) });
     await assertFails(unlink(manager, MEMBER, []).commit());
     await assertFails(updateDoc(doc(manager, participantPath), { chronicleReservationsReady: true }));
+  });
+
+  test("a legacy crew without a readiness field needs a reservation backfill before return", async () => {
+    await seedBase({ withLog: true });
+    const manager = as(ORG);
+    await env.withSecurityRulesDisabled(ctx =>
+      updateDoc(doc(ctx.firestore(), participantPath), { chronicleReservationsReady: deleteField() }));
+    const remove = writeBatch(manager)
+      .update(doc(manager, participantPath), { memberUids: [], members: participantData([]).members })
+      .delete(doc(manager, memberPath(MEMBER)));
+    await assertFails(remove.commit());
+    await assertFails(updateDoc(doc(manager, participantPath), { chronicleReservationsReady: true }));
+
+    // The migration updates the existing log in place and does not touch its sharing scope.
+    await env.withSecurityRulesDisabled(ctx => {
+      const db = ctx.firestore();
+      return writeBatch(db)
+        .set(doc(db, reservationPath), { logId: LOG, participantId: PID })
+        .update(doc(db, logPath), { chronicleReservationId: PID, memberUids: [MEMBER] })
+        .update(doc(db, participantPath), { chronicleReservationsReady: true })
+        .commit();
+    });
+    await assertSucceeds(returnOriginal(unlink(manager, MEMBER, []), manager).commit());
+    const original = (await getDoc(doc(as(MEMBER), logPath))).data();
+    expect(original).toMatchObject({ raceId: "", userId: MEMBER, sharingResetAt: expect.any(Timestamp) });
   });
 });
 

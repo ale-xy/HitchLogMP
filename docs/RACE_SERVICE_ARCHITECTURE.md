@@ -113,7 +113,7 @@ logs/{logId}                существующая коллекция
   + raceId (пустая строка — личная хроника, как всегда писало приложение), participantId?,
     memberUids[] (аккаунты экипажа — копия participant.memberUids), source (APP | TRANSCRIBED)*
     userId — создатель; у гоночной хроники остаётся и читает её всегда (нужно запросу getLogs)
-  + sharingResetAt?         серверное время привязки к гонке, аннулирует старые приглашения
+  + sharingResetAt?         серверное время привязки или возврата, аннулирует прежние ссылки и приглашения
   └── records/{recordId}    + authorUid, serverCreatedAt, checkpointId?, meetParticipantId?, meetRawNumber?,
                               marks[] { participantId?, rawNumber, date, time, restUsed, restParts }
       └── history/…         как в CHRONICLE_HISTORY.md + authorUid
