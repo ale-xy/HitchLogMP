@@ -445,7 +445,7 @@
     <string name="share_access_title">Доступ к хронике</string>
     <string name="share_close">Закрыть</string>
     <string name="share_only_me">Только я</string>
-    <string name="share_only_me_personal">Видят только ты</string>
+    <string name="share_only_me_personal">Хронику видишь только ты</string>
     <string name="share_only_me_race">Видят только участники экипажа и арбитры</string>
     <string name="share_people">Конкретные люди</string>
     <string name="share_people_access">Хронику увидят только выбранные</string>
