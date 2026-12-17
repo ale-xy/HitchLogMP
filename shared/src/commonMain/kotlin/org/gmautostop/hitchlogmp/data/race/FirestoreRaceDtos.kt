@@ -1,6 +1,8 @@
 package org.gmautostop.hitchlogmp.data.race
 
 import dev.gitlive.firebase.firestore.Timestamp
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import org.gmautostop.hitchlogmp.domain.model.race.ArbiterInfo
 import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
@@ -136,6 +138,9 @@ internal data class FirestoreRace(
     /** Lease owner while publicParticipants is replaced in multiple batches. */
     val participantsPublishOwner: String? = null,
     val participantsPublishLeaseUntil: Timestamp? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val chroniclesPublishedAt: Timestamp? = null,
 ) {
     constructor(from: Race) : this(
         id = from.id,
@@ -170,6 +175,7 @@ internal data class FirestoreRace(
         participantsPublishedAt = participantsPublishedAt?.toKotlinInstant(),
         legend = legend.toLegend(),
         deleting = deleting,
+        chroniclesPublishedAt = chroniclesPublishedAt?.toKotlinInstant(),
     )
 }
 

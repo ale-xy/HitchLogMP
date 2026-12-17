@@ -21,6 +21,9 @@ sealed class AppError {
         enum class Role { ARBITER, PARTICIPANT }
         override val displayMessage = "Account already has the race role $existingRole"
     }
+    data object RaceChroniclePublished : AppError() {
+        override val displayMessage = "Race chronicle is read-only after publication"
+    }
     data object RaceChronicleFinished : AppError() {
         override val displayMessage = "Race chronicle locked after finish"
     }

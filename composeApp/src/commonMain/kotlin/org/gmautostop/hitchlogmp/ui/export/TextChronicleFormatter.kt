@@ -7,6 +7,7 @@ import org.gmautostop.hitchlogmp.domain.logic.formatMinutes
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordHistoryEntry
+import org.gmautostop.hitchlogmp.domain.model.displayText
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordType
 import org.gmautostop.hitchlogmp.export.ChronicleFormatter
 import org.gmautostop.hitchlogmp.formatDateLocale
@@ -43,9 +44,9 @@ class TextChronicleFormatter(private val timeZoneNames: TimeZoneNames) : Chronic
                     append(timeStr)
                     append(" ")
                     append(typeLabel)
-                    if (record.text.isNotBlank()) {
+                    if (record.displayText.isNotBlank()) {
                         append(" — ")
-                        append(record.text)
+                        append(record.displayText)
                     }
                     append("\n")
                 }

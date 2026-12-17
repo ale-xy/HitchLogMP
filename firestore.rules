@@ -560,6 +560,39 @@ service cloud.firestore {
           || (!isRaceLog(data) && data.userId == request.auth.uid));
     }
 
+    // Only the callable can write a grant. Reading a shared log by ID does not
+    // grant listing rights or access to other invitees and private link tokens.
+    function sharePath(logId) {
+      return /databases/$(database)/documents/chronicleShares/$(logId);
+    }
+
+    function editorGrantMatches(logId, data) {
+      let grant = get(sharePath(logId));
+      return grant != null && grant.data.mode == 'USERS'
+        && request.auth.uid in grant.data.get('editorUids', [])
+        && grant.data.scope.ownerUid == data.userId
+        && grant.data.scope.raceId == '' && grant.data.scope.participantId == ''
+        && data.creationTime is timestamp && grant.data.scope.createdAt == data.creationTime
+        && grant.data.scope.get('sharingResetAt', null) == data.get('sharingResetAt', null);
+    }
+
+    function personalEditor(logId, data) {
+      return signedIn() && data.get('raceId', '') == ''
+        && data.get('participantId', null) in [null, '']
+        && editorGrantMatches(logId, data);
+    }
+
+    // Changing context must invalidate personal grants even if the original
+    // returns to its owner later. Legacy attachments without editors still work.
+    function validSharingReset(logId, before, after) {
+      let prior = before.get('sharingResetAt', null);
+      let next = after.get('sharingResetAt', null);
+      return !isRaceLog(before) && isRaceLog(after)
+        ? next == request.time || (next == prior && (!exists(sharePath(logId))
+          || get(sharePath(logId)).data.get('editorUids', []).size() == 0))
+        : next == prior;
+    }
+
     function raceChroniclesUnlocked(raceId) {
       let race = raceData(raceId);
       let deadline = race.get('chroniclesEffectiveAt', race.get('chroniclesPublicAt', null));
@@ -692,7 +725,7 @@ service cloud.firestore {
     function validRecordSync(logId, before, after) {
       let marker = after.get('lastRecordSync', null);
       return before.get('lastRecordSync', null) == marker
-        || (canWriteLog(before)
+        || ((canWriteLog(before) || personalEditor(logId, before))
           && after.diff(before).affectedKeys().hasOnly(['lastRecordSync'])
           && marker is map
           && marker.keys().hasOnly(['acceptedAt', 'recordId', 'historyId'])
@@ -721,6 +754,7 @@ service cloud.firestore {
       // resource == null: reading a missing (e.g. deleted) log returns "not found",
       // not "permission denied".
       allow read: if signedIn() && (resource == null || canReadLog(resource.data));
+      allow get: if resource != null && personalEditor(logId, resource.data);
       allow create: if signedIn()
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.get('lastRecordSync', null) == null
@@ -728,12 +762,20 @@ service cloud.firestore {
       // Only a manager can return the original to personal use. The creator never changes.
       allow update: if signedIn()
         && request.resource.data.userId == resource.data.userId
+        && validSharingReset(logId, resource.data, request.resource.data)
         && validRecordSync(logId, resource.data, request.resource.data)
         && (
           // personal chronicle stays personal, or is attached to a race
           (!isRaceLog(resource.data)
             && resource.data.userId == request.auth.uid
             && (validPersonalLog(request.resource.data) || validRaceLink(request.resource.data, logId)))
+          // The only metadata edits permitted to an editor are a verified
+          // record sync marker and the derived date cache maintained by clients.
+          || (personalEditor(logId, resource.data)
+            && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastRecordSync'])
+              || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['startDate', 'endDate'])
+                && (request.resource.data.get('startDate', null) == null || request.resource.data.startDate is timestamp)
+                && (request.resource.data.get('endDate', null) == null || request.resource.data.endDate is timestamp))))
           // race chronicle edited by a member
           || (isRaceLog(resource.data)
             && isCrewMember(resource.data)
@@ -765,12 +807,19 @@ service cloud.firestore {
       match /records/{recordId} {
         // The log must exist on the server: the app's listener on a new log's records can arrive
         // before the log write; it re-subscribes with a backoff (RetryWithBackoff.kt, task 1.11).
-        allow read: if canReadLogContent(logOf(logId));
-        allow create: if canWriteLog(logOf(logId))
+        allow read: if canReadLogContent(logOf(logId)) || personalEditor(logId, logOf(logId));
+        function editorRecordWrite() {
+          let version = request.resource.data.get('lastHistoryId', null);
+          return personalEditor(logId, logOf(logId)) && version is string
+            && recordSyncMatches(logId, recordId, version)
+            && getAfter(logPath(logId)).data.lastRecordSync != logOf(logId).get('lastRecordSync', null);
+        }
+        allow create: if (canWriteLog(logOf(logId))
+          || (editorRecordWrite() && request.resource.data.authorUid == request.auth.uid))
           && validRaceRecordFields(request.resource.data)
           && validRecordAuthor(request.resource.data)
           && validRecordVersion(logId, recordId, null, request.resource.data);
-        allow update: if canWriteLog(logOf(logId))
+        allow update: if (canWriteLog(logOf(logId)) || editorRecordWrite())
           && validRaceRecordFields(request.resource.data)
           && keepsRaceRecordFields(resource.data, request.resource.data)
           && keepsRecordAuthor(resource.data, request.resource.data)
@@ -780,8 +829,11 @@ service cloud.firestore {
 
         match /history/{historyId} {
           // Append-only: each history entry is a new document.
-          allow read: if canReadLogContent(logOf(logId));
-          allow create: if canWriteLog(logOf(logId))
+          allow read: if canReadLogContent(logOf(logId)) || personalEditor(logId, logOf(logId));
+          allow create: if (canWriteLog(logOf(logId))
+            || (personalEditor(logId, logOf(logId))
+              && request.resource.data.authorUid == request.auth.uid
+              && recordSyncMatches(logId, recordId, historyId)))
             && validRaceRecordFields(request.resource.data)
             && validHistoryAuthor(request.resource.data);
           allow update, delete: if false;
