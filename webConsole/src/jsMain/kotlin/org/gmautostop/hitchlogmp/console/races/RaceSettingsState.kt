@@ -47,6 +47,7 @@ data class ArbiterRow(
 
 data class RaceSettingsView(
     val raceId: String,
+    val canAddSelfAsArbiter: Boolean,
     val number: Int?,
     val name: String,
     /** Start date for the race's header in the menu, `dd.MM.yyyy`; null — not set. */
@@ -60,7 +61,6 @@ data class RaceSettingsView(
     val publicPage: Boolean,
     val canEnablePublicPage: Boolean,
     val arbiters: List<ArbiterRow>,
-    val canAddSelfAsArbiter: Boolean,
     /** «Удалить черновик гонки»: the creator, and only while it is a draft. */
     val canDelete: Boolean,
 )
@@ -94,6 +94,7 @@ fun Race.toSettingsView(checkpoints: List<Checkpoint>?, uid: String, now: Instan
     }
     return RaceSettingsView(
         raceId = id,
+        canAddSelfAsArbiter = createdBy == uid && !isArbiter(uid),
         number = displayNumber,
         name = name.trim(),
         startDate = startAt?.formatDate(zone),
@@ -103,7 +104,6 @@ fun Race.toSettingsView(checkpoints: List<Checkpoint>?, uid: String, now: Instan
         missing = if (status == RaceStatus.DRAFT) missingLegend else emptyList(),
         publicPage = publicPage,
         canEnablePublicPage = canPublish,
-        canAddSelfAsArbiter = createdBy == uid && !isArbiter(uid),
         arbiters = arbiters.map { arbiterUid ->
             val info = arbiterInfo[arbiterUid]
             val name = info?.name?.trim().orEmpty()
