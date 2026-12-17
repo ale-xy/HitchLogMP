@@ -59,6 +59,7 @@ data class RaceSettingsView(
     /** Non-empty only for a draft: publishing is blocked until the legend has these. */
     val missing: List<LegendItem>,
     val publicPage: Boolean,
+    val canEditSettings: Boolean,
     val canEnablePublicPage: Boolean,
     val arbiters: List<ArbiterRow>,
     /** «Удалить черновик гонки»: the creator, and only while it is a draft. */
@@ -74,6 +75,7 @@ fun Race.toSettingsView(checkpoints: List<Checkpoint>?, uid: String, now: Instan
     val zone = zone()
     val phase = effectiveStatus(this, now)
     val lifecyclePhase = phase in setOf(RacePhase.CANCELLING, RacePhase.CANCELLED)
+    val canEdit = !lifecyclePhase && !deleting
     val phases = if (lifecyclePhase) listOf(phase) else stepPhases
     val current = phases.indexOf(phase)
     val steps = phases.mapIndexed { index, stepPhase ->
@@ -92,6 +94,7 @@ fun Race.toSettingsView(checkpoints: List<Checkpoint>?, uid: String, now: Instan
     val missingLegend = missingForPublish(checkpoints)
     val canPublish = checkpoints != null && missingLegend.isEmpty()
     val action = when {
+        !canEdit -> null
         phase == RacePhase.DRAFT && canPublish -> StatusAction.PUBLISH
         phase == RacePhase.JUDGING -> StatusAction.CLOSE
         else -> null
@@ -104,9 +107,10 @@ fun Race.toSettingsView(checkpoints: List<Checkpoint>?, uid: String, now: Instan
         phase = phase,
         steps = steps,
         action = action,
-        missing = if (status == RaceStatus.DRAFT) missingLegend else emptyList(),
+        missing = if (canEdit && status == RaceStatus.DRAFT) missingLegend else emptyList(),
         publicPage = publicPage,
-        canEnablePublicPage = canPublish && !lifecyclePhase && !deleting,
+        canEditSettings = canEdit,
+        canEnablePublicPage = canPublish && canEdit,
         arbiters = arbiters.map { arbiterUid ->
             val info = arbiterInfo[arbiterUid]
             val name = info?.name?.trim().orEmpty()

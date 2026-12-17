@@ -109,13 +109,20 @@ class RaceSettingsTest {
         assertEquals(RacePhase.CANCELLING, pending.phase)
         assertTrue(pending.canCancel)
         assertFalse(pending.canDelete)
+        assertFalse(pending.canEditSettings)
         assertFalse(pending.canEnablePublicPage)
 
         val cancelled = draft.copy(cancellation = RaceCancellation.COMPLETED).toSettingsView(finish, "u1", controlEnd)
         assertEquals(RacePhase.CANCELLED, cancelled.phase)
+        assertFalse(cancelled.canEditSettings)
         assertFalse(cancelled.canCancel)
         assertTrue(cancelled.canDelete)
         assertNull(cancelled.action)
+
+        val deleting = draft.copy(deleting = true).toSettingsView(finish, "u1", beforeStart)
+        assertFalse(deleting.canEditSettings)
+        assertNull(deleting.action)
+        assertTrue(deleting.canDelete)
     }
 
     @Test

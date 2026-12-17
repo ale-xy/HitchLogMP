@@ -239,7 +239,7 @@ private val SettingsSections = FC<SectionsProps> { props ->
                     label = ReactNode(if (view.publicPage) Strings.publicPageOn else Strings.publicPageOff)
                     control = Switch.create {
                         checked = view.publicPage
-                        disabled = busy || (!view.publicPage && !view.canEnablePublicPage)
+                        disabled = busy || !view.canEditSettings || (!view.publicPage && !view.canEnablePublicPage)
                         onChange = { _, checked -> store.setPublicPage(checked) }
                     }
                 }
@@ -262,9 +262,10 @@ private val SettingsSections = FC<SectionsProps> { props ->
                     this.arbiter = arbiter
                     contact = props.state.contactDrafts[arbiter.uid] ?: arbiter.contact
                     this.store = store
-                    disabled = busy
+                    disabled = busy || !view.canEditSettings
                 }
             }
+            if (!view.canEditSettings) return@Section
             Box {
                 sx { padding = 8.px }
                 Button {
