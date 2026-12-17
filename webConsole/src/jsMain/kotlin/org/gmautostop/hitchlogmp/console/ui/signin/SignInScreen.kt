@@ -130,7 +130,7 @@ val SignInScreen = FC {
                         onTextChange { store.onPasswordChange(it) }
                     }
                     if (state.registering) {
-                        TextField {
+                        StoreTextField {
                             label = ReactNode(Strings.confirmPassword)
                             type = InputType.password
                             name = "confirmation"
