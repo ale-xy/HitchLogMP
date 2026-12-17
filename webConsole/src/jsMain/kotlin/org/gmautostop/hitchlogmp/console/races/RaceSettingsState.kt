@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.console.races
 
+import org.gmautostop.hitchlogmp.domain.logic.canCancelRace
 import org.gmautostop.hitchlogmp.domain.logic.canDeleteRace
 import org.gmautostop.hitchlogmp.domain.logic.effectiveStatus
 import org.gmautostop.hitchlogmp.domain.logic.zone
@@ -58,10 +59,13 @@ data class RaceSettingsView(
     /** Non-empty only for a draft: publishing is blocked until the legend has these. */
     val missing: List<LegendItem>,
     val publicPage: Boolean,
+    val canEditSettings: Boolean,
     val canEnablePublicPage: Boolean,
     val arbiters: List<ArbiterRow>,
     /** «Удалить черновик гонки»: the creator, and only while it is a draft. */
     val canDelete: Boolean,
+    val canCancel: Boolean,
+    val deleting: Boolean,
 )
 
 private val stepPhases = listOf(RacePhase.DRAFT, RacePhase.PUBLISHED, RacePhase.RUNNING, RacePhase.JUDGING, RacePhase.CLOSED)
@@ -70,8 +74,11 @@ private val stepPhases = listOf(RacePhase.DRAFT, RacePhase.PUBLISHED, RacePhase.
 fun Race.toSettingsView(checkpoints: List<Checkpoint>?, uid: String, now: Instant): RaceSettingsView {
     val zone = zone()
     val phase = effectiveStatus(this, now)
-    val current = stepPhases.indexOf(phase)
-    val steps = stepPhases.mapIndexed { index, stepPhase ->
+    val lifecyclePhase = phase in setOf(RacePhase.CANCELLING, RacePhase.CANCELLED)
+    val canEdit = !lifecyclePhase && !deleting
+    val phases = if (lifecyclePhase) listOf(phase) else stepPhases
+    val current = phases.indexOf(phase)
+    val steps = phases.mapIndexed { index, stepPhase ->
         val state = when {
             index < current -> StepState.DONE
             index == current -> StepState.CURRENT
@@ -87,6 +94,7 @@ fun Race.toSettingsView(checkpoints: List<Checkpoint>?, uid: String, now: Instan
     val missingLegend = missingForPublish(checkpoints)
     val canPublish = checkpoints != null && missingLegend.isEmpty()
     val action = when {
+        !canEdit -> null
         phase == RacePhase.DRAFT && canPublish -> StatusAction.PUBLISH
         phase == RacePhase.JUDGING -> StatusAction.CLOSE
         else -> null
@@ -99,15 +107,18 @@ fun Race.toSettingsView(checkpoints: List<Checkpoint>?, uid: String, now: Instan
         phase = phase,
         steps = steps,
         action = action,
-        missing = if (status == RaceStatus.DRAFT) missingLegend else emptyList(),
+        missing = if (canEdit && status == RaceStatus.DRAFT) missingLegend else emptyList(),
         publicPage = publicPage,
-        canEnablePublicPage = canPublish,
+        canEditSettings = canEdit,
+        canEnablePublicPage = canPublish && canEdit,
         arbiters = arbiters.map { arbiterUid ->
             val info = arbiterInfo[arbiterUid]
             val name = info?.name?.trim().orEmpty()
             ArbiterRow(uid = arbiterUid, name = name, initials = initialsOf(name), contact = info?.contact.orEmpty())
         },
         canDelete = canDeleteRace(this, uid),
+        canCancel = canCancelRace(this, uid),
+        deleting = deleting,
     )
 }
 

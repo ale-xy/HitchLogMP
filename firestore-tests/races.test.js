@@ -601,10 +601,10 @@ describe("races: create, update, delete", () => {
     await assertSucceeds(updateRaceWithFence(db, { status: "PUBLISHED" }));
   });
 
-  test("only the creator deletes, and only a draft", async () => {
+  test("direct race deletion is denied for all clients", async () => {
     await assertFails(deleteDoc(doc(as(ARB), racePath)));
     await assertFails(deleteDoc(doc(as(ORG2), racePath)));
-    await assertSucceeds(deleteDoc(doc(as(ORG), racePath)));
+    await assertFails(deleteDoc(doc(as(ORG), racePath)));
     await seedBase({ race: { status: "PUBLISHED" } });
     await assertFails(deleteDoc(doc(as(ORG), racePath)));
   });
@@ -1066,6 +1066,26 @@ describe("race chronicles (logs)", () => {
     await assertSucceeds(attach.commit());
     await assertSucceeds(getDoc(doc(as(ARB), "logs/p")));
   });
+
+  for (const race of [{ deleting: true }, { cancellation: "IN_PROGRESS" }, { cancellation: "COMPLETED" }]) {
+    test(`blocks race attachments when the lifecycle is fenced: ${JSON.stringify(race)}`, async () => {
+      await seedBase({ race });
+      await seed({ "logs/p": {
+        id: "p", userId: MEMBER, raceId: "", teamId: "", name: "x", creationTime: Timestamp.now(),
+      } });
+      const member = as(MEMBER);
+      const attach = writeBatch(member);
+      attach.set(doc(member, `races/${RACE}/participants/${PID}/raceChronicle/reservation`), {
+        logId: "p", participantId: PID,
+      });
+      attach.update(doc(member, "logs/p"), {
+        raceId: RACE, participantId: PID, memberUids: [MEMBER], chronicleReservationId: PID,
+      });
+      await assertFails(attach.commit());
+      await assertFails(updateRaceWithFence(as(ORG), { status: "PUBLISHED" }));
+      await assertSucceeds(setDoc(doc(member, "logs/p/records/r1"), recordData()));
+    });
+  }
 
   test("a race chronicle is deleted by a member only before the start", async () => {
     await seedBase({ withLog: true, race: { startAt: hoursFromNow(1) } });

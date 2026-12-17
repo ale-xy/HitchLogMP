@@ -77,6 +77,8 @@ class FakeRaceRepository : RaceRepository {
     override fun updateLegendAdditional(raceId: String, freeText: String) =
         answer("updateLegendAdditional:$raceId:$freeText") { writeResult }
     override fun readParticipants(raceId: String) = answer("readParticipants:$raceId") { participantReadResult }
+    override fun linkedChronicleCount(raceId: String) = flowOf(Response.Success(0))
+    override fun cancelRace(raceId: String) = answer("cancelRace:$raceId") { writeResult }
     override fun deleteRace(raceId: String) = answer("deleteRace:$raceId") { writeResult }
     override fun addArbiterByCode(raceId: String, code: String) = answer("addArbiterByCode:$raceId:$code") { addArbiterResult }
     override fun removeArbiter(raceId: String, uid: String) = answer("removeArbiter:$raceId:$uid") { writeResult }

@@ -23,8 +23,8 @@ class RacePermissionsTest {
     }
 
     @Test
-    fun `a published or closed race is not deleted, even by the creator`() {
-        assertFalse(canDeleteRace(draft.copy(status = RaceStatus.PUBLISHED), "org"))
-        assertFalse(canDeleteRace(draft.copy(status = RaceStatus.CLOSED), "org"))
+    fun `the creator can request deletion of an empty published or closed race`() {
+        assertTrue(canDeleteRace(draft.copy(status = RaceStatus.PUBLISHED), "org"))
+        assertTrue(canDeleteRace(draft.copy(status = RaceStatus.CLOSED), "org"))
     }
 }

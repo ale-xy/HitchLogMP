@@ -47,7 +47,7 @@ sealed interface SettingsDialog {
     data class ChangeStatus(val action: StatusAction) : SettingsDialog
 
     /** «Удалить черновик «…»?» (design: RaceDeleteDialog). */
-    data object Delete : SettingsDialog
+    data class Lifecycle(val cancel: Boolean, val count: Int) : SettingsDialog
 
     data class AddArbiter(val form: AddArbiterForm) : SettingsDialog
 }
@@ -132,12 +132,33 @@ class RaceSettingsStore(
 
     // ----- delete -----
 
-    fun requestDelete() = ui.update { it.copy(dialog = SettingsDialog.Delete) }
+    fun requestDelete() = requestLifecycle(cancel = false)
 
-    fun confirmDelete() {
-        if (ui.value.dialog != SettingsDialog.Delete) return
-        write(closeDialog = true, onSuccess = { navigate(ConsoleRoute.Races) }) {
-            raceRepository.deleteRace(raceId).awaitResult()
+    fun requestCancellation() = requestLifecycle(cancel = true)
+
+    private fun requestLifecycle(cancel: Boolean) {
+        write {
+            when (val result = raceRepository.linkedChronicleCount(raceId).awaitResult()) {
+                is Response.Success -> {
+                    ui.update { it.copy(dialog = SettingsDialog.Lifecycle(cancel, result.data)) }
+                    Response.Success(Unit)
+                }
+                is Response.Failure -> Response.Failure(result.error)
+                is Response.Loading -> error("The lifecycle count response is still loading")
+            }
+        }
+    }
+
+    fun confirmDelete() = confirmLifecycle(cancel = false)
+
+    fun confirmCancellation() = confirmLifecycle(cancel = true)
+
+    private fun confirmLifecycle(cancel: Boolean) {
+        val dialog = ui.value.dialog as? SettingsDialog.Lifecycle ?: return
+        if (dialog.cancel != cancel || (!cancel && dialog.count != 0)) return
+        write(closeDialog = true, onSuccess = { if (!cancel) navigate(ConsoleRoute.Races) }) {
+            if (cancel) raceRepository.cancelRace(raceId).awaitResult()
+            else raceRepository.deleteRace(raceId).awaitResult()
         }
     }
 

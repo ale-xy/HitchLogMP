@@ -146,6 +146,20 @@ test("an unlinked creator can read log metadata and loses access to content", as
   await assertFails(getDoc(version));
 });
 
+test.each([{ deleting: true }, { cancellation: "IN_PROGRESS" }, { cancellation: "COMPLETED" }])(
+  "blocks changes to race records and history during lifecycle transition %j",
+  async (transition) => {
+    const record = memberRecord();
+    await assertSucceeds(setDoc(record, legacy));
+    await env.withSecurityRulesDisabled((context) =>
+      updateDoc(doc(context.firestore(), "races/race"), transition),
+    );
+    await assertFails(updateDoc(record, { text: "Поправка" }));
+    await assertFails(setDoc(doc(record.firestore, "logs/log/records/new"), { ...legacy, id: "new" }));
+    await assertFails(setDoc(doc(record, "history", "revision"), legacy));
+  },
+);
+
 test("sharing ACLs and bearer token lookups are server-only", async () => {
   const paths = ["chronicleShares/log", "chronicleShareLinks/test-token"];
   await env.withSecurityRulesDisabled(async (context) => {
