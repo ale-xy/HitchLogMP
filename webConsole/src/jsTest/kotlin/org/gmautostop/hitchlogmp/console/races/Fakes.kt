@@ -140,7 +140,8 @@ class FakeProfileRepository : ProfileRepository {
 
     override fun observeProfile(): Flow<Response<UserProfile?>> = TODO()
     override fun saveDisplayName(displayName: String): Flow<Response<Unit>> = TODO()
-    override fun ensureInviteCode(): Flow<Response<String>> = TODO()
+    var ownCode: Response<String> = Response.Success("R4TA9KQX")
+    override fun ensureInviteCode(): Flow<Response<String>> = flow { emit(ownCode) }
     override fun reissueInviteCode(): Flow<Response<String>> = TODO()
 }
 
