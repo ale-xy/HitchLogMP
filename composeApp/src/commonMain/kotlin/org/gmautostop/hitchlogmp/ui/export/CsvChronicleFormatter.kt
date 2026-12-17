@@ -4,6 +4,7 @@ import org.gmautostop.hitchlogmp.dateFormat
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecord
 import org.gmautostop.hitchlogmp.domain.model.HitchLogRecordHistoryEntry
+import org.gmautostop.hitchlogmp.domain.model.displayText
 import org.gmautostop.hitchlogmp.export.ChronicleFormatter
 import org.gmautostop.hitchlogmp.timeFormatForDisplay
 
@@ -25,7 +26,7 @@ class CsvChronicleFormatter : ChronicleFormatter {
                 val dateStr = dateFormat.format(record.time.date)
                 val timeStr = timeFormatForDisplay.format(record.time)
                 val typeStr = record.type.name
-                val noteStr = escapeCsv(record.text)
+                val noteStr = escapeCsv(record.displayText)
 
                 append(dateStr)
                 append(",")

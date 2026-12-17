@@ -71,6 +71,8 @@ export async function manageRace(race: DocumentReference, uid: string, action: A
         // A legacy log may lack a reservation, or another log may own the crew's slot.
         tx.update(log.ref, {
           raceId: "",
+          // A legacy attachment can predate the reset marker. Never revive an old personal grant.
+          sharingResetAt: FieldValue.serverTimestamp(),
           participantId: FieldValue.delete(),
           chronicleReservationId: FieldValue.delete(),
           memberUids: FieldValue.delete(),

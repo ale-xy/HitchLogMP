@@ -150,9 +150,14 @@ class PublicSnapshotEmulatorTest {
         assertNull(storedRace(raceId).arbiterInfo[arbiter.uid])
 
         // An arbiter removing themselves rewrites the snapshot without their card (manager before the batch).
+        val raceRef = admin.document("races/$raceId")
+        val before = raceRef.get().data<FirestoreRace>()
         second.races.removeArbiter(raceId, second.uid).success()
         assertEquals(emptyList(), storedPublicRace(raceId)!!.race.arbiters)
-        assertEquals(emptyList(), storedRace(raceId).arbiters)
+        val after = raceRef.get().data<FirestoreRace>()
+        assertEquals(emptyList(), after.arbiters)
+        assertTrue(after.arbiterInfo.isEmpty())
+        assertEquals(before.snapshotVersion + 1, after.snapshotVersion)
     }
 
     @Test

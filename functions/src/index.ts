@@ -30,6 +30,7 @@ import { EmulatorBillingClient } from "./killSwitch/emulatorBillingClient";
 import { handleBudgetMessage } from "./killSwitch/handler";
 import { manageChroniclePublication } from "./manageChroniclePublication";
 import { publishDueRaceChronicles, publishRaceChronicles } from "./publishChronicles";
+import { manageChronicleSharing } from "./manageChronicleSharing";
 
 const functionsRegion = defineString("FUNCTIONS_REGION", {
   default: "europe-west1",
@@ -184,6 +185,9 @@ export const scheduleParticipantChronicles = onDocumentWritten(
 
 export const manageRaceLifecycle = onCall({ serviceAccount: "publish-chronicles@", concurrency: 1, timeoutSeconds: 300 }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign-in required");
+  if (request.auth.token.firebase?.sign_in_provider === "anonymous") {
+    throw new HttpsError("permission-denied", "A registered account is required");
+  }
   const { raceId, action } = request.data ?? {};
   if (typeof raceId !== "string" || !raceId || raceId.includes("/") ||
       (action !== "count" && action !== "cancel" && action !== "delete")) {
@@ -191,3 +195,8 @@ export const manageRaceLifecycle = onCall({ serviceAccount: "publish-chronicles@
   }
   return manageRace(database().collection("races").doc(raceId), request.auth.uid, action);
 });
+
+export const chronicleSharing = onCall(
+  { serviceAccount: "publish-chronicles@", memory: "256MiB", timeoutSeconds: 30 },
+  (request) => manageChronicleSharing(database(), request.auth?.uid, request.data),
+);

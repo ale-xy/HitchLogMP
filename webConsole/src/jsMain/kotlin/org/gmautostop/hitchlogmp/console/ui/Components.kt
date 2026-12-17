@@ -9,6 +9,7 @@ import mui.material.Chip
 import mui.material.IconButton
 import mui.material.IconButtonColor
 import mui.material.StandardTextFieldProps
+import mui.material.TextField
 import mui.material.TextFieldProps
 import mui.material.Toolbar
 import mui.material.Typography
@@ -19,6 +20,8 @@ import react.FC
 import react.Props
 import react.ReactNode
 import react.dom.events.ChangeEvent
+import react.useLayoutEffect
+import react.useState
 import web.cssom.Border
 import web.cssom.Color
 import web.cssom.LineStyle
@@ -34,6 +37,27 @@ import web.html.HTMLInputElement
 fun TextFieldProps.onTextChange(handler: (String) -> Unit) {
     unsafeCast<StandardTextFieldProps>().onChange = { event: ChangeEvent<*, *> ->
         handler(event.target.unsafeCast<HTMLInputElement>().value)
+    }
+}
+
+// A combined StateFlow emits after React has finished the change event. Echo the
+// edit synchronously so React never restores stale text and moves the caret.
+internal fun useDraftText(value: String): Pair<String, (String) -> Unit> {
+    val (text, setText) = useState(value)
+    useLayoutEffect(value) { setText(value) }
+    return text to { setText(it) }
+}
+
+internal val StoreTextField = FC<TextFieldProps> { props ->
+    val (text, setText) = useDraftText(props.value as String)
+    val notify = props.unsafeCast<StandardTextFieldProps>().onChange
+    TextField {
+        +props
+        value = text
+        unsafeCast<StandardTextFieldProps>().onChange = { event ->
+            setText(event.target.unsafeCast<HTMLInputElement>().value)
+            notify?.invoke(event)
+        }
     }
 }
 
