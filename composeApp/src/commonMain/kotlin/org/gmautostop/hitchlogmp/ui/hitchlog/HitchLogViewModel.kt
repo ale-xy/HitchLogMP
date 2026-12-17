@@ -195,6 +195,7 @@ class HitchLogViewModel(
                                             ViewState.Show(
                                                 HitchLogState(
                                                     logId = logId,
+                                                    ownerUid = log.userId,
                                                     logName = logResponse.data.name,
                                                     teamId = logResponse.data.teamId,
                                                     team = logResponse.data.team,
@@ -220,6 +221,7 @@ class HitchLogViewModel(
                                                     recordAuthors = info?.recordAuthors.orEmpty(),
                                                     possibleDuplicates = info?.possibleDuplicates.orEmpty(),
                                                     finishCheckpoint = info?.finishCheckpoint,
+                                                    chroniclesPublished = info?.race?.chroniclesPublishedAt != null,
                                                     checkpointsById = info?.checkpointsById.orEmpty(),
                                                     markCrewNumbers = info?.markCrewNumbers.orEmpty(),
                                                 )

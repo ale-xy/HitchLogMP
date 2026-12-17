@@ -22,7 +22,6 @@ import mui.material.IconButton
 import mui.material.Radio
 import mui.material.RadioGroup
 import mui.material.Switch
-import mui.material.TextField
 import mui.material.Typography
 import mui.material.styles.TypographyVariant
 import mui.system.sx
@@ -39,6 +38,7 @@ import org.gmautostop.hitchlogmp.console.participants.PublishDialogData
 import org.gmautostop.hitchlogmp.console.races.initialsOf
 import org.gmautostop.hitchlogmp.console.ui.MobileDialogBar
 import org.gmautostop.hitchlogmp.console.ui.LegendDeleteIcon
+import org.gmautostop.hitchlogmp.console.ui.StoreTextField
 import org.gmautostop.hitchlogmp.console.ui.onTextChange
 import org.gmautostop.hitchlogmp.domain.model.race.ChronicleMode
 import org.gmautostop.hitchlogmp.domain.model.race.MemberRole
@@ -275,7 +275,7 @@ external interface CrewNumberFieldProps : Props {
 }
 
 private val CrewNumberField = FC<CrewNumberFieldProps> { props ->
-    TextField {
+    StoreTextField {
         label = ReactNode(Strings.columnNumber)
         asDynamic().FormHelperTextProps = js("({ sx: { width: 235, minHeight: 20, marginLeft: 0 } })")
         value = props.value
@@ -295,7 +295,7 @@ private external interface PhoneFieldProps : Props {
 }
 
 private val PhoneField = FC<PhoneFieldProps> { props ->
-    TextField {
+    StoreTextField {
         label = ReactNode(Strings.phone)
         asDynamic().FormHelperTextProps = js("({ sx: { minHeight: 20, marginX: 0 } })")
         asDynamic().type = "tel"
@@ -503,7 +503,7 @@ private val MemberFormFields = FC<MemberFormFieldsProps> { props ->
         // Name + Sex
         Box {
             sx { if (props.desktop) gridColumn = "1 / 2".unsafeCast<web.cssom.GridColumn>(); display = Display.flex; gap = 12.px; alignItems = AlignItems.flexStart; flexWrap = "wrap".unsafeCast<web.cssom.FlexWrap>(); minWidth = 0.px }
-            TextField {
+            StoreTextField {
                 label = ReactNode(Strings.memberName)
                 value = m.name
                 disabled = props.saving
@@ -545,7 +545,7 @@ private val MemberFormFields = FC<MemberFormFieldsProps> { props ->
             } else {
                 Box {
                     sx { display = Display.flex; gap = 8.px; alignItems = AlignItems.flexStart; minWidth = 0.px }
-                    TextField {
+                    StoreTextField {
                         label = ReactNode(Strings.inviteCode)
                         placeholder = "XXXX-XXXX"
                         value = m.code
@@ -677,7 +677,7 @@ private val CrewAccountsFields = FC<CrewAccountsFieldsProps> { props ->
             form.secondFollower?.let { member ->
                 MemberEditFormFields {
                     this.store = store
-                        this.accountRemovalLocked = form.accountRemovalLocked
+                    this.accountRemovalLocked = form.accountRemovalLocked
                     this.member = member
                     this.isLeader = false
                     this.desktop = props.desktop
@@ -772,7 +772,7 @@ private val MemberEditFormFields = FC<MemberEditFormFieldsProps> { props ->
         // Name + Sex
         Box {
             sx { if (props.desktop) gridColumn = "1 / 2".unsafeCast<web.cssom.GridColumn>(); display = Display.flex; gap = 12.px; alignItems = AlignItems.flexStart; flexWrap = "wrap".unsafeCast<web.cssom.FlexWrap>(); minWidth = 0.px }
-            TextField {
+            StoreTextField {
                 label = ReactNode(Strings.memberName)
                 value = m.name
                 disabled = props.saving
@@ -820,7 +820,7 @@ private val MemberEditFormFields = FC<MemberEditFormFieldsProps> { props ->
                 // Code input
                 Box {
                     sx { display = Display.flex; gap = 8.px; alignItems = AlignItems.flexStart; minWidth = 0.px }
-                    TextField {
+                    StoreTextField {
                         label = ReactNode(Strings.inviteCode)
                         placeholder = "XXXX-XXXX"
                         value = m.code

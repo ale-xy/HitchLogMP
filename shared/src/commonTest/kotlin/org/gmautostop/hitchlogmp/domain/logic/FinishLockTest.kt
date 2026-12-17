@@ -23,6 +23,22 @@ class FinishLockTest {
     )
 
     @Test
+    fun publicationTakesPrecedenceForEveryChronicle() {
+        val retire = lift.copy(type = HitchLogRecordType.RETIRE)
+        for (record in listOf(finish, retire, lift)) {
+            assertEquals(
+                FinishLockDecision.PUBLISHED,
+                checkFinishLock(listOf(record), record.copy(text = "new"), false, chroniclesPublished = true),
+            )
+        }
+        assertEquals(
+            FinishLockDecision.PUBLISHED,
+            checkFinishLock(emptyList(), lift.copy(id = ""), false, chroniclesPublished = true),
+        )
+        assertEquals(FinishLockDecision.ALLOW, checkFinishLock(listOf(retire), retire, deleting = true))
+    }
+
+    @Test
     fun deletedFinishDoesNotLockLog() {
         val records = listOf(lift, finish.copy(deleted = true))
         assertEquals(FinishLockDecision.ALLOW, checkFinishLock(records, lift, deleting = true))

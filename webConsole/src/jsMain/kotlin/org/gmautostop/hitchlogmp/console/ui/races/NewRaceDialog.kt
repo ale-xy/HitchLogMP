@@ -8,7 +8,6 @@ import mui.material.DialogActions
 import mui.material.DialogContent
 import mui.material.DialogTitle
 import mui.material.Size
-import mui.material.TextField
 import mui.material.ToggleButton
 import mui.material.ToggleButtonGroup
 import mui.system.sx
@@ -19,6 +18,7 @@ import org.gmautostop.hitchlogmp.console.races.NewRaceForm
 import org.gmautostop.hitchlogmp.console.races.RaceListStore
 import org.gmautostop.hitchlogmp.console.ui.FieldCaption
 import org.gmautostop.hitchlogmp.console.ui.MobileDialogBar
+import org.gmautostop.hitchlogmp.console.ui.StoreTextField
 import org.gmautostop.hitchlogmp.console.ui.onTextChange
 import org.gmautostop.hitchlogmp.console.ui.useIsDesktop
 import org.gmautostop.hitchlogmp.console.ui.useStateFlow
@@ -99,7 +99,7 @@ private val NewRaceFields = FC<NewRaceFieldsProps> { props ->
             gap = 16.px
             paddingTop = 8.px
         }
-        TextField {
+        StoreTextField {
             label = ReactNode(Strings.raceName)
             value = form.name
             size = Size.small

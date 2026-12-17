@@ -44,6 +44,8 @@ data class Race(
     val legend: Legend = Legend(),
     /** True while the race is being deleted; hides it from lists until cleanup finishes. */
     val deleting: Boolean = false,
+    /** Server commit time after all chronicle snapshots are ready. */
+    val chroniclesPublishedAt: Instant? = null,
     val cancellation: RaceCancellation? = null,
 ) {
     val displayNumber: Int? get() = displayNumberFromName(name)

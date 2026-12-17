@@ -5,7 +5,7 @@ import {
   assertSucceeds,
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
-import { Timestamp, doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { Timestamp, deleteDoc, deleteField, doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 
 const crewUid = "record-owner";
@@ -51,7 +51,10 @@ beforeEach(async () => {
       arbiters: [],
       publicPage: false,
     });
-    batch.set(doc(db, "races/race/participants/crew"), { memberUids: [crewUid, partnerUid] });
+    batch.set(doc(db, "races/race/participants/crew"), {
+      memberUids: [crewUid, partnerUid], members: [{ uid: crewUid }, { uid: partnerUid }],
+      chronicleReservationsReady: true,
+    });
     batch.set(doc(db, "logs/log"), {
       userId: crewUid,
       raceId: "race",
@@ -237,4 +240,114 @@ test("a chronicle cannot be created with a client-supplied acceptance time", asy
     userId: crewUid,
     lastRecordSync: { acceptedAt: serverTimestamp(), recordId: "new", historyId: "new" },
   }));
+});
+
+const personalPath = "logs/personal";
+const personalCreated = Timestamp.fromMillis(1000);
+const grantPath = "chronicleShares/personal";
+const personalGrant = {
+  mode: "USERS", viewerUids: ["reader", "editor"], editorUids: ["editor"],
+  scope: { ownerUid: crewUid, createdAt: personalCreated, raceId: "", participantId: "" },
+};
+
+async function personalFixture() {
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, personalPath), {
+      userId: crewUid, creationTime: personalCreated, raceId: "", memberUids: [],
+    });
+    await setDoc(doc(db, grantPath), personalGrant);
+    await setDoc(doc(db, personalPath + "/records/original"), legacy);
+  });
+  return env.authenticatedContext("editor").firestore();
+}
+
+function editorBatch(db, id, versionId, fields, authorUid = "editor") {
+  const record = doc(db, personalPath + "/records/" + id);
+  const batch = writeBatch(db);
+  const data = { ...fields, lastHistoryId: versionId };
+  if (id === "original") batch.update(record, data);
+  else batch.set(record, { ...legacy, ...data, authorUid, serverCreatedAt: serverTimestamp() });
+  return batch.set(doc(record, "history", versionId), { ...legacy, historyId: versionId, authorUid })
+    .update(doc(db, personalPath), {
+      lastRecordSync: { acceptedAt: serverTimestamp(), recordId: id, historyId: versionId },
+    });
+}
+
+test("personal editor can contribute records but cannot administer the original", async () => {
+  const db = await personalFixture();
+  const log = doc(db, personalPath);
+  const original = doc(log, "records/original");
+  await assertSucceeds(getDoc(log));
+  await assertSucceeds(getDoc(original));
+  await assertFails(updateDoc(log, { name: "replace" }));
+  await assertFails(updateDoc(log, { userId: "editor" }));
+  await assertFails(updateDoc(log, { raceId: "race" }));
+  await assertFails(deleteDoc(log));
+  await assertFails(getDoc(doc(db, grantPath)));
+  await assertFails(updateDoc(doc(db, grantPath), { editorUids: ["reader"] }));
+  await assertFails(updateDoc(original, { text: "missing history" }));
+  await assertFails(editorBatch(db, "new", "a", {}, crewUid).commit());
+  await assertSucceeds(editorBatch(db, "new", "a", {}).commit());
+  await assertSucceeds(editorBatch(db, "original", "b", { text: "edited" }).commit());
+  await assertSucceeds(getDoc(doc(original, "history/b")));
+  await assertFails(updateDoc(doc(original, "history/b"), { text: "rewrite" }));
+  await assertSucceeds(editorBatch(db, "original", "c", { deleted: true }).commit());
+  await assertFails(deleteDoc(original));
+  await assertSucceeds(updateDoc(log, { startDate: personalCreated, endDate: null }));
+});
+
+test("read-only, revoked, link and stale editor grants never authorize direct access", async () => {
+  const db = await personalFixture();
+  const reader = env.authenticatedContext("reader").firestore();
+  await assertFails(getDoc(doc(reader, personalPath)));
+  await assertFails(updateDoc(doc(reader, personalPath + "/records/original"), { deleted: true }));
+  const pending = editorBatch(db, "original", "late", { text: "late" });
+  for (const patch of [
+    { editorUids: [] }, { mode: "LINK" }, { mode: "PRIVATE" },
+    { scope: { ...personalGrant.scope, ownerUid: "someone-else" } },
+    { scope: { ...personalGrant.scope, createdAt: Timestamp.fromMillis(2000) } },
+    { scope: { ...personalGrant.scope, sharingResetAt: Timestamp.fromMillis(3000) } },
+  ]) {
+    await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), grantPath), { ...personalGrant, ...patch }));
+    await assertFails(getDoc(doc(db, personalPath)));
+    await assertFails(getDoc(doc(db, personalPath + "/records/original")));
+  }
+  await assertFails(pending.commit());
+  await env.withSecurityRulesDisabled(async ctx => {
+    const admin = ctx.firestore();
+    await setDoc(doc(admin, grantPath), personalGrant);
+    await updateDoc(doc(admin, personalPath), { raceId: "race", participantId: "crew" });
+  });
+  await assertFails(getDoc(doc(db, personalPath)));
+  await assertFails(editorBatch(db, "original", "race-edit", {}).commit());
+});
+
+test("race attachment invalidates editors, including after return to the owner", async () => {
+  const editor = await personalFixture();
+  const owner = env.authenticatedContext(crewUid).firestore();
+  const log = doc(owner, personalPath);
+  const reserve = doc(owner, "races/race/participants/crew/raceChronicle/reservation");
+  const attach = extra => writeBatch(owner)
+    .set(reserve, { logId: "personal", participantId: "crew" })
+    .update(log, { raceId: "race", participantId: "crew", memberUids: [crewUid, partnerUid],
+      chronicleReservationId: "crew", ...extra })
+    .commit();
+  await assertFails(attach({}));
+  await assertSucceeds(attach({ sharingResetAt: serverTimestamp() }));
+  await assertFails(getDoc(doc(editor, personalPath)));
+  const organizer = env.authenticatedContext("race-organizer").firestore();
+  const unlink = writeBatch(organizer)
+    .update(doc(organizer, "races/race/participants/crew"), {
+      memberUids: [partnerUid], members: [{ uid: null }, { uid: partnerUid }],
+    })
+    .update(doc(organizer, personalPath), {
+      raceId: "", participantId: deleteField(), chronicleReservationId: deleteField(), memberUids: deleteField(),
+    })
+    .delete(doc(organizer, reserve.path));
+  await assertSucceeds(unlink.commit());
+  await assertSucceeds(getDoc(doc(owner, personalPath + "/records/original")));
+  await assertFails(editorBatch(editor, "original", "after-return", {}).commit());
+  await assertFails(getDoc(doc(editor, personalPath)));
+  await assertFails(updateDoc(log, { sharingResetAt: null }));
 });

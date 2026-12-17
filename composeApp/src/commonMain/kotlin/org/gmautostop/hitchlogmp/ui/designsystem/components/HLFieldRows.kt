@@ -70,6 +70,7 @@ private fun StepperFieldRow(
     onAdd: () -> Unit,
     modifier: Modifier = Modifier,
     showDivider: Boolean = true,
+    readOnly: Boolean = false,
     content: @Composable () -> Unit
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
@@ -96,7 +97,7 @@ private fun StepperFieldRow(
                 content()
             }
             
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (!readOnly) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 HLStepperButton(
                     icon = Icons.Default.Remove,
                     onClick = onSubtract,
@@ -132,17 +133,20 @@ fun DateFieldRow(
     onDateChange: (String) -> Unit,
     onSubtract: () -> Unit,
     onAdd: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    readOnly: Boolean = false,
 ) {
     StepperFieldRow(
         icon = Icons.Default.CalendarToday,
         onSubtract = onSubtract,
         onAdd = onAdd,
-        modifier = modifier
+        modifier = modifier,
+        readOnly = readOnly,
     ) {
         BasicTextField(
             value = dateText,
             onValueChange = onDateChange,
+            readOnly = readOnly,
             textStyle = TextStyle(
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Normal,
@@ -174,7 +178,8 @@ fun TimeFieldRow(
     onSubtract: () -> Unit,
     onAdd: () -> Unit,
     onShortcut: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    readOnly: Boolean = false,
 ) {
     Column(
         modifier = modifier
@@ -186,11 +191,13 @@ fun TimeFieldRow(
             onSubtract = onSubtract,
             onAdd = onAdd,
             showDivider = false,
+            readOnly = readOnly,
             modifier = Modifier.padding(top = 16.dp)
         ) {
             BasicTextField(
                 value = timeValue,
                 onValueChange = onTimeChange,
+                readOnly = readOnly,
                 textStyle = TextStyle(
                     fontSize = 40.sp,
                     fontWeight = FontWeight.Medium,
@@ -210,7 +217,7 @@ fun TimeFieldRow(
             )
         }
         
-        Row(
+        if (!readOnly) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 40.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),

@@ -77,7 +77,14 @@ class RaceChronicleEmulatorTest {
             .first { it is Response.Success && it.data != null }
             .let { (it as Response.Success).data!! }
 
-        organizer.races.unlinkMember(raceId, participantId, participantDoc.memberId(0)).success()
+        // Close the participant watch before revoking access. Otherwise the JS SDK can
+        // race the pending unlisten with a permission denial and poison its async queue.
+        racer.firestore.disableNetwork()
+        try {
+            organizer.races.unlinkMember(raceId, participantId, participantDoc.memberId(0)).success()
+        } finally {
+            racer.firestore.enableNetwork()
+        }
         val error = racer.races.createRaceLog(Race(id = raceId, name = "Гонка"), staleParticipant).failure()
 
         assertTrue(error.isPermissionDenied(), "$error")

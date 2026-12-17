@@ -1,6 +1,7 @@
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
 import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { manageChronicleSharing } from "../../src/manageChronicleSharing";
 import { publishRaceChronicles } from "../../src/publishChronicles";
 import { manageRace } from "../../src/raceLifecycle";
 
@@ -41,6 +42,9 @@ test("resumes cancellation, returns reserved and legacy logs, and preserves all 
   const record = original.collection("records").doc("entry");
   const history = record.collection("history").doc("revision");
   const metadata = { userId: "racer", name: "Оригинал", customField: "preserved" };
+  const oldReset = Timestamp.fromMillis(1_000);
+  const legacyMetadata = { userId: "legacy", creationTime: Timestamp.fromMillis(500) };
+  const formerEditor = "lifecycle-former-editor";
   await race.set({
     createdBy: owner, status: "CLOSED", publicPage: true,
     chroniclesPublishedAt: Timestamp.now(), chroniclesPublishedRunId: "generation",
@@ -50,10 +54,15 @@ test("resumes cancellation, returns reserved and legacy logs, and preserves all 
     crew.set({ memberUids: ["racer", "partner"] }),
     reservation.set({ participantId: crew.id, logId: original.id }),
     original.set({
-      ...metadata, raceId: race.id, participantId: crew.id,
+      ...metadata, raceId: race.id, participantId: crew.id, sharingResetAt: oldReset,
       memberUids: ["racer", "partner"], chronicleReservationId: crew.id,
     }),
-    legacy.set({ userId: "legacy", raceId: race.id }),
+    legacy.set({ ...legacyMetadata, raceId: race.id }),
+    db.collection("chronicleShares").doc(legacy.id).set({
+      mode: "USERS", viewerUids: [formerEditor], editorUids: [formerEditor],
+      viewers: [{ uid: formerEditor, displayName: "" }],
+      scope: { ownerUid: "legacy", createdAt: legacyMetadata.creationTime, raceId: "", participantId: "" },
+    }),
     record.set({ text: "Текст КП", checkpointId: "cp", marks: ["а"], meetRawNumber: "18" }),
     history.set({ text: "Исходный текст" }),
   ]);
@@ -72,8 +81,12 @@ test("resumes cancellation, returns reserved and legacy logs, and preserves all 
   expect((await race.get()).get("cancellation")).toBe("COMPLETED");
   expect((await reservation.get()).exists).toBe(false);
   expect((await publicRace.get()).exists).toBe(false);
-  expect((await original.get()).data()).toEqual({ ...metadata, raceId: "" });
-  expect((await legacy.get()).data()).toEqual({ userId: "legacy", raceId: "" });
+  const returned = await original.get();
+  expect(returned.data()).toEqual({ ...metadata, raceId: "", sharingResetAt: expect.any(Timestamp) });
+  expect(returned.get("sharingResetAt").isEqual(oldReset)).toBe(false);
+  expect((await legacy.get()).data()).toEqual({ ...legacyMetadata, raceId: "", sharingResetAt: expect.any(Timestamp) });
+  await expect(manageChronicleSharing(db, formerEditor, { action: "summary", logId: legacy.id }))
+    .rejects.toMatchObject({ code: "not-found" });
 
   await manageRace(race, owner, "delete");
   expect((await original.get()).exists).toBe(true);

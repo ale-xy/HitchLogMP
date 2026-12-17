@@ -39,13 +39,20 @@ sealed interface Screen {
     data class EditLog(val logId: String = "") : Screen
 
     @Serializable
-    data class Log(val logId: String) : Screen
+    data class Log(val logId: String, val sharedEditor: Boolean = false) : Screen
+
+    @Serializable
+    data class ShareSettings(val logId: String) : Screen
+
+    @Serializable
+    data class SharedChronicle(val logId: String = "", val token: String = "") : Screen
 
     @Serializable
     data class EditRecord(
         val logId: String,
         val recordId: String = "",
-        val recordType: String = HitchLogRecordType.FREE_TEXT.name
+        val recordType: String = HitchLogRecordType.FREE_TEXT.name,
+        val sharedEditor: Boolean = false,
     ) : Screen
 
     @Serializable

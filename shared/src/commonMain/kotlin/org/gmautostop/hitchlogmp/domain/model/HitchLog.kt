@@ -1,5 +1,6 @@
 package org.gmautostop.hitchlogmp.domain.model
 
+import dev.gitlive.firebase.firestore.BaseTimestamp
 import dev.gitlive.firebase.firestore.Timestamp
 import kotlinx.serialization.Serializable
 
@@ -33,6 +34,15 @@ data class HitchLog(
     val memberUids: List<String> = emptyList(),
     /** Present on chronicles created/attached by reservation-aware clients. */
     val chronicleReservationId: String? = null,
+    val lastRecordSync: RecordSync? = null,
 ) {
     val isRaceLog: Boolean get() = raceId.isNotEmpty()
 }
+
+/** Server acceptance of a record change, with the matching record and history entry. */
+@Serializable
+data class RecordSync(
+    val acceptedAt: BaseTimestamp?,
+    val recordId: String,
+    val historyId: String,
+)

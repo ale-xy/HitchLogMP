@@ -63,8 +63,7 @@ internal fun MarkChanges(before: RecordFields?, after: RecordFields?) {
 
 @Composable
 internal fun MarkLine(index: Int, mark: CheckpointMark, removed: Boolean) {
-    val numbers = LocalHistoryNumbers.current
-    val number = mark.rawNumber ?: mark.participantId?.let(numbers::get)
+    val number = mark.crewNumber ?: mark.rawNumber
     val details = listOfNotNull(
         number?.let { stringResource(Res.string.record_crew_number, it) }
             ?: mark.participantId?.let { stringResource(Res.string.record_crew_number, "?") },
