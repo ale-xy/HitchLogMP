@@ -1,6 +1,7 @@
 package org.gmautostop.hitchlogmp.data.race
 
 import dev.gitlive.firebase.firestore.Source
+import dev.gitlive.firebase.firestore.Timestamp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
@@ -105,8 +106,10 @@ class RaceChronicleEmulatorTest {
 
         crew.organizer.races.linkMemberByCode(race.id, crew.participant.id, leaderSlot.id, replacement.code!!).success()
 
+        val returned = reference.get(Source.SERVER)
         assertEquals(original.copy(raceId = "", participantId = null, memberUids = emptyList(), chronicleReservationId = null),
-            reference.get(Source.SERVER).data<HitchLog>())
+            returned.data<HitchLog>())
+        assertTrue(returned.get<Timestamp>("sharingResetAt").seconds > 0)
         val updated = storedParticipant(race.id, crew.participant.id)!!
         assertEquals(setOf(replacement.uid, crew.partner.uid), updated.memberUids.toSet())
         val reservation = admin.document("races/${race.id}/participants/${crew.participant.id}/raceChronicle/reservation")

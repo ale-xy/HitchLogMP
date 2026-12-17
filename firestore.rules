@@ -582,15 +582,16 @@ service cloud.firestore {
         && editorGrantMatches(logId, data);
     }
 
-    // Changing context must invalidate personal grants even if the original
-    // returns to its owner later. Legacy attachments without editors still work.
+    // Older clients could attach a log without resetting personal links.
+    // Always rotate the marker on return, including for backfilled reservations.
     function validSharingReset(logId, before, after) {
       let prior = before.get('sharingResetAt', null);
       let next = after.get('sharingResetAt', null);
-      return !isRaceLog(before) && isRaceLog(after)
-        ? next == request.time || (next == prior && (!exists(sharePath(logId))
-          || get(sharePath(logId)).data.get('editorUids', []).size() == 0))
-        : next == prior;
+      return isRaceLog(before) == isRaceLog(after)
+        ? next == prior
+        : (next == request.time && next != prior)
+          || (!isRaceLog(before) && next == prior && (!exists(sharePath(logId))
+            || get(sharePath(logId)).data.get('editorUids', []).size() == 0));
     }
 
     function raceChroniclesUnlocked(raceId) {
@@ -685,7 +686,9 @@ service cloud.firestore {
         && validPersonalLog(after)
         && after.get('raceId', '') == ''
         && !after.keys().hasAny(['participantId', 'chronicleReservationId'])
-        && after.diff(before).affectedKeys().hasOnly(['raceId', 'participantId', 'chronicleReservationId', 'memberUids']);
+        && after.diff(before).affectedKeys().hasOnly([
+          'raceId', 'participantId', 'chronicleReservationId', 'memberUids', 'sharingResetAt'
+        ]);
     }
 
     function validChronicleReservation(data, logId) {
