@@ -20,9 +20,8 @@ import { getFirestore } from "firebase-admin/firestore";
 import { setGlobalOptions } from "firebase-functions/v2";
 import * as logger from "firebase-functions/logger";
 import { defineString } from "firebase-functions/params";
-import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { onCall } from "firebase-functions/v2/https";
 import { onMessagePublished } from "firebase-functions/v2/pubsub";
-import { manageRace } from "./raceLifecycle";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { type BillingClient, CloudBillingRestClient } from "./killSwitch/billingClient";
 import { DEFAULT_MAX_EVENT_AGE_HOURS, DEFAULT_THRESHOLD, loadKillSwitchConfig } from "./killSwitch/decision";
@@ -187,13 +186,3 @@ export const chronicleSharing = onCall(
   { serviceAccount: "publish-chronicles@", memory: "256MiB", timeoutSeconds: 30 },
   (request) => manageChronicleSharing(database(), request.auth?.uid, request.data),
 );
-
-export const manageRaceLifecycle = onCall({ serviceAccount: "publish-chronicles@", concurrency: 1, timeoutSeconds: 300 }, async (request) => {
-  if (!request.auth) throw new HttpsError("unauthenticated", "Sign-in required");
-  const { raceId, action } = request.data ?? {};
-  if (typeof raceId !== "string" || !raceId || raceId.includes("/") ||
-      (action !== "count" && action !== "cancel" && action !== "delete")) {
-    throw new HttpsError("invalid-argument", "Expected a race ID and a lifecycle action");
-  }
-  return manageRace(database().collection("races").doc(raceId), request.auth.uid, action);
-});

@@ -15,8 +15,6 @@ describe("chronicle sharing policy", () => {
     expect(chronicleCanBeShared({}, undefined, start)).toBe(true);
     expect(chronicleCanBeShared(log, race, start)).toBe(false);
     expect(chronicleCanBeShared(log, race, end)).toBe(true);
-    expect(chronicleCanBeShared(log, { ...race, cancellation: "IN_PROGRESS" }, end)).toBe(false);
-    expect(chronicleCanBeShared(log, { ...race, cancellation: "COMPLETED" }, end)).toBe(false);
     expect(chronicleCanBeShared(log, { ...race, controlEndsAt: null }, end)).toBe(false);
     expect(chronicleCanBeShared(log, { ...race, status: "DRAFT" }, end)).toBe(false);
   });

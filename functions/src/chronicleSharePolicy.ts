@@ -12,8 +12,7 @@ export function isShareMode(value: unknown): value is ChronicleShareMode {
 
 export function chronicleCanBeShared(log: DocumentData, race: DocumentData | undefined, now: Timestamp): boolean {
   if (!log.raceId) return true;
-  if (!race || race.deleting === true || race.cancellation != null ||
-      (race.status !== "PUBLISHED" && race.status !== "CLOSED")) return false;
+  if (!race || race.deleting === true || (race.status !== "PUBLISHED" && race.status !== "CLOSED")) return false;
   const start: unknown = race.startAt;
   const end: unknown = race.controlEndsAt;
   return start instanceof Timestamp && end instanceof Timestamp &&
