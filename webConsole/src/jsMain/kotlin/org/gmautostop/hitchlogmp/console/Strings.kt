@@ -30,6 +30,14 @@ object Strings {
     const val retry = "Повторить"
     const val copyFailed = "Скопируй код вручную."
     const val codeCopied = "Код скопирован"
+
+    // Account name (design: NameDialog, Register)
+    const val changeName = "Изменить имя"
+    const val nameDialogTitle = "Твоё имя"
+    const val nameLabel = "Имя"
+    const val nameHint = "Организатор увидит имя, когда будет назначать тебя по коду"
+    const val nameDialogHint = "$nameHint."
+    const val nameRequired = "Укажи имя"
     val codeSteps = listOf(
         "Скопируй код и отправь его действующему организатору — в мессенджере или как удобно.",
         "Организатор введёт код в консоли и назначит тебя организатором или арбитром гонки.",
@@ -93,6 +101,16 @@ object Strings {
     const val publicMapFile = "GPX для навигатора"
 
     // Sign-in
+    const val createAccount = "Создать аккаунт"
+    const val registrationTitle = "Регистрация"
+    const val continueWithGoogle = "Продолжить через Google"
+    const val registrationHint = "Регистрация даёт только вход в аккаунт. Доступ к консоли выдаёт действующий организатор."
+    const val registrationNetworkError = "Не удалось создать аккаунт. Проверь подключение к интернету и повтори."
+    const val noAccount = "Нет аккаунта?"
+    const val haveAccount = "Уже есть аккаунт?"
+    const val passwordHint = "Не короче 6 символов"
+    const val confirmPassword = "Повторите пароль"
+    const val registering = "Создаём аккаунт…"
     const val signInTitle = "Вход в консоль"
     const val signInWithGoogle = "Войти через Google"
     const val signInOr = "или"
@@ -103,6 +121,10 @@ object Strings {
     const val signOut = "Выйти"
 
     fun signInError(error: SignInError): String = when (error) {
+        SignInError.EmptyName -> nameRequired
+        SignInError.EmailTaken -> "Этот адрес уже зарегистрирован."
+        SignInError.WeakPassword -> passwordHint
+        SignInError.PasswordMismatch -> "Пароли не совпадают"
         SignInError.EmptyEmail -> "Введите почту"
         SignInError.EmptyPassword -> "Введите пароль"
         SignInError.InvalidEmail -> "Неверный формат почты"

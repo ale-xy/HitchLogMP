@@ -105,6 +105,7 @@
 .hl-window .MuiDialog-paper { width: 520px; max-width: calc(100% - 32px); max-height: calc(100% - 32px); margin: 0 }
 .hl-window.organizer .MuiDialog-paper { width: 560px }
 .hl-window.replace-code .MuiDialog-paper { width: 400px }
+.hl-window.name .dc { gap: 20px }
 .hl-window .panel { display: flex; flex-direction: column; min-height: 0 }
 .hl-window .dc { gap: 16px; overflow: auto }
 .hl-window .da { padding: 8px 16px 16px }
@@ -120,6 +121,7 @@
 .hl-account .code-group { gap: 12px }
 .hl-account .code-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
 .hl-account .sign-out { margin-left: auto }
+.hl-account .change-name { align-self: flex-start; margin-left: -8px }
 .hl-account.granted .access-content { padding: 40px 32px; align-items: center; text-align: center; gap: 16px }
 .hl-account.granted p, .hl-account.granted .ind { max-width: 360px }
 .hl-account.granted .ind { margin-top: 8px }
@@ -140,11 +142,13 @@
     .hl-window.account-menu .menu { padding: 12px 0 16px }
     .hl-window.account-menu .menu::before { content: ""; display: block; width: 32px; height: 4px; border-radius: 2px; background: rgba(0,0,0,.26); margin: 0 auto 12px }
     .hl-window.replace-code .MuiDialog-paper { width: 320px }
-    .hl-window.my-code .MuiDialog-paper, .hl-window.organizer .MuiDialog-paper { width: 100%; max-width: 100%; height: 100%; max-height: 100%; border-radius: 0; background: #f8f9ff }
+    .hl-window.my-code .MuiDialog-paper, .hl-window.organizer .MuiDialog-paper, .hl-window.name .MuiDialog-paper { width: 100%; max-width: 100%; height: 100%; max-height: 100%; border-radius: 0; background: #f8f9ff }
     .hl-window .panel { flex: 1 }
     .hl-window .mobile-bar { height: 56px; background: #1a3a8f; color: #fff; display: flex; align-items: center; gap: 4px; padding: 0 4px; flex: none; font-size: 20px; font-weight: 500; box-shadow: 0 2px 4px -1px rgba(0,0,0,.2),0 4px 5px rgba(0,0,0,.14),0 1px 10px rgba(0,0,0,.12); z-index: 1 }
     .hl-window .mobile-bar .icb { color: #fff }
     .hl-window.my-code .dc { padding: 24px 16px }
+    .hl-window.name .dc { flex: 1; padding: 24px 16px }
+    .hl-window.name .da { padding: 16px; background: #fff; border-top: 1px solid rgba(0,0,0,.12); flex-direction: column; align-items: stretch }
     .hl-window.organizer .dc { flex: 1; padding: 16px }
     .hl-window.organizer .success { padding: 64px 24px 24px }
     .hl-window.organizer .da, .hl-window.my-code .da { padding: 16px; flex-direction: column; align-items: stretch }

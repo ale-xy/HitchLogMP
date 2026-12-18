@@ -3,6 +3,7 @@ package org.gmautostop.hitchlogmp.console.di
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import org.gmautostop.hitchlogmp.console.access.AccessStore
+import org.gmautostop.hitchlogmp.console.access.AccountNameStore
 import org.gmautostop.hitchlogmp.console.chronicles.ChroniclePublicationClient
 import org.gmautostop.hitchlogmp.console.chronicles.ChroniclePublicationGateway
 import org.gmautostop.hitchlogmp.console.logs.LogListStore
@@ -18,6 +19,7 @@ import org.gmautostop.hitchlogmp.console.session.SessionStore
 import org.gmautostop.hitchlogmp.console.session.SignInStore
 import org.gmautostop.hitchlogmp.di.dataModule
 import org.koin.core.context.startKoin
+import org.koin.core.module.dsl.factoryOf
 import org.koin.core.module.dsl.singleOf
 import org.koin.core.parameter.parametersOf
 import org.koin.dsl.bind
@@ -33,8 +35,9 @@ val consoleModule = module {
     single<CoroutineScope> { MainScope() }
     singleOf(::FirebaseConsoleAuth).bind<ConsoleAuth>()
     singleOf(::SessionStore)
-    singleOf(::SignInStore)
+    factoryOf(::SignInStore)
     singleOf(::AccessStore)
+    singleOf(::AccountNameStore)
     single { LogListStore(get()) }
     single { RaceListStore(get(), get(), navigate = get<Router>()::navigate) }
     factory { (raceId: String, uid: String, scope: CoroutineScope) ->
