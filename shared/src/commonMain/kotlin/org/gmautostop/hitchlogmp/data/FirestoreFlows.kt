@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.User
 import org.gmautostop.hitchlogmp.domain.repository.Response
@@ -73,6 +74,7 @@ internal class FirestoreFlows(
     fun <T> authenticatedSnapshot(
         errorMessage: String,
         onUnauthenticated: () -> Flow<T>,
+        retryAfterSnapshot: Boolean = true,
         snapshotQuery: (userId: String) -> Flow<T>
     ): Flow<Response<T>> {
         return authService.currentUser
@@ -83,11 +85,12 @@ internal class FirestoreFlows(
                 } else {
                     // A listener terminated by PERMISSION_DENIED is not re-attached by Firestore:
                     // subscribe again with a backoff; after the retries the error goes on as before.
-                    snapshotQuery(userId).retryWithBackoff(
+                    var hasSnapshot = false
+                    snapshotQuery(userId).onEach { hasSnapshot = true }.retryWithBackoff(
                         onRetry = { cause, retry, delay ->
                             log.w { "$errorMessage: ${cause.message}; re-subscribing in $delay (retry $retry)" }
                         },
-                        shouldRetry = { it.isPermissionDenied() },
+                        shouldRetry = { it.isPermissionDenied() && (retryAfterSnapshot || !hasSnapshot) },
                     )
                 }
             }
@@ -113,10 +116,12 @@ internal class FirestoreFlows(
     /** Snapshot bound to the user; fails with [AppError.NotAuthenticated] when the user logs out. */
     fun <T> authenticatedSnapshot(
         errorMessage: String,
+        retryAfterSnapshot: Boolean = true,
         snapshotQuery: (userId: String) -> Flow<T>
     ): Flow<Response<T>> = authenticatedSnapshot(
         errorMessage = errorMessage,
         onUnauthenticated = { flow { throw NotAuthenticatedException() } },
+        retryAfterSnapshot = retryAfterSnapshot,
         snapshotQuery = snapshotQuery
     )
 

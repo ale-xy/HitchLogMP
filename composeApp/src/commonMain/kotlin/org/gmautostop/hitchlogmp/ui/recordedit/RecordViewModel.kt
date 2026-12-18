@@ -7,11 +7,13 @@ import androidx.lifecycle.viewModelScope
 import kotlin.time.Clock
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -93,6 +95,7 @@ data class EditRecordUiState(
     val raceFinished: Boolean = false,
     val chroniclesPublished: Boolean = false,
     val waitingForRace: Boolean = false,
+    val chronicleAccessible: Boolean = true,
     val isWriting: Boolean = false,
     val today: LocalDate = PLACEHOLDER_RECORD.time.date,
     
@@ -112,7 +115,7 @@ data class EditRecordUiState(
     }
 
     val canEditFields: Boolean
-        get() = !waitingForRace && !chroniclesPublished &&
+        get() = chronicleAccessible && !waitingForRace && !chroniclesPublished &&
             (!raceFinished || (record.type == HitchLogRecordType.FINISH && record.id.isNotBlank()))
 
     val canDelete: Boolean
@@ -161,34 +164,57 @@ class EditRecordViewModel(
 
     init {
         viewModelScope.launch {
-            when (val logResponse = repository.getLog(logId).first { it !is Response.Loading }) {
-                is Response.Success -> {
-                    timeZone = logResponse.data.chronicleTimeZone
-                    val chronicle = logResponse.data
-                    uiState.update {
-                        it.copy(
-                            raceId = chronicle.raceId,
-                            ownParticipantId = chronicle.participantId,
-                            waitingForRace = chronicle.isRaceLog,
-                            today = now().date,
-                            finishLegendLoading = chronicle.isRaceLog && itemType == HitchLogRecordType.FINISH && recordId.isNullOrBlank(),
-                        )
+            var recordLoaded = false
+            repository.getLog(logId).distinctUntilChanged { before, after ->
+                if (before is Response.Success && after is Response.Success) {
+                    before.data.raceId == after.data.raceId &&
+                        before.data.participantId == after.data.participantId &&
+                        before.data.timeZone == after.data.timeZone
+                } else {
+                    before == after
+                }
+            }.collectLatest { logResponse ->
+                when (logResponse) {
+                    is Response.Success -> {
+                        val chronicle = logResponse.data
+                        timeZone = chronicle.chronicleTimeZone
+                        uiState.update {
+                            it.copy(
+                                raceId = chronicle.raceId,
+                                ownParticipantId = chronicle.participantId,
+                                publishedParticipants = emptyList(),
+                                checkpoints = emptyList(),
+                                suggestedCheckpoints = emptyList(),
+                                finishCheckpoint = null,
+                                finishLegendLoading = chronicle.isRaceLog &&
+                                    itemType == HitchLogRecordType.FINISH && recordId.isNullOrBlank(),
+                                waitingForRace = chronicle.isRaceLog,
+                                chronicleAccessible = true,
+                                chroniclesPublished = false,
+                                raceFinished = false,
+                                today = now().date,
+                            )
+                        }
+                        if (!recordLoaded) {
+                            recordLoaded = true
+                            loadRecord()
+                        } else {
+                            validateAndUpdateState()
+                        }
+                        if (chronicle.isRaceLog) observeRaceRecord(chronicle)
                     }
-                    loadRecord()
-                    observeRaceRecord(chronicle)
+                    is Response.Failure -> {
+                        log.e { "Failed to load chronicle $logId: ${logResponse.error.displayMessage}" }
+                        uiState.update { it.copy(chronicleAccessible = false, isLoading = false, canSave = false, error = logResponse.error) }
+                    }
+                    is Response.Loading -> Unit
                 }
-                is Response.Failure -> {
-                    log.e { "Failed to load chronicle $logId: ${logResponse.error.displayMessage}" }
-                    uiState.update { it.copy(isLoading = false, error = logResponse.error) }
-                }
-                is Response.Loading -> Unit
             }
         }
     }
 
-    private fun observeRaceRecord(chronicle: HitchLog) {
-        if (!chronicle.isRaceLog) return
-        viewModelScope.launch {
+    private suspend fun observeRaceRecord(chronicle: HitchLog) = coroutineScope {
+        launch {
             observeRace(chronicle.raceId).collect { response ->
                 if (response is Response.Success) {
                     uiState.update {
@@ -201,7 +227,7 @@ class EditRecordViewModel(
                 }
             }
         }
-        viewModelScope.launch {
+        launch {
             repository.getLogRecords(logId).collect { response ->
                 if (response is Response.Success) {
                     val finished = response.data.any { !it.deleted && it.type == HitchLogRecordType.FINISH }
@@ -210,7 +236,7 @@ class EditRecordViewModel(
                 }
             }
         }
-        viewModelScope.launch {
+        launch {
             val type = uiState.first { !it.isLoading }.record.type
             if (type == HitchLogRecordType.CHECKPOINT) {
                 launch {
@@ -557,7 +583,7 @@ class EditRecordViewModel(
     }
 
     private fun writeRecord(record: HitchLogRecord, deleting: Boolean) {
-        if (uiState.value.isLoading || recordWriteJob?.isActive == true) return
+        if (!uiState.value.chronicleAccessible || uiState.value.isLoading || recordWriteJob?.isActive == true) return
         recordWriteJob = viewModelScope.launch {
             uiState.update { it.copy(isWriting = true, canSave = false, error = null) }
             val guardError = checkWrite(record, deleting)

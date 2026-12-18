@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.race.ArbiterInfo
 import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
@@ -116,7 +117,7 @@ class FakeRaceRepository : RaceRepository {
     }
     override fun observePublicParticipants(raceId: String): Flow<Response<List<PublicParticipant>>> = publicParticipants
     override fun publishParticipants(raceId: String): Flow<Response<Unit>> = answer("publishParticipants:$raceId") { writeResult }
-    override fun observeRaceLogs(raceId: String): Flow<Response<List<HitchLog>>> = TODO()
+    override fun observeRaceLogs(raceId: String): Flow<Response<List<HitchLog>>> = flowOf(Response.Success(emptyList()))
     override fun observeMyRaceLogs(): Flow<Response<List<HitchLog>>> = TODO()
     override fun createRaceLog(race: Race, participant: Participant, name: String): Flow<Response<String>> = TODO()
     override fun attachLogToRace(logId: String, race: Race, participant: Participant): Flow<Response<Unit>> = TODO()
