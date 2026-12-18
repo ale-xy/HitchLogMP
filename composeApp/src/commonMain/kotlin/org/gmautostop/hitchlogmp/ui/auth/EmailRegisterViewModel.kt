@@ -82,7 +82,7 @@ class EmailRegisterViewModel(
     }
 
     private fun onSubmit() {
-        val email = state.value.email
+        val email = state.value.email.trim()
         val password = state.value.password
         val confirmPassword = state.value.confirmPassword
 
@@ -105,10 +105,9 @@ class EmailRegisterViewModel(
 
         viewModelScope.launch {
             try {
-                authService.createUserWithEmailAndPassword(email, password)
-                authService.sendEmailVerification()
+                val verificationSent = authService.createUserWithEmailAndPassword(email, password)
                 state.update { it.copy(isLoading = false) }
-                _events.send(EmailRegisterEvent.ShowEmailVerificationSent)
+                if (verificationSent) _events.send(EmailRegisterEvent.ShowEmailVerificationSent)
                 _events.send(EmailRegisterEvent.NavigateToLogList)
             } catch (e: Exception) {
                 log.e(err = e) { "Email registration failed" }
