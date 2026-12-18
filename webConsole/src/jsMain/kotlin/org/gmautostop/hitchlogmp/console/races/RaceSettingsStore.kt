@@ -170,6 +170,21 @@ class RaceSettingsStore(
         write { raceRepository.removeArbiter(raceId, arbiterUid).awaitResult() }
     }
 
+    fun addSelfAsArbiter() {
+        val view = (state.value.content as? RaceSettingsContent.Loaded)?.view ?: return
+        if (!view.canAddSelfAsArbiter || ui.value.dialog != null) return
+        write {
+            // Use the same ownership proof and participant check as a manual invitation.
+            val code = when (val result = profileRepository.ensureInviteCode().awaitResult()) {
+                is Response.Success -> result.data
+                is Response.Failure -> return@write Response.Failure(result.error)
+                is Response.Loading -> error("Unexpected loading state")
+            }
+            if (race?.isArbiter(uid) == true) return@write Response.Success(Unit)
+            raceRepository.addArbiterByCode(raceId, code).awaitResult()
+        }
+    }
+
     fun openAddArbiter() = ui.update { it.copy(dialog = SettingsDialog.AddArbiter(AddArbiterForm())) }
 
     fun onCodeChange(value: String) = editAddArbiter { form ->

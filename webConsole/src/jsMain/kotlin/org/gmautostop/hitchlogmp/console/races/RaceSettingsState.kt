@@ -47,6 +47,7 @@ data class ArbiterRow(
 
 data class RaceSettingsView(
     val raceId: String,
+    val canAddSelfAsArbiter: Boolean,
     val number: Int?,
     val name: String,
     /** Start date for the race's header in the menu, `dd.MM.yyyy`; null — not set. */
@@ -93,6 +94,7 @@ fun Race.toSettingsView(checkpoints: List<Checkpoint>?, uid: String, now: Instan
     }
     return RaceSettingsView(
         raceId = id,
+        canAddSelfAsArbiter = createdBy == uid && !isArbiter(uid),
         number = displayNumber,
         name = name.trim(),
         startDate = startAt?.formatDate(zone),

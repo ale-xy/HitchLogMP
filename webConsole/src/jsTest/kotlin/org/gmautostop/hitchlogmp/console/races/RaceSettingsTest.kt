@@ -248,6 +248,40 @@ class RaceSettingsTest {
     private fun RaceSettingsStore.addForm() = (state.value.dialog as SettingsDialog.AddArbiter).form
 
     @Test
+    fun creatorCanAddSelfOnceWithoutOpeningTheCodeDialog() = runTest(UnconfinedTestDispatcher()) {
+        val store = store()
+        assertFalse(store.view().canAddSelfAsArbiter)
+        store.addSelfAsArbiter()
+        assertTrue(repository.calls.isEmpty())
+        repository.race.value = Response.Success(draft.copy(arbiters = listOf("u2")))
+        assertTrue(store.view().canAddSelfAsArbiter)
+        store.addSelfAsArbiter()
+        assertNull(store.state.value.dialog)
+        assertTrue(profiles.lookups.isEmpty())
+        repository.race.value = Response.Success(draft)
+        store.addSelfAsArbiter()
+        assertEquals(listOf("addArbiterByCode:r1:R4TA9KQX"), repository.calls)
+    }
+
+    @Test
+    fun selfAdditionIsRestrictedToCreatorAndReportsFailures() = runTest(UnconfinedTestDispatcher()) {
+        val other = store("u3")
+        assertFalse(other.view().canAddSelfAsArbiter)
+        other.addSelfAsArbiter()
+        val creator = store()
+        repository.race.value = Response.Success(draft.copy(arbiters = emptyList()))
+        profiles.ownCode = Response.Failure(AppError.NotFound)
+        creator.addSelfAsArbiter()
+        assertEquals(ConsoleError.NotFound, creator.state.value.error)
+        assertTrue(repository.calls.isEmpty())
+        profiles.ownCode = Response.Success("R4TA9KQX")
+        repository.addArbiterResult = Response.Failure(AppError.RaceRoleConflict(AppError.RaceRoleConflict.Role.PARTICIPANT))
+        creator.addSelfAsArbiter()
+        assertEquals(ConsoleError.AlreadyParticipant, creator.state.value.error)
+        assertFalse(creator.state.value.busy)
+    }
+
+    @Test
     fun addArbiterByCodeWithContact() = runTest(UnconfinedTestDispatcher()) {
         profiles.codes = mapOf("r4ta-9kqx" to InviteCodeOwner("u3", "Егор Смирнов"))
         val store = store()

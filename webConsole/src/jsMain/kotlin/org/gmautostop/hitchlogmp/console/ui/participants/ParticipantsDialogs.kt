@@ -638,6 +638,7 @@ private val CrewAccountsFields = FC<CrewAccountsFieldsProps> { props ->
             sx { display = Display.flex; flexDirection = FlexDirection.column; gap = 16.px; border = "1px solid rgba(0,0,0,0.12)".unsafeCast<web.cssom.Border>(); borderRadius = 4.px }
             MemberEditFormFields {
                 this.store = store
+                this.accountRemovalLocked = form.accountRemovalLocked
                 this.member = form.leader
                 this.isLeader = true
                 this.desktop = props.desktop
@@ -656,6 +657,7 @@ private val CrewAccountsFields = FC<CrewAccountsFieldsProps> { props ->
             if (form.hasFollower) {
                 MemberEditFormFields {
                     this.store = store
+                    this.accountRemovalLocked = form.accountRemovalLocked
                     this.member = form.follower!!
                     this.isLeader = false
                     this.desktop = props.desktop
@@ -674,7 +676,13 @@ private val CrewAccountsFields = FC<CrewAccountsFieldsProps> { props ->
             }
             form.secondFollower?.let { member ->
                 MemberEditFormFields {
-                    this.store = store; this.member = member; this.isLeader = false; this.desktop = props.desktop; this.saving = form.saving; this.accountEnabled = form.chronicleMode == ChronicleMode.APP
+                    this.store = store
+                    this.accountRemovalLocked = form.accountRemovalLocked
+                    this.member = member
+                    this.isLeader = false
+                    this.desktop = props.desktop
+                    this.saving = form.saving
+                    this.accountEnabled = form.chronicleMode == ChronicleMode.APP
                     this.nameError = form.secondFollowerNameError
                     this.onNameChange = store::onEditSecondFollowerNameChange
                     this.onSexChange = store::onEditSecondFollowerSexChange
@@ -687,6 +695,10 @@ private val CrewAccountsFields = FC<CrewAccountsFieldsProps> { props ->
                     this.onRemove = store::toggleEditSecondFollower
                 }
             }
+        }
+
+        if (form.accountRemovalLocked) {
+            Typography { variant = TypographyVariant.caption; +Strings.crewAccountRemovalLocked }
         }
 
         // Add/remove follower
@@ -705,7 +717,7 @@ private val CrewAccountsFields = FC<CrewAccountsFieldsProps> { props ->
         Button {
             color = ButtonColor.error
             variant = ButtonVariant.text
-            disabled = form.saving
+            disabled = form.saving || form.accountRemovalLocked
             onClick = { store.requestDeleteParticipant(form.participantId) }
             +Strings.deleteCrew
         }
@@ -718,6 +730,7 @@ external interface MemberEditFormFieldsProps : Props {
     var isLeader: Boolean
     var desktop: Boolean
     var saving: Boolean
+    var accountRemovalLocked: Boolean
     var accountEnabled: Boolean
     var nameError: String?
     var onNameChange: (String) -> Unit
@@ -749,7 +762,7 @@ private val MemberEditFormFields = FC<MemberEditFormFieldsProps> { props ->
             Typography { sx { fontSize = 12.px; fontWeight = web.cssom.integer(500); letterSpacing = "0.08em".unsafeCast<web.cssom.LetterSpacing>(); textTransform = "uppercase".unsafeCast<web.cssom.TextTransform>(); color = Color("rgba(0,0,0,0.6)") }; +if (props.isLeader) Strings.leader.uppercase() else Strings.follower.uppercase() }
             props.onRemove?.let { remove -> IconButton {
                 ariaLabel = Strings.removeSecondFollower
-                disabled = props.saving
+                disabled = props.saving || props.accountRemovalLocked && m.hasLinkedAccount
                 onClick = { remove() }
                 LegendDeleteIcon { size = 20.0 }
             } }
@@ -800,7 +813,7 @@ private val MemberEditFormFields = FC<MemberEditFormFieldsProps> { props ->
             } else if (m.hasLinkedAccount && !m.unlinkRequested) {
                 LinkedAccount {
                     name = m.accountName.orEmpty()
-                    disabled = props.saving || !props.accountEnabled || !m.canUnlink
+                    disabled = props.saving || !props.accountEnabled || !m.canUnlink || props.accountRemovalLocked
                     onUnlink = props.onUnlink
                 }
             } else {
