@@ -45,7 +45,7 @@ object Strings {
     const val grantedOrganizer = "Тебя назначили организатором. Открываем консоль…"
     const val organizerRole = "Организатор"
     const val addOrganizer = "Добавить организатора"
-    const val organizerInstruction = "Попроси человека войти в консоль и прислать тебе его код: он на странице «Нет доступа» и в меню аккаунта."
+    const val organizerInstruction = "Попроси человека прислать тебе его код. Он есть в профиле приложения HitchLog, а в консоли — на странице «Нет доступа» и в меню аккаунта."
     const val codeUnknown = "Код не найден. Сверь его с владельцем."
     const val accountFailure = "Не удалось назначить организатора. Проверь подключение к интернету и повтори."
     const val organizerGranted = "Роль организатора выдана."
