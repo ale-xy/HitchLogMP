@@ -87,7 +87,7 @@ internal external interface AccountButtonProps : Props {
     var onSignOut: () -> Unit
 }
 
-private enum class Page { Menu, Code, Organizer }
+private enum class Page { Menu, Name, Code, Organizer }
 
 internal val AccountButton = FC<AccountButtonProps> { props ->
     val (page, setPage) = useState<Page?>(null)
@@ -96,6 +96,7 @@ internal val AccountButton = FC<AccountButtonProps> { props ->
         inject<RoleRepository>().observeIsOrganizer()
     }
     val organizer = (role as? Response.Success)?.data == true
+    val account = useAccount()
     val close: () -> Unit = { setPage(null) }
     ButtonBase {
         ariaLabel = props.userLabel
@@ -136,11 +137,16 @@ internal val AccountButton = FC<AccountButtonProps> { props ->
                     }
                 }
                 hr { className = ClassName("divider") }
+                action(Strings.changeName, "mi", AccountIcon.Edit) { setPage(Page.Name) }
                 action(Strings.myRaceCode, "mi", AccountIcon.Key) { setPage(Page.Code) }
                 if (organizer) action(Strings.addOrganizer, "mi", AccountIcon.Add) { setPage(Page.Organizer) }
                 hr { className = ClassName("divider") }
                 action(Strings.signOut, "mi", AccountIcon.Logout) { close(); props.onSignOut() }
             }
+        }
+        Page.Name -> NameDialog {
+            current = account.name
+            onClose = close
         }
         Page.Code -> MyCodeDialog { onClose = close }
         Page.Organizer -> if (organizer) OrganizerDialog { onClose = close }

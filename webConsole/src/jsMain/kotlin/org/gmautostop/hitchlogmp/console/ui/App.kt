@@ -111,6 +111,7 @@ private val AccessGate = FC<ConsoleScreenProps> { props ->
         AccessState.Denied, is AccessState.Error -> NoAccessScreen {
             userLabel = label
             email = account.email?.takeIf { it != label }
+            name = account.name
             onSignOut = props.onSignOut
             error = (access as? AccessState.Error)?.let { Strings.consoleError(it.error) }
         }

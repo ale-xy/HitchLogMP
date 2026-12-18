@@ -6,7 +6,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import org.gmautostop.hitchlogmp.console.access.AccountNameStore
+import org.gmautostop.hitchlogmp.console.access.NameSetup
+import org.gmautostop.hitchlogmp.console.races.FakeProfileRepository
+import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.User
+import org.gmautostop.hitchlogmp.domain.repository.Response
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -52,13 +57,18 @@ class FakeConsoleAuth : ConsoleAuth {
 class SignInStoreTest {
     private val auth = FakeConsoleAuth()
 
-    private fun TestScope.store() = SignInStore(auth, backgroundScope)
+    private val profiles = FakeProfileRepository()
+
+    private fun TestScope.names() = AccountNameStore(auth, profiles, backgroundScope)
+
+    private fun TestScope.store(names: AccountNameStore = names()) = SignInStore(auth, names, backgroundScope)
 
     @Test
     fun registrationValidatesAndWaitsForSession() = runTest(UnconfinedTestDispatcher()) {
         val store = store()
         val session = SessionStore(auth, backgroundScope)
         store.toggleRegistration()
+        store.onNameChange("Иван")
         store.onEmailChange("bad")
         store.submit()
         assertEquals(SignInError.InvalidEmail, store.state.value.error)
@@ -87,6 +97,7 @@ class SignInStoreTest {
     fun registrationFailureAllowsLoginWithoutRetainingPasswords() = runTest(UnconfinedTestDispatcher()) {
         val store = store()
         store.toggleRegistration()
+        store.onNameChange("Иван")
         store.onEmailChange("used@example.org")
         store.onPasswordChange("secret")
         store.onConfirmationChange("secret")
@@ -96,8 +107,100 @@ class SignInStoreTest {
         assertEquals(SignInError.EmailTaken, store.state.value.error)
         assertEquals("", store.state.value.password)
         assertEquals("", store.state.value.confirmation)
+        assertEquals("Иван", store.state.value.name)
         store.toggleRegistration()
-        assertEquals(SignInFormState(email = "used@example.org"), store.state.value)
+        assertEquals(SignInFormState(email = "used@example.org", name = "Иван"), store.state.value)
+    }
+
+    @Test
+    fun registrationRequiresName() = runTest(UnconfinedTestDispatcher()) {
+        val store = store()
+        store.toggleRegistration()
+        store.onNameChange("   ")
+        store.onEmailChange("new@example.org")
+        store.onPasswordChange("secret")
+        store.onConfirmationChange("secret")
+        store.submit()
+        assertEquals(SignInError.EmptyName, store.state.value.error)
+        assertTrue(auth.registrations.isEmpty())
+        store.onNameChange("Иван")
+        assertNull(store.state.value.error)
+    }
+
+    @Test
+    fun registrationNameIsSavedBeforeTheCodeCanBeIssued() = runTest(UnconfinedTestDispatcher()) {
+        val names = names()
+        val store = store(names)
+        store.toggleRegistration()
+        store.onNameChange("  Иван Петров ")
+        store.onEmailChange("new@example.org")
+        store.onPasswordChange("secret")
+        store.onConfirmationChange("secret")
+        auth.signInResult = CompletableDeferred()
+        store.submit()
+        // The code waits from before the account exists until the name is written.
+        assertEquals(NameSetup.Saving, names.setup.value)
+        auth.signInResult.complete(Unit)
+        auth.usersFlow.value = User(id = "u1", email = "new@example.org", isAnonymous = false)
+        assertEquals(NameSetup.Saving, names.setup.value)
+        assertTrue(profiles.savedNames.isEmpty(), "the repositories do not see the new user yet")
+        profiles.saveGate = CompletableDeferred()
+        auth.repositoryUserIdsFlow.value = "u1"
+        assertEquals(NameSetup.Saving, names.setup.value)
+        profiles.saveGate!!.complete(Unit)
+        assertEquals(listOf("Иван Петров"), profiles.savedNames)
+        assertEquals(NameSetup.Idle, names.setup.value)
+        assertEquals("", store.state.value.password)
+    }
+
+    @Test
+    fun failedRegistrationNameKeepsTheAccountAndCanBeRetried() = runTest(UnconfinedTestDispatcher()) {
+        val names = names()
+        val store = store(names)
+        store.toggleRegistration()
+        store.onNameChange("Иван")
+        store.onEmailChange("new@example.org")
+        store.onPasswordChange("secret")
+        store.onConfirmationChange("secret")
+        profiles.saveFailure = Response.Failure(AppError.NetworkError("offline"))
+        store.submit()
+        auth.usersFlow.value = User(id = "u1", email = "new@example.org", isAnonymous = false)
+        auth.repositoryUserIdsFlow.value = "u1"
+        assertEquals(NameSetup.Failed("u1", "Иван"), names.setup.value)
+        assertNull(store.state.value.error, "the account was created")
+        names.retry()
+        assertEquals(NameSetup.Failed("u1", "Иван"), names.setup.value)
+        profiles.saveFailure = null
+        names.retry()
+        assertEquals(NameSetup.Idle, names.setup.value)
+        assertEquals(listOf("Иван"), profiles.savedNames)
+    }
+
+    @Test
+    fun failedAccountCreationReleasesTheCode() = runTest(UnconfinedTestDispatcher()) {
+        val names = names()
+        val store = store(names)
+        store.toggleRegistration()
+        store.onNameChange("Иван")
+        store.onEmailChange("used@example.org")
+        store.onPasswordChange("secret")
+        store.onConfirmationChange("secret")
+        auth.signInResult = CompletableDeferred()
+        store.submit()
+        auth.signInResult.completeExceptionally(Exception("auth/email-already-in-use"))
+        assertEquals(NameSetup.Idle, names.setup.value)
+        assertTrue(profiles.savedNames.isEmpty())
+    }
+
+    @Test
+    fun googleSignInDoesNotAskForName() = runTest(UnconfinedTestDispatcher()) {
+        val names = names()
+        val store = store(names)
+        store.toggleRegistration()
+        store.signInWithGoogle()
+        assertEquals(1, auth.googleCalls)
+        assertEquals(NameSetup.Idle, names.setup.value)
+        assertTrue(profiles.savedNames.isEmpty())
     }
 
     @Test

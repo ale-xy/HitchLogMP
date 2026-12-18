@@ -6,10 +6,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.gmautostop.hitchlogmp.console.access.AccountNameStore
 import org.gmautostop.hitchlogmp.domain.logic.CredentialError
 import org.gmautostop.hitchlogmp.domain.logic.EmailValidation
 
 enum class SignInError {
+    /** Registration needs a name (trimmed, not blank). */
+    EmptyName,
     EmailTaken,
     WeakPassword,
     PasswordMismatch,
@@ -33,6 +36,8 @@ enum class SignInError {
 
 data class SignInFormState(
     val email: String = "",
+    /** Registration only: the organizer sees it when assigning by code. */
+    val name: String = "",
     val password: String = "",
     val registering: Boolean = false,
     val confirmation: String = "",
@@ -76,10 +81,13 @@ fun signInErrorFromCode(code: String?): SignInError = when (code) {
 /** Sign-in form: email/password or Google, validation, the request and its error. */
 class SignInStore(
     private val auth: ConsoleAuth,
+    private val names: AccountNameStore,
     private val scope: CoroutineScope,
 ) {
     val state: StateFlow<SignInFormState>
         field = MutableStateFlow(SignInFormState())
+
+    fun onNameChange(name: String) = state.update { it.copy(name = name, error = null) }
 
     fun onEmailChange(email: String) = state.update { it.copy(email = email, error = null) }
 
@@ -88,14 +96,19 @@ class SignInStore(
     fun onConfirmationChange(value: String) = state.update { it.copy(confirmation = value, error = null) }
 
     fun toggleRegistration() = state.update {
-        if (it.inProgress) it else SignInFormState(email = it.email, registering = !it.registering)
+        if (it.inProgress) it else SignInFormState(email = it.email, name = it.name, registering = !it.registering)
     }
 
     fun submit() {
         val form = state.value
         if (form.inProgress) return
         val email = form.email.trim()
+        val name = form.name.trim()
         val validationError = if (form.registering) {
+            if (name.isEmpty()) {
+                state.update { it.copy(error = SignInError.EmptyName) }
+                return
+            }
             val error = EmailValidation.email(email)
                 ?: EmailValidation.password(form.password)
                 ?: EmailValidation.confirmation(form.password, form.confirmation)
@@ -120,7 +133,7 @@ class SignInStore(
         }
 
         request(keepEmail = email) {
-            if (form.registering) auth.register(email, form.password)
+            if (form.registering) register(email, form.password, name)
             else auth.signIn(email, form.password)
         }
     }
@@ -128,6 +141,18 @@ class SignInStore(
     fun signInWithGoogle() {
         if (state.value.inProgress) return
         request(keepEmail = state.value.email) { auth.signInWithGoogle() }
+    }
+
+    /** The name is saved right after the session exists and before the first code (3.17 p. 3). */
+    private suspend fun register(email: String, password: String, name: String) {
+        names.beginRegistration()
+        try {
+            auth.register(email, password)
+        } catch (e: Throwable) {
+            names.cancelRegistration()
+            throw e
+        }
+        names.completeRegistration(name)
     }
 
     private fun request(keepEmail: String, signIn: suspend () -> Unit) {
@@ -142,7 +167,9 @@ class SignInStore(
             } catch (e: Throwable) {
                 val error = signInErrorOf(e).takeIf { it != SignInError.Cancelled }
                 state.update {
-                    if (it.registering) SignInFormState(email = keepEmail, registering = true, error = error)
+                    if (it.registering) {
+                        SignInFormState(email = keepEmail, name = it.name, registering = true, error = error)
+                    }
                     else it.copy(inProgress = false, error = error)
                 }
             }

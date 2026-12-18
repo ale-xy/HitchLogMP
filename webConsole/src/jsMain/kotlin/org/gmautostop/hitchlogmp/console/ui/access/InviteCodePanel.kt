@@ -6,6 +6,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import mui.material.CircularProgress
 import org.gmautostop.hitchlogmp.console.Strings
+import org.gmautostop.hitchlogmp.console.access.AccountNameStore
+import org.gmautostop.hitchlogmp.console.access.NameSetup
 import org.gmautostop.hitchlogmp.console.di.inject
 import org.gmautostop.hitchlogmp.console.session.ConsoleAuth
 import org.gmautostop.hitchlogmp.console.session.SessionState
@@ -60,10 +62,15 @@ internal val InviteCodePanel = FC<InvitePanelProps> { props ->
     val (notice, setNotice) = useState<String?>(null)
     val (state, setState) = useState<CodeState>(CodeState.Loading)
     val aligned = uid != null && uid == session?.userId
-    useEffect(uid, request) {
-        setState(CodeState.Loading)
+    // The registration name is saved first, so the code document gets it (3.17 p. 3).
+    val names = inject<AccountNameStore>()
+    val nameSetup = useStateFlow(names.setup)
+    val nameSaving = nameSetup == NameSetup.Saving
+    val nameFailed = nameSetup is NameSetup.Failed && nameSetup.uid == session?.userId
+    useEffect(uid, request, nameSaving, nameFailed) {
+        setState(if (nameFailed) CodeState.Error else CodeState.Loading)
         setNotice(null)
-        if (aligned) {
+        if (aligned && !nameSaving && !nameFailed) {
             val profiles = inject<ProfileRepository>()
             try {
                 setReissue(false)
@@ -108,7 +115,13 @@ internal val InviteCodePanel = FC<InvitePanelProps> { props ->
     }
     val loading = visible == CodeState.Loading
     val error = visible == CodeState.Error
-    val retry: () -> Unit = { setReissue(false); setRequest(request + 1) }
+    val retry: () -> Unit = {
+        if (nameFailed) names.retry()
+        else {
+            setReissue(false)
+            setRequest(request + 1)
+        }
+    }
     val replace: () -> Unit = { setConfirm(true) }
     div {
         className = ClassName(if (limited) "code-group" else "dc")

@@ -17,6 +17,7 @@ import react.dom.html.ReactHTML.hr
 import react.dom.html.ReactHTML.main
 import react.dom.html.ReactHTML.p
 import react.dom.html.ReactHTML.span
+import react.useState
 import web.cssom.ClassName
 import web.cssom.number
 import web.cssom.px
@@ -28,6 +29,8 @@ external interface NoAccessScreenProps : Props {
     /** Roles could not be read: shown instead of a wrong «no access». */
     var error: String?
     var email: String?
+    /** Current account name for «Твоё имя»; null when there is none. */
+    var name: String?
 }
 
 internal val RaceAccessNotice = FC {
@@ -45,6 +48,7 @@ internal val RaceAccessNotice = FC {
 
 val NoAccessScreen = FC<NoAccessScreenProps> { props ->
     val desktop = useIsDesktop()
+    val (editing, setEditing) = useState(false)
     PlainTopBar { userLabel = props.userLabel }
     main {
         className = ClassName("hl-account access")
@@ -62,10 +66,15 @@ val NoAccessScreen = FC<NoAccessScreenProps> { props ->
                     +Strings.signedInAs(props.userLabel)
                     if (desktop) props.email?.let { span { className = ClassName("muted"); +" · $it" } }
                 }
+                action(Strings.changeName, "btn change-name") { setEditing(true) }
             }
             if (desktop) hr { className = ClassName("divider") }
             InviteCodePanel { onSignOut = props.onSignOut }
         }
+    }
+    if (editing) NameDialog {
+        current = props.name
+        onClose = { setEditing(false) }
     }
 }
 
