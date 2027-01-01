@@ -12,6 +12,22 @@
 - Web build target project (app and console): `FIREBASE_ENV=dev|prod` (default `prod`) picks `FirebasePublicConfig.dev/prod` and the matching secrets (`firebase.dev.*` keys in `local.properties` for dev). Shared webpack logic: `scripts/web/firebase-env.js`.
 - Android debug builds use dev when `composeApp/src/debug/google-services.json` exists (app `org.gmautostop.hitchlogmp.debug` in `hitchlogmp-dev`, not in git; download command and SHA registration in `scripts/firebase-setup/README.md`), otherwise prod. The Google sign-in client follows (`GOOGLE_SERVER_CLIENT_ID` in `composeApp/build.gradle.kts`). Release builds and iOS use prod.
 
+## Before merging into master
+
+Backward compatibility is a required release check. People who have not updated the app
+must still be able to use their chronicles after the release.
+
+- [ ] Run the currently released app version against the proposed backend and Firestore
+  rules in dev or an isolated test environment. If necessary, build the released tag
+  with only the Firebase target changed. Use isolated test accounts and data.
+- [ ] Sign in, open existing personal and race chronicles, and create, edit and delete
+  records where permitted. Verify offline changes sync after reconnecting and reopening.
+- [ ] Open a chronicle updated by the new client in the old version. Save a permitted
+  change, then reopen it in the new client. Check for lost fields, missing history,
+  silent write failures and changes to access restrictions.
+- [ ] Record the old app version, backend revision, environment and results in the release PR.
+  Do not merge into `master` if verification is incomplete or a regression remains.
+
 ## Web Deployment
 - CI: `.github/workflows/deploy.yml`, unit tests first, then by branch:
   - push to `develop` → dev project: app (development build) https://hitchlog-test.web.app, console https://gma-gonki-test.web.app, Firestore rules + indexes, Cloud Functions;
