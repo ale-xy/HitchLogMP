@@ -149,6 +149,7 @@ data class CrewAccountsForm(
     val secondFollowerNameError: String? = null,
     /** Existing contact has been read; saving before this would risk erasing it. */
     val contactLoaded: Boolean = false,
+    val accountRemovalLocked: Boolean = false,
 ) {
     val hasFollower: Boolean get() = follower != null
     val hasSecondFollower: Boolean get() = secondFollower != null

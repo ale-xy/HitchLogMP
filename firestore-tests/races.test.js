@@ -12,6 +12,7 @@ import {
   collection,
   collectionGroup,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -159,6 +160,7 @@ const participantData = (memberUids, overrides = {}) => ({
   ],
   memberUids,
   chronicleMode: "APP",
+  chronicleReservationsReady: true,
   ...overrides,
 });
 
@@ -548,13 +550,20 @@ describe("races: create, update, delete", () => {
     // the account itself or another organizer cannot link
     await assertFails(linkBatch(as(PARTNER), proof(PARTNER), (batch, d) => batch.set(doc(d, memberPath(PARTNER)), membershipData(PARTNER))));
     await assertFails(linkBatch(as(ORG2), proof(PARTNER), (batch, d) => batch.set(doc(d, memberPath(PARTNER)), membershipData(PARTNER))));
-    await assertSucceeds(linkBatch(db, proof(PARTNER), addMembership(PARTNER)));
+    await assertFails(linkBatch(db, proof(PARTNER), addMembership(PARTNER)));
+    await assertSucceeds(linkBatch(db, proof(PARTNER), (batch) => {
+      batch.update(doc(db, participantPath), participantData([MEMBER, PARTNER]));
+      addMembership(PARTNER)(batch);
+    }));
     await assertSucceeds(updateDoc(doc(db, memberPath(PARTNER)), { raceNumber: 7 }));
     await assertFails(updateDoc(doc(db, memberPath(PARTNER)), { raceNumber: -1 }));
     await assertFails(updateDoc(doc(db, memberPath(PARTNER)), { raceNumber: 8 }));
-    // moving to another crew needs no new proof; unlinking deletes the membership
-    await assertSucceeds(setDoc(doc(db, memberPath(PARTNER)), membershipData(PARTNER, "p2")));
-    await assertSucceeds(deleteDoc(doc(as(ORG), memberPath(PARTNER))));
+    await assertFails(setDoc(doc(db, memberPath(PARTNER)), membershipData(PARTNER, "p2")));
+    await assertFails(deleteDoc(doc(as(ORG), memberPath(PARTNER))));
+    const unlink = writeBatch(db);
+    unlink.update(doc(db, participantPath), participantData([MEMBER]));
+    unlink.delete(doc(db, memberPath(PARTNER)));
+    await assertSucceeds(unlink.commit());
     await assertFails(deleteDoc(doc(as(MEMBER), memberPath(MEMBER))));
   });
 
@@ -700,7 +709,7 @@ describe("races: read", () => {
     // an unlinked member loses access together with the membership
     const manager = as(ARB);
     const unlink = writeBatch(manager);
-    unlink.update(doc(manager, participantPath), { memberUids: [] });
+    unlink.update(doc(manager, participantPath), participantData([]));
     unlink.delete(doc(manager, memberPath(MEMBER)));
     await assertSucceeds(unlink.commit());
     await assertFails(getDoc(doc(db, racePath)));
@@ -785,7 +794,10 @@ describe("race subcollections: write", () => {
     await assertFails(linkBatch(db, { uid: ANON, code: "ANON2345" }, addPartner(ANON)));
     await assertSucceeds(linkBatch(db, proof(PARTNER), addPartner(PARTNER)));
     // unlink without proof
-    await assertSucceeds(updateDoc(doc(as(ORG), participantPath), { memberUids: [MEMBER] }));
+    const unlink = writeBatch(db);
+    unlink.update(doc(db, participantPath), participantData([MEMBER]));
+    unlink.delete(doc(db, memberPath(PARTNER)));
+    await assertSucceeds(unlink.commit());
     await assertSucceeds(deleteDoc(doc(db, `${racePath}/participants/p2`)));
     // members and others cannot edit
     await assertFails(updateDoc(doc(as(MEMBER), participantPath), { raceNumber: 1 }));
@@ -889,8 +901,12 @@ describe("race chronicles (logs)", () => {
     await assertFails(setDoc(doc(arbiter, `${logPath}/records/r3`), recordData()));
     await assertFails(updateDoc(doc(arbiter, logPath), { name: "арбитр" }));
 
-    // the race's organizer who is not an arbiter, other organizers, strangers: no access
-    for (const uid of [ORG, ORG2, STRANGER]) {
+    // The organizer sees the log document to manage the crew but cannot read its content.
+    const organizer = as(ORG);
+    await assertSucceeds(getDoc(doc(organizer, logPath)));
+    await assertSucceeds(getDocs(query(collection(organizer, "logs"), where("raceId", "==", RACE))));
+    await assertFails(getDocs(collection(organizer, `${logPath}/records`)));
+    for (const uid of [ORG2, STRANGER]) {
       const db = as(uid);
       await assertFails(getDoc(doc(db, logPath)));
       await assertFails(getDocs(collection(db, `${logPath}/records`)));
@@ -1058,6 +1074,169 @@ describe("race chronicles (logs)", () => {
 
     await seedBase({ withLog: true, race: { startAt: hoursFromNow(-1) } });
     await assertFails(deleteDoc(doc(as(MEMBER), logPath)));
+  });
+});
+
+describe("atomic crew and chronicle ownership", () => {
+  const reservationPath = `${participantPath}/raceChronicle/reservation`;
+  const historyPath = `${logPath}/records/r1/history/h1`;
+
+  async function seedReserved(race = {}, participantUids = [MEMBER, PARTNER]) {
+    await seedBase({ race, participantUids, withLog: true });
+    await seed({
+      [logPath]: raceLogData(MEMBER, participantUids, { chronicleReservationId: PID, customField: "retained" }),
+      [reservationPath]: { logId: LOG, participantId: PID },
+      [historyPath]: { text: "before edit" },
+    });
+  }
+
+  function unlink(manager, uid, remaining) {
+    const batch = writeBatch(manager);
+    batch.update(doc(manager, participantPath), participantData(remaining));
+    batch.delete(doc(manager, memberPath(uid)));
+    return batch;
+  }
+
+  function returnOriginal(batch, manager, reset = { sharingResetAt: serverTimestamp() }) {
+    batch.update(doc(manager, logPath), {
+      raceId: "",
+      participantId: deleteField(),
+      chronicleReservationId: deleteField(),
+      memberUids: deleteField(),
+      ...reset,
+    });
+    batch.delete(doc(manager, reservationPath));
+    return batch;
+  }
+
+  test("a partner's account and access to the original are removed in one commit", async () => {
+    await seedReserved();
+    const manager = as(ARB);
+    await assertFails(unlink(manager, PARTNER, [MEMBER]).commit());
+    const batch = unlink(manager, PARTNER, [MEMBER]);
+    batch.update(doc(manager, logPath), { memberUids: [MEMBER] });
+    await assertSucceeds(batch.commit());
+    const partner = as(PARTNER);
+    const logs = await assertSucceeds(getDocs(query(collection(partner, "logs"), where("memberUids", "array-contains", PARTNER))));
+    expect(logs.empty).toBe(true);
+    await assertFails(getDoc(doc(partner, historyPath)));
+    await assertSucceeds(getDoc(doc(as(MEMBER), historyPath)));
+  });
+
+  test("unlinking the owner returns the same ID and preserves unrelated fields, records and history", async () => {
+    await seedReserved();
+    const manager = as(ORG);
+    const owner = as(MEMBER);
+    const before = (await getDoc(doc(owner, logPath))).data();
+    await assertFails(updateDoc(doc(owner, logPath), { raceId: "" }));
+    await assertFails(returnOriginal(unlink(manager, MEMBER, [PARTNER]), manager, {}).commit());
+    await assertFails(returnOriginal(unlink(manager, MEMBER, [PARTNER]), manager, {
+      sharingResetAt: Timestamp.fromMillis(1000),
+    }).commit());
+    await assertSucceeds(returnOriginal(unlink(manager, MEMBER, [PARTNER]), manager).commit());
+    const { participantId, chronicleReservationId, memberUids, ...rest } = before;
+    expect(participantId).toBe(PID);
+    expect(chronicleReservationId).toBe(PID);
+    expect(memberUids).toEqual([MEMBER, PARTNER]);
+    const returned = (await getDoc(doc(owner, logPath))).data();
+    expect(returned).toEqual({ ...rest, raceId: "", sharingResetAt: expect.any(Timestamp) });
+    await assertFails(updateDoc(doc(owner, logPath), { sharingResetAt: deleteField() }));
+    await assertFails(updateDoc(doc(owner, logPath), { sharingResetAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(owner, logPath), { name: "Личная" }));
+    expect((await getDoc(doc(owner, logPath))).data().sharingResetAt).toEqual(returned.sharingResetAt);
+    expect((await getDoc(doc(manager, reservationPath))).exists()).toBe(false);
+    await assertSucceeds(getDoc(doc(owner, historyPath)));
+    await assertSucceeds(updateDoc(doc(owner, `${logPath}/records/r1`), { text: "edited personally" }));
+    await assertFails(getDoc(doc(as(PARTNER), logPath)));
+    await assertFails(getDoc(doc(as(PARTNER), historyPath)));
+  });
+
+  test("after start a reserved crew can fill an empty slot but cannot lose an account", async () => {
+    await seedReserved({ startAt: Timestamp.now() }, [MEMBER]);
+    const manager = as(ARB);
+    await assertFails(returnOriginal(unlink(manager, MEMBER, []), manager).commit());
+    await assertFails(deleteDoc(doc(manager, memberPath(MEMBER))));
+    await assertFails(deleteDoc(doc(manager, participantPath)));
+    await assertSucceeds(linkBatch(manager, proof(PARTNER), (batch) => {
+      batch.update(doc(manager, participantPath), participantData([MEMBER, PARTNER]));
+      batch.set(doc(manager, memberPath(PARTNER)), membershipData(PARTNER));
+      batch.update(doc(manager, logPath), { memberUids: [MEMBER, PARTNER] });
+    }));
+    const unlinkPartner = unlink(manager, PARTNER, [MEMBER]);
+    unlinkPartner.update(doc(manager, logPath), { memberUids: [MEMBER] });
+    await assertFails(unlinkPartner.commit());
+    await assertSucceeds(getDoc(doc(as(PARTNER), historyPath)));
+  });
+
+  test("concurrent creation and unlink after start cannot both commit", async () => {
+    await seedBase({ race: { startAt: hoursFromNow(-1) } });
+    const owner = as(MEMBER);
+    const manager = as(ORG);
+    function createChronicle() {
+      const create = writeBatch(owner);
+      create.set(doc(owner, reservationPath), { logId: LOG, participantId: PID });
+      create.set(doc(owner, logPath), raceLogData(MEMBER, [MEMBER], { chronicleReservationId: PID }));
+      return create.commit();
+    }
+    const removeMember = () => unlink(manager, MEMBER, []).commit();
+    const [creation, removal] = await Promise.allSettled([createChronicle(), removeMember()]);
+    const created = creation.status === "fulfilled";
+    const removed = removal.status === "fulfilled";
+    expect(created && removed).toBe(false);
+
+    // Read the committed state independently of the winner's access rights.
+    // The emulator can reject both batches when their rule lookups contend.
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const [log, crew, reservation, membership] = await Promise.all(
+        [logPath, participantPath, reservationPath, memberPath(MEMBER)].map((path) => getDoc(doc(db, path))),
+      );
+      expect(log.exists()).toBe(created);
+      expect(reservation.exists()).toBe(created);
+      expect(membership.exists()).toBe(!removed);
+      expect(crew.data().memberUids).toEqual(removed ? [] : [MEMBER]);
+    });
+    if (removed) {
+      await assertFails(createChronicle());
+    } else {
+      if (!created) await assertSucceeds(createChronicle());
+      await assertFails(removeMember());
+    }
+  });
+
+  test("without a chronicle unlink works after start, while an unmigrated crew is protected", async () => {
+    await seedBase({ race: { startAt: hoursFromNow(-1) } });
+    const manager = as(ORG);
+    await assertSucceeds(unlink(manager, MEMBER, []).commit());
+    await seedBase({ race: { startAt: hoursFromNow(-1) }, withLog: true });
+    await seed({ [participantPath]: participantData([MEMBER], { chronicleReservationsReady: false }) });
+    await assertFails(unlink(manager, MEMBER, []).commit());
+    await assertFails(updateDoc(doc(manager, participantPath), { chronicleReservationsReady: true }));
+  });
+
+  test("a legacy crew without a readiness field needs a reservation backfill before return", async () => {
+    await seedBase({ withLog: true });
+    const manager = as(ORG);
+    await env.withSecurityRulesDisabled(ctx =>
+      updateDoc(doc(ctx.firestore(), participantPath), { chronicleReservationsReady: deleteField() }));
+    const remove = writeBatch(manager)
+      .update(doc(manager, participantPath), { memberUids: [], members: participantData([]).members })
+      .delete(doc(manager, memberPath(MEMBER)));
+    await assertFails(remove.commit());
+    await assertFails(updateDoc(doc(manager, participantPath), { chronicleReservationsReady: true }));
+
+    // The migration updates the existing log in place and does not touch its sharing scope.
+    await env.withSecurityRulesDisabled(ctx => {
+      const db = ctx.firestore();
+      return writeBatch(db)
+        .set(doc(db, reservationPath), { logId: LOG, participantId: PID })
+        .update(doc(db, logPath), { chronicleReservationId: PID, memberUids: [MEMBER] })
+        .update(doc(db, participantPath), { chronicleReservationsReady: true })
+        .commit();
+    });
+    await assertSucceeds(returnOriginal(unlink(manager, MEMBER, []), manager).commit());
+    const original = (await getDoc(doc(as(MEMBER), logPath))).data();
+    expect(original).toMatchObject({ raceId: "", userId: MEMBER, sharingResetAt: expect.any(Timestamp) });
   });
 });
 
