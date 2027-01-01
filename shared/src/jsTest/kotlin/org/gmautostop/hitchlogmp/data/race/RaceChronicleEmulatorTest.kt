@@ -1,6 +1,7 @@
 package org.gmautostop.hitchlogmp.data.race
 
 import dev.gitlive.firebase.firestore.Source
+import dev.gitlive.firebase.firestore.Timestamp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
@@ -88,6 +89,31 @@ class RaceChronicleEmulatorTest {
         val error = racer.races.createRaceLog(Race(id = raceId, name = "Гонка"), staleParticipant).failure()
 
         assertTrue(error.isPermissionDenied(), "$error")
+    }
+
+    @Test
+    fun replacingTheCreatorReturnsTheSameChronicleToPersonalUse() = raceEmulatorTest {
+        val crew = linkedCrew()
+        val replacement = user("replacement")
+        val race = storedRace(crew.raceId)
+        val id = crew.leader.races.createRaceLog(race, crew.participant, "Оригинал").success()
+        val reference = admin.document("logs/$id")
+        val reordered = crew.participant.copy(members = crew.participant.members.reversed())
+        crew.organizer.races.saveParticipant(race.id, reordered).success()
+        val original = reference.get(Source.SERVER).data<HitchLog>()
+        assertEquals(reordered.memberUids, original.memberUids)
+        val leaderSlot = crew.participant.members.first { it.uid == crew.leader.uid }
+
+        crew.organizer.races.linkMemberByCode(race.id, crew.participant.id, leaderSlot.id, replacement.code!!).success()
+
+        val returned = reference.get(Source.SERVER)
+        assertEquals(original.copy(raceId = "", participantId = null, memberUids = emptyList(), chronicleReservationId = null),
+            returned.data<HitchLog>())
+        assertTrue(returned.get<Timestamp>("sharingResetAt").seconds > 0)
+        val updated = storedParticipant(race.id, crew.participant.id)!!
+        assertEquals(setOf(replacement.uid, crew.partner.uid), updated.memberUids.toSet())
+        val reservation = admin.document("races/${race.id}/participants/${crew.participant.id}/raceChronicle/reservation")
+        assertTrue(!reservation.get(Source.SERVER).exists)
     }
 
     @Test

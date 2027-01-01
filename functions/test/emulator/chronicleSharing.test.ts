@@ -1,5 +1,5 @@
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
-import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
+import { FieldValue, getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { manageChronicleSharing } from "../../src/manageChronicleSharing";
 
@@ -45,6 +45,19 @@ test("anonymous links expose only active records, rotate on mode change and stop
   const race = db.collection("races").doc();
   await race.set({ status: "CLOSED", startAt: creationTime, controlEndsAt: creationTime });
   await log.update({ raceId: race.id, participantId: "crew", memberUids: ["link-owner"] });
+  await expect(read(second.linkToken)).rejects.toMatchObject({ code: "not-found" });
+
+  // The legacy attachment above did not rotate the personal link's scope.
+  await log.update({
+    raceId: "", participantId: FieldValue.delete(), memberUids: FieldValue.delete(),
+    sharingResetAt: FieldValue.serverTimestamp(),
+  });
+  await log.update({ name: "Back to personal" });
+  await expect(read(second.linkToken)).rejects.toMatchObject({ code: "not-found" });
+  const renewed = await update("LINK");
+  if (!("linkToken" in renewed) || !renewed.linkToken) throw new Error("Missing renewed link token");
+  expect(renewed.linkToken).not.toBe(second.linkToken);
+  expect(await read(renewed.linkToken)).toMatchObject({ name: "Back to personal", isRace: false });
   await expect(read(second.linkToken)).rejects.toMatchObject({ code: "not-found" });
 });
 

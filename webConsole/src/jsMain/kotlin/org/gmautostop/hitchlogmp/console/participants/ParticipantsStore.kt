@@ -31,6 +31,7 @@ import org.gmautostop.hitchlogmp.domain.model.race.Sex
 import org.gmautostop.hitchlogmp.domain.repository.ProfileRepository
 import org.gmautostop.hitchlogmp.domain.repository.RaceRepository
 import org.gmautostop.hitchlogmp.domain.repository.Response
+import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -62,11 +63,21 @@ class ParticipantsStore(
     /** Whether any write operation is in progress. */
     val isBusy: Boolean get() = ui.value.busy
 
+    private var crewsWithChronicles = emptySet<String>()
+
+    private fun accountRemovalLocked(participantId: String, time: Instant = Clock.System.now()): Boolean =
+        race?.startAt?.let { it <= time && participantId in crewsWithChronicles } == true
+
     val state: StateFlow<ParticipantsState> = combine(
         raceRepository.observeRace(raceId).onEach { (it as? Response.Success)?.let { r -> race = r.data } },
         raceRepository.observeParticipants(raceId).onStart { emit(Response.Loading()) }.onEach { (it as? Response.Success)?.let { p -> participants = p.data } },
         raceRepository.observePublicParticipants(raceId).onStart { emit(Response.Loading()) },
-        now,
+        combine(now, raceRepository.observeRaceLogs(raceId).onStart { emit(Response.Loading()) }) { time, logs ->
+            if (logs is Response.Success) {
+                crewsWithChronicles = logs.data.mapNotNull { it.participantId }.toSet()
+            }
+            time
+        },
         ui,
     ) { raceResponse, participantsResponse, publicParticipantsResponse, time, uiState ->
         val content = when (raceResponse) {
@@ -78,7 +89,13 @@ class ParticipantsStore(
                 publicParticipantsResponse,
             )
         }
-        uiState.copy(content = content)
+        val dialog = uiState.dialog
+        uiState.copy(
+            content = content,
+            dialog = if (dialog is ParticipantsDialog.CrewAccounts) {
+                dialog.copy(form = dialog.form.copy(accountRemovalLocked = accountRemovalLocked(dialog.form.participantId, time)))
+            } else dialog,
+        )
     }.stateIn(scope, SharingStarted.Eagerly, ParticipantsState())
 
     fun dismissError() = ui.update { it.copy(error = null) }
@@ -539,6 +556,7 @@ class ParticipantsStore(
 
     fun unlinkEditLeader() {
         val form = crewAccountsForm() ?: return
+        if (accountRemovalLocked(form.participantId)) return
         if (!form.leader.canUnlink) return
         editCrewAccounts { it.copy(leader = it.leader.copy(unlinkRequested = true, code = "", found = null, notFound = false)) }
     }
@@ -613,6 +631,7 @@ class ParticipantsStore(
 
     fun unlinkEditFollower() {
         val form = crewAccountsForm() ?: return
+        if (accountRemovalLocked(form.participantId)) return
         val follower = form.follower ?: return
         if (!follower.canUnlink) return
         editCrewAccounts { it.copy(follower = it.follower?.copy(unlinkRequested = true, code = "", found = null, notFound = false)) }
@@ -621,6 +640,7 @@ class ParticipantsStore(
     fun cancelEditFollowerUnlink() = editCrewAccounts { it.copy(follower = it.follower?.clearLookupState()) }
 
     fun toggleEditFollower() = editCrewAccounts { form ->
+        if (form.follower?.uid != null && accountRemovalLocked(form.participantId)) return@editCrewAccounts form
         if (form.hasFollower) form.copy(follower = null) else form.copy(follower = CrewMemberEditForm(
             memberId = "",
             role = MemberRole.FOLLOWER,
@@ -630,6 +650,7 @@ class ParticipantsStore(
     }
 
     fun toggleEditSecondFollower() = editCrewAccounts { form ->
+        if (form.secondFollower?.uid != null && accountRemovalLocked(form.participantId)) return@editCrewAccounts form
         if (form.hasSecondFollower) form.copy(secondFollower = null) else form.copy(secondFollower = CrewMemberEditForm(memberId = "", role = MemberRole.FOLLOWER, name = "", sex = Sex.F))
     }
 
@@ -684,6 +705,15 @@ class ParticipantsStore(
     fun confirmCrewAccounts() {
         val form = crewAccountsForm() ?: return
         if (!form.canSave) return
+        val editedMembers = listOfNotNull(form.leader, form.follower, form.secondFollower)
+        val removesAccount = editedMembers.any { it.unlinkRequested } ||
+            participants.firstOrNull { it.id == form.participantId }?.members.orEmpty().any { stored ->
+                stored.uid != null && editedMembers.none { it.memberId == stored.id }
+            }
+        if (removesAccount && accountRemovalLocked(form.participantId)) {
+            ui.update { it.copy(error = ConsoleError.Other(Strings.crewAccountRemovalLocked)) }
+            return
+        }
         if (hasArbiterConflict(form.selectedAccounts())) return
         if (!accountsAvailable(form.selectedAccounts(), form.participantId)) {
             ui.update { it.copy(error = ConsoleError.Other(Strings.accountAlreadyLinkedToRace)) }
@@ -718,8 +748,8 @@ class ParticipantsStore(
                 memberId: String,
                 update: (((CrewMemberEditForm) -> CrewMemberEditForm)) -> Unit,
             ): Boolean {
-                var current = member
-                if (current.unlinkRequested && current.uid != null) {
+                val current = member
+                if (current.unlinkRequested && current.uid != null && !current.linkRequested) {
                     val unlink = raceRepository.unlinkMember(raceId, form.participantId, memberId).awaitResult()
                     if (unlink is Response.Failure) {
                         update { it.copy(unlinking = false) }
@@ -728,7 +758,6 @@ class ParticipantsStore(
                         return false
                     }
                     update { it.copy(uid = null, accountName = null, unlinkRequested = false, unlinking = false) }
-                    current = current.copy(uid = null, unlinkRequested = false)
                 }
                 if (current.linkRequested) {
                     val owner = current.found ?: return false
@@ -739,7 +768,7 @@ class ParticipantsStore(
                         ui.update { it.copy(error = link.error.toParticipantLinkError()) }
                         return false
                     }
-                    update { it.copy(uid = owner.uid, accountName = owner.displayName, code = "", found = null, notFound = false, linkRequested = false, linking = false) }
+                    update { it.copy(uid = owner.uid, accountName = owner.displayName, code = "", found = null, notFound = false, linkRequested = false, unlinkRequested = false, linking = false) }
                 }
                 return true
             }
@@ -808,7 +837,10 @@ class ParticipantsStore(
 
     // =========== Delete participant ===========
 
-    fun requestDeleteParticipant(participantId: String) = ui.update { it.copy(dialog = ParticipantsDialog.Delete(participantId)) }
+    fun requestDeleteParticipant(participantId: String) {
+        if (accountRemovalLocked(participantId)) return
+        ui.update { it.copy(dialog = ParticipantsDialog.Delete(participantId)) }
+    }
 
     fun confirmDeleteParticipant(participantId: String) {
         if (ui.value.dialog != ParticipantsDialog.Delete(participantId)) return
