@@ -347,10 +347,15 @@
     <string name="profile_set_name">Указать имя</string>
     <string name="profile_edit_name">Изменить имя</string>
     <string name="profile_name_title">Твоё имя</string>
-    <string name="profile_name_message">Арбитр увидит его, когда будет добавлять тебя в гонку по коду.</string>
-    <string name="profile_name_label">Имя и фамилия</string>
+    <string name="profile_name_message">Арбитр увидит имя, когда будет добавлять тебя в гонку по коду.</string>
+    <string name="profile_name_label">Имя</string>
     <string name="profile_name_save">Сохранить</string>
     <string name="profile_name_saved">Имя сохранено</string>
+    <string name="profile_name_prompt_title">Как тебя называть?</string>
+    <string name="profile_name_prompt_later">Позже</string>
+    <string name="profile_name_prompt_hint">Код для гонок появится сразу после этого шага.</string>
+    <string name="profile_name_missing">Арбитр не увидит твоё имя.</string>
+    <string name="profile_name_add">Добавить имя</string>
     <string name="link_google_progress">Привязываем Google-аккаунт…</string>
     <string name="link_conflict_email_title">Email уже занят</string>
     <string name="link_conflict_email_text">Этот email привязан к другому аккаунту HitchLog, поэтому привязать его сюда нельзя.</string>
