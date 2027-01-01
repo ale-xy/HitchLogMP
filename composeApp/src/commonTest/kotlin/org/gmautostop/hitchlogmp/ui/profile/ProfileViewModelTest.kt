@@ -31,6 +31,7 @@ import org.gmautostop.hitchlogmp.domain.repository.ProfileRepository
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.gmautostop.hitchlogmp.ui.ViewState
 import org.gmautostop.hitchlogmp.ui.components.UiText
+import org.lighthousegames.logging.KmLogging
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -57,8 +58,12 @@ class ProfileViewModelTest {
     private lateinit var prefs: FakeNamePromptPreferences
     private val emailUser = User(id = "u2", isAnonymous = false, email = "a@b.ru", providerIds = listOf(User.PROVIDER_PASSWORD))
 
+    private val wasLoggingWarning = KmLogging.isLoggingWarning
+
     @BeforeTest
     fun setUp() {
+        // android.util.Log is not available in Android unit tests.
+        KmLogging.isLoggingWarning = false
         Dispatchers.setMain(UnconfinedTestDispatcher())
         session = FakeAccountSession()
         profiles = FakeProfileRepository()
@@ -68,6 +73,7 @@ class ProfileViewModelTest {
     @AfterTest
     fun tearDown() {
         Dispatchers.resetMain()
+        KmLogging.isLoggingWarning = wasLoggingWarning
     }
 
     private fun viewModel(pending: Boolean = false) =
