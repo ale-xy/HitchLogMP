@@ -95,6 +95,8 @@ val SignInScreen = FC {
                 if (!desktop) backgroundColor = "transparent".unsafeCast<web.cssom.Color>()
             }
             form {
+                // A separate form per mode, so password managers do not treat registration as the sign-in form.
+                key = react.Key(if (state.registering) "register" else "sign-in")
                 noValidate = true
                 onSubmit = { event ->
                     event.preventDefault()
@@ -161,7 +163,7 @@ val SignInScreen = FC {
                             label = ReactNode(Strings.email)
                             type = InputType.email
                             name = "email"
-                            autoComplete = "username"
+                            autoComplete = if (state.registering) "email" else "username"
                             fullWidth = true
                             value = state.email
                             error = emailError
