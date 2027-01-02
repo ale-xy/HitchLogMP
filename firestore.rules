@@ -140,6 +140,10 @@ service cloud.firestore {
             && after.status == 'DRAFT' && before.createdBy == request.auth.uid));
     }
 
+    function raceAcceptsWrites(race) {
+      return race.get('deleting', false) != true && race.get('cancellation', null) == null;
+    }
+
     // Accounts get into a race (arbiters, participants' memberUids, members/{uid}) only by
     // invite code (§5.1): a write may add at most one uid to such a list, and the same batch must
     // write races/{raceId}/private/linkProof {uid, code, createdAt} pointing to an existing userCodes/{code}
@@ -265,6 +269,7 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.status == 'DRAFT'
         && request.resource.data.arbiters == []
+        && raceAcceptsWrites(request.resource.data)
         && !request.resource.data.keys().hasAny(chroniclePublicationFields())
         && noLinkProofField(request.resource.data)
         && validRace(request.resource.data);
@@ -275,6 +280,8 @@ service cloud.firestore {
         && validStatusChange(resource.data.status, request.resource.data.status)
         && legendChangesAllowed(resource.data, request.resource.data)
         && raceDeletionMarkerAllowed(resource.data, request.resource.data)
+        && resource.data.get('cancellation', null) == null
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['cancellation'])
         // Old clients cannot publish a stale snapshot after changing its source fields.
         && (!raceSnapshotFieldsChanged(resource.data, request.resource.data)
           || snapshotFenceAdvanced(resource.data, request.resource.data))
@@ -282,11 +289,14 @@ service cloud.firestore {
         && addedArbitersAllowed(raceId, resource.data, request.resource.data);
       allow delete: if signedIn()
         && resource.data.createdBy == request.auth.uid
+        && resource.data.get('cancellation', null) == null
         && resource.data.status == 'DRAFT';
 
       // Managers-only documents of the race: private/linkProof {uid, code} (see linkProofProves).
       match /private/{docId} {
-        allow read, write: if isManagerOf(raceData(raceId));
+        allow read: if isManagerOf(raceData(raceId));
+        allow create, update: if isManagerOf(raceData(raceId)) && raceAcceptsWrites(raceData(raceId));
+        allow delete: if isManagerOf(raceData(raceId)) && raceData(raceId).get('cancellation', null) == null;
       }
 
       // Membership of a linked account (the uid is the document id). Created by managers only with
@@ -310,6 +320,7 @@ service cloud.firestore {
         }
         allow read: if (signedIn() && request.auth.uid == memberUid) || isManagerOf(raceData(raceId));
         allow create: if isManagerOf(raceData(raceId))
+          && raceAcceptsWrites(raceData(raceId))
           && request.resource.data.keys().hasOnly(['uid', 'raceId', 'participantId', 'raceNumber'])
           && request.resource.data.uid == memberUid
           && request.resource.data.raceId == raceId
@@ -320,6 +331,7 @@ service cloud.firestore {
           && nextCrewContainsMember()
           && linkProofProves(raceId, [memberUid].toSet());
         allow update: if isManagerOf(raceData(raceId))
+          && raceAcceptsWrites(raceData(raceId))
           && request.resource.data.keys().hasOnly(['uid', 'raceId', 'participantId', 'raceNumber'])
           && request.resource.data.uid == memberUid
           && request.resource.data.raceId == raceId
@@ -329,12 +341,14 @@ service cloud.firestore {
           && (request.resource.data.participantId == resource.data.participantId
             || previousCrewUnlinked() && nextCrewContainsMember());
         allow delete: if isManagerOf(raceData(raceId))
+          && raceData(raceId).get('cancellation', null) == null
           && previousCrewUnlinked();
       }
 
       match /checkpoints/{checkpointId} {
         allow read: if canReadRace(raceId, raceData(raceId));
         allow write: if isManagerOf(raceData(raceId))
+          && raceAcceptsWrites(raceData(raceId))
           && !raceHasStarted(raceData(raceId))
           && snapshotFenceAdvanced(raceData(raceId), getAfter(/databases/$(database)/documents/races/$(raceId)).data);
         allow delete: if signedIn()
@@ -346,6 +360,7 @@ service cloud.firestore {
       match /publicParticipants/{participantId} {
         allow read: if canReadRace(raceId, raceData(raceId));
         allow create, update: if isManagerOf(getAfter(/databases/$(database)/documents/races/$(raceId)).data)
+          && raceAcceptsWrites(getAfter(/databases/$(database)/documents/races/$(raceId)).data)
           && getAfter(/databases/$(database)/documents/races/$(raceId)).data.get('participantsPublishOwner', null) == request.auth.uid
           && getAfter(/databases/$(database)/documents/races/$(raceId)).data.get('participantsPublishLeaseUntil', null) is timestamp
           && getAfter(/databases/$(database)/documents/races/$(raceId)).data.participantsPublishLeaseUntil > request.time;
@@ -385,12 +400,13 @@ service cloud.firestore {
         allow read: if (signedIn() && resource != null && request.auth.uid in resource.data.memberUids)
           || isManagerOf(raceData(raceId));
         allow create: if isManagerOf(raceData(raceId))
-          && !raceData(raceId).get('deleting', false)
+          && raceAcceptsWrites(raceData(raceId))
           && request.resource.data.get('chronicleReservationsReady', false) == true
           && accountSlotsMatch(request.resource.data)
           && noLinkProofField(request.resource.data)
           && addedParticipantsAllowed(raceId, participantId, {}, request.resource.data);
         allow update: if isManagerOf(raceData(raceId))
+          && raceAcceptsWrites(raceData(raceId))
           && noLinkProofField(request.resource.data)
           && request.resource.data.get('chronicleReservationsReady', false)
             == resource.data.get('chronicleReservationsReady', false)
@@ -403,6 +419,7 @@ service cloud.firestore {
                   && crewChronicleTransitionAllowed(raceId, participantId, resource.data.memberUids,
                     request.resource.data.memberUids)));
         allow delete: if isManagerOf(raceData(raceId))
+          && raceData(raceId).get('cancellation', null) == null
           && resource.data.get('chronicleReservationsReady', false)
           && crewChronicleTransitionAllowed(raceId, participantId, resource.data.memberUids, []);
 
@@ -412,7 +429,7 @@ service cloud.firestore {
           allow create: if reservationId == 'reservation'
             && resource == null
             && signedIn()
-            && !getAfter(/databases/$(database)/documents/races/$(raceId)).data.get('deleting', false)
+            && raceAcceptsWrites(getAfter(/databases/$(database)/documents/races/$(raceId)).data)
             && get(participantPath(raceId, participantId)).data.get('chronicleReservationsReady', false)
             && request.auth.uid in get(participantPath(raceId, participantId)).data.memberUids
             && request.resource.data.keys().hasOnly(['logId', 'participantId'])
@@ -431,7 +448,9 @@ service cloud.firestore {
 
         // Contacts (phone): only the race's managers.
         match /private/{docId} {
-          allow read, write: if isManagerOf(raceData(raceId));
+          allow read: if isManagerOf(raceData(raceId));
+          allow create, update: if isManagerOf(raceData(raceId)) && raceAcceptsWrites(raceData(raceId));
+          allow delete: if isManagerOf(raceData(raceId)) && raceData(raceId).get('cancellation', null) == null;
         }
       }
     }
@@ -526,7 +545,7 @@ service cloud.firestore {
     }
 
     function isLogArbiter(data) {
-      return isRaceLog(data) && isArbiterOf(raceData(data.raceId));
+      return isRaceLog(data) && raceAcceptsWrites(raceData(data.raceId)) && isArbiterOf(raceData(data.raceId));
     }
 
     function isLogManager(data) {
@@ -603,7 +622,7 @@ service cloud.firestore {
 
     function canWriteLog(data) {
       return signedIn()
-        && ((isRaceLog(data) && isCrewMember(data) && raceChroniclesUnlocked(data.raceId))
+        && ((isRaceLog(data) && raceAcceptsWrites(raceData(data.raceId)) && isCrewMember(data) && raceChroniclesUnlocked(data.raceId))
           || (!isRaceLog(data) && data.userId == request.auth.uid));
     }
 
@@ -678,6 +697,7 @@ service cloud.firestore {
     function managerReturnsOriginal(before, after, logId) {
       let crew = getAfter(participantPath(before.raceId, before.participantId));
       return isLogManager(before)
+        && raceAcceptsWrites(raceData(before.raceId))
         && mayRemoveCrewAccounts(before.raceId)
         && get(reservationPath(before)).data.logId == logId
         && !existsAfter(reservationPath(before))
@@ -699,6 +719,7 @@ service cloud.firestore {
     // A race chronicle is created (or a personal one attached) by a linked member of the crew.
     function validRaceLink(data, logId) {
       return isRaceLog(data)
+        && raceAcceptsWrites(raceData(data.raceId))
         && raceChroniclesUnlocked(data.raceId)
         && data.participantId is string && data.participantId != ''
         && exists(participantPath(data.raceId, data.participantId))
@@ -781,6 +802,7 @@ service cloud.firestore {
                 && (request.resource.data.get('endDate', null) == null || request.resource.data.endDate is timestamp))))
           // race chronicle edited by a member
           || (isRaceLog(resource.data)
+            && raceAcceptsWrites(raceData(resource.data.raceId))
             && isCrewMember(resource.data)
             && request.resource.data.get('raceId', '') == resource.data.raceId
             && request.resource.data.get('participantId', '') == resource.data.participantId
@@ -791,6 +813,7 @@ service cloud.firestore {
               || memberUidsMatchParticipant(request.resource.data)))
           // Crew management and reconciliation can sync the membership copy.
           || (isLogManager(resource.data)
+            && raceAcceptsWrites(raceData(resource.data.raceId))
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids'])
             && memberUidsMatchParticipant(request.resource.data))
           || (isRaceLog(resource.data) && managerReturnsOriginal(resource.data, request.resource.data, logId))
@@ -801,6 +824,7 @@ service cloud.firestore {
         && ((!isRaceLog(resource.data) && resource.data.userId == request.auth.uid)
           || (isRaceLog(resource.data)
             && resource.data.userId == request.auth.uid
+            && raceAcceptsWrites(raceData(resource.data.raceId))
             && isCrewMember(resource.data)
             && (resource.data.get('chronicleReservationId', null) == null || !existsAfter(reservationPath(resource.data)))
             && raceChroniclesUnlocked(resource.data.raceId)
