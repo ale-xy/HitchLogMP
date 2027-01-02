@@ -28,9 +28,33 @@ env:
   FIREBASE_TOOLS_VERSION: '15'
 
 jobs:
+  plan:
+    name: Select deployments
+    if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sites: ${{ steps.plan.outputs.sites }}
+      firestore: ${{ steps.plan.outputs.firestore }}
+      functions: ${{ steps.plan.outputs.functions }}
+      tasks: ${{ steps.plan.outputs.tasks }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reject stale deployments
+        run: test "$(git ls-remote --exit-code origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/ci/select_deploy.py --actions
+
   tests:
     name: Unit tests
-    if: github.ref_name == 'develop' || github.ref_name == 'master'
+    needs: plan
+    if: needs.plan.outputs.tasks != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -51,11 +75,16 @@ jobs:
       - name: Run unit tests
         run: >-
           ./gradlew --max-workers=1 -Pkotlin.daemon.jvmargs=-Xmx4g
-          :shared:testDebugUnitTest :shared:jsTest :composeApp:testDebugUnitTest :composeApp:jsTest :webConsole:jsTest
+          ${{ needs.plan.outputs.tasks }}
 
   web:
-    name: Web app and console
-    needs: tests
+    name: Deploy ${{ matrix.site }}
+    needs: [plan, tests]
+    if: needs.plan.outputs.sites != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        site: ${{ fromJSON(needs.plan.outputs.sites) }}
     runs-on: ubuntu-latest
     environment: ${{ github.ref_name == 'master' && 'prod' || 'dev' }}
     permissions:
@@ -76,17 +105,19 @@ jobs:
           jq '.client += [.client[0] | .client_info.android_client_info.package_name += ".debug"]' \
             composeApp/google-services.json.example > composeApp/google-services.json
 
-      # dev gets the development build of the app (unminified, faster), prod the production one;
-      # the console is always the production build.
-      - name: Build app and console
+      - name: Build Hosting target
         env:
           FIREBASE_ENV: ${{ env.TARGET }}
           FIREBASE_WEB_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}
           FIREBASE_GCM_SENDER_ID: ${{ secrets.FIREBASE_GCM_SENDER_ID }}
         run: |
           if [ -z "$FIREBASE_WEB_API_KEY" ]; then echo "::error::FIREBASE_WEB_API_KEY is not set for environment $TARGET"; exit 1; fi
-          if [ "$TARGET" = prod ]; then app_task=:composeApp:jsBrowserDistribution; else app_task=:composeApp:jsBrowserDevelopmentExecutableDistribution; fi
-          ./gradlew "$app_task" :webConsole:jsBrowserDistribution
+          case "${{ matrix.site }}" in
+            app) ./gradlew :composeApp:jsBrowserDevelopmentExecutableDistribution ;;
+            console) ./gradlew :webConsole:jsBrowserDistribution ;;
+            prod) ./gradlew :composeApp:jsBrowserDistribution :webConsole:jsBrowserDistribution ;;
+            *) exit 1 ;;
+          esac
 
       - uses: google-github-actions/auth@v2
         with:
@@ -100,13 +131,23 @@ jobs:
       - name: Deploy Hosting
         run: |
           npm install -g "firebase-tools@$FIREBASE_TOOLS_VERSION"
-          firebase deploy --only "hosting:$TARGET,hosting:console-$TARGET" --project "$TARGET" \
+          case "${{ matrix.site }}" in
+            app) sites=hosting:dev ;;
+            console) sites=hosting:console-dev ;;
+            prod) sites=hosting:prod,hosting:console-prod ;;
+            *) exit 1 ;;
+          esac
+          firebase deploy --only "$sites" --project "$TARGET" \
             --non-interactive -m "$GITHUB_SHA"
 
   firestore:
-    name: Firestore rules and indexes (dev)
-    needs: tests
-    if: github.ref_name == 'develop'
+    name: Deploy ${{ matrix.component }}
+    needs: plan
+    if: github.ref == 'refs/heads/develop' && needs.plan.outputs.firestore != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        component: ${{ fromJSON(needs.plan.outputs.firestore) }}
     runs-on: ubuntu-latest
     environment: dev
     permissions:
@@ -125,15 +166,15 @@ jobs:
           node-version: '24'
 
       # Indexes are added/updated, never deleted (no --force)
-      - name: Deploy rules and indexes
+      - name: Deploy Firestore component
         run: |
           npm install -g "firebase-tools@$FIREBASE_TOOLS_VERSION"
-          firebase deploy --only firestore:rules,firestore:indexes --project dev --non-interactive -m "$GITHUB_SHA"
+          firebase deploy --only firestore:${{ matrix.component }} --project dev --non-interactive -m "$GITHUB_SHA"
 
   functions:
     name: Cloud Functions (dev)
-    needs: tests
-    if: github.ref_name == 'develop'
+    needs: plan
+    if: github.ref == 'refs/heads/develop' && needs.plan.outputs.functions == 'true'
     runs-on: ubuntu-latest
     environment: dev
     permissions:
