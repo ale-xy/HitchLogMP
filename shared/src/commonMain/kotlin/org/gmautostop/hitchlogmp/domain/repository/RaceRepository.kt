@@ -52,7 +52,9 @@ interface RaceRepository {
     /** «Опубликовать» / «Закрыть гонку» / reopen. DRAFT cannot be set again (rules). */
     fun setRaceStatus(raceId: String, status: RaceStatus): Flow<Response<Unit>>
 
-    /** Creator: deletes a DRAFT race with its checkpoints and participants. */
+    /** Creator only. Cancellation returns the original chronicles. Deletion requires an empty race. */
+    fun linkedChronicleCount(raceId: String): Flow<Response<Int>>
+    fun cancelRace(raceId: String): Flow<Response<Unit>>
     fun deleteRace(raceId: String): Flow<Response<Unit>>
 
     /**

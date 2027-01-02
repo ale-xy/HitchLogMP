@@ -132,14 +132,6 @@ service cloud.firestore {
               && after.legend.diff(before.get('legend', {})).affectedKeys().hasOnly(['freeText']))));
     }
 
-    function raceDeletionMarkerAllowed(before, after) {
-      return before.get('deleting', false) == true
-        ? after.get('deleting', false) == true && after.status == 'DRAFT'
-        : (!after.diff(before).affectedKeys().hasAny(['deleting'])
-          || (after.get('deleting', false) == true && before.status == 'DRAFT'
-            && after.status == 'DRAFT' && before.createdBy == request.auth.uid));
-    }
-
     function raceAcceptsWrites(race) {
       return race.get('deleting', false) != true && race.get('cancellation', null) == null;
     }
@@ -279,24 +271,19 @@ service cloud.firestore {
         && validRace(request.resource.data)
         && validStatusChange(resource.data.status, request.resource.data.status)
         && legendChangesAllowed(resource.data, request.resource.data)
-        && raceDeletionMarkerAllowed(resource.data, request.resource.data)
-        && resource.data.get('cancellation', null) == null
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['cancellation'])
+        && raceAcceptsWrites(resource.data)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['deleting', 'cancellation'])
         // Old clients cannot publish a stale snapshot after changing its source fields.
         && (!raceSnapshotFieldsChanged(resource.data, request.resource.data)
           || snapshotFenceAdvanced(resource.data, request.resource.data))
         && noLinkProofField(request.resource.data)
         && addedArbitersAllowed(raceId, resource.data, request.resource.data);
-      allow delete: if signedIn()
-        && resource.data.createdBy == request.auth.uid
-        && resource.data.get('cancellation', null) == null
-        && resource.data.status == 'DRAFT';
+      allow delete: if false;
 
       // Managers-only documents of the race: private/linkProof {uid, code} (see linkProofProves).
       match /private/{docId} {
         allow read: if isManagerOf(raceData(raceId));
-        allow create, update: if isManagerOf(raceData(raceId)) && raceAcceptsWrites(raceData(raceId));
-        allow delete: if isManagerOf(raceData(raceId)) && raceData(raceId).get('cancellation', null) == null;
+        allow write: if isManagerOf(raceData(raceId)) && raceAcceptsWrites(raceData(raceId));
       }
 
       // Membership of a linked account (the uid is the document id). Created by managers only with
@@ -341,7 +328,7 @@ service cloud.firestore {
           && (request.resource.data.participantId == resource.data.participantId
             || previousCrewUnlinked() && nextCrewContainsMember());
         allow delete: if isManagerOf(raceData(raceId))
-          && raceData(raceId).get('cancellation', null) == null
+          && raceAcceptsWrites(raceData(raceId))
           && previousCrewUnlinked();
       }
 
@@ -351,10 +338,6 @@ service cloud.firestore {
           && raceAcceptsWrites(raceData(raceId))
           && !raceHasStarted(raceData(raceId))
           && snapshotFenceAdvanced(raceData(raceId), getAfter(/databases/$(database)/documents/races/$(raceId)).data);
-        allow delete: if signedIn()
-          && raceData(raceId).createdBy == request.auth.uid
-          && raceData(raceId).status == 'DRAFT'
-          && raceData(raceId).get('deleting', false) == true;
       }
 
       match /publicParticipants/{participantId} {
@@ -419,7 +402,7 @@ service cloud.firestore {
                   && crewChronicleTransitionAllowed(raceId, participantId, resource.data.memberUids,
                     request.resource.data.memberUids)));
         allow delete: if isManagerOf(raceData(raceId))
-          && raceData(raceId).get('cancellation', null) == null
+          && raceAcceptsWrites(raceData(raceId))
           && resource.data.get('chronicleReservationsReady', false)
           && crewChronicleTransitionAllowed(raceId, participantId, resource.data.memberUids, []);
 
@@ -449,8 +432,7 @@ service cloud.firestore {
         // Contacts (phone): only the race's managers.
         match /private/{docId} {
           allow read: if isManagerOf(raceData(raceId));
-          allow create, update: if isManagerOf(raceData(raceId)) && raceAcceptsWrites(raceData(raceId));
-          allow delete: if isManagerOf(raceData(raceId)) && raceData(raceId).get('cancellation', null) == null;
+          allow write: if isManagerOf(raceData(raceId)) && raceAcceptsWrites(raceData(raceId));
         }
       }
     }

@@ -90,7 +90,7 @@ internal class RaceDetailViewModel(
                     tab = tab,
                     raceLog = raceLog,
                     hasCheckedRaceLogs = logs is Response.Success,
-                    linkSheetVisible = sheet && value.participant != null && logs is Response.Success && (raceLog == null || linking),
+                    linkSheetVisible = sheet && value.race?.cancellation == null && value.participant != null && logs is Response.Success && (raceLog == null || linking),
                     linkableLogs = options,
                     selectedChronicleId = selected?.takeIf { id -> options.any { it.id == id } },
                     isLinkingChronicle = linking,
@@ -108,6 +108,7 @@ internal class RaceDetailViewModel(
         viewModelScope.launch {
             state.collect { result ->
                 val detail = (result as? ViewState.Show)?.value ?: return@collect
+                if (detail.race?.cancellation != null) return@collect
                 val log = detail.raceLog ?: return@collect
                 val participant = detail.participant ?: return@collect
                 if (log.memberUids == participant.memberUids) return@collect
@@ -159,7 +160,7 @@ internal class RaceDetailViewModel(
     fun createRaceChronicle(name: String) {
         if (linkingChronicle.value) return
         val current = (state.value as? ViewState.Show)?.value ?: return
-        val race = current.race ?: return
+        val race = current.race?.takeIf { it.cancellation == null } ?: return
         val participant = current.participant ?: return
         setLinking(true)
         viewModelScope.launch {
@@ -181,7 +182,7 @@ internal class RaceDetailViewModel(
     fun attachSelectedChronicle() {
         if (linkingChronicle.value) return
         val current = (state.value as? ViewState.Show)?.value ?: return
-        val race = current.race ?: return
+        val race = current.race?.takeIf { it.cancellation == null } ?: return
         val participant = current.participant ?: return
         val logId = selectedChronicleId.value ?: return
         setLinking(true)

@@ -601,10 +601,10 @@ describe("races: create, update, delete", () => {
     await assertSucceeds(updateRaceWithFence(db, { status: "PUBLISHED" }));
   });
 
-  test("only the creator deletes, and only a draft", async () => {
+  test("direct race deletion is denied for all clients", async () => {
     await assertFails(deleteDoc(doc(as(ARB), racePath)));
     await assertFails(deleteDoc(doc(as(ORG2), racePath)));
-    await assertSucceeds(deleteDoc(doc(as(ORG), racePath)));
+    await assertFails(deleteDoc(doc(as(ORG), racePath)));
     await seedBase({ race: { status: "PUBLISHED" } });
     await assertFails(deleteDoc(doc(as(ORG), racePath)));
   });

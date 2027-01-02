@@ -5,6 +5,7 @@ import org.gmautostop.hitchlogmp.domain.model.race.CrewCategory
 import org.gmautostop.hitchlogmp.domain.model.race.Legend
 import org.gmautostop.hitchlogmp.domain.model.race.RACE_TIME_ZONE
 import org.gmautostop.hitchlogmp.domain.model.race.Race
+import org.gmautostop.hitchlogmp.domain.model.race.RaceCancellation
 import org.gmautostop.hitchlogmp.domain.model.race.RaceKind
 import org.gmautostop.hitchlogmp.domain.model.race.RacePhase
 import org.gmautostop.hitchlogmp.domain.model.race.RaceStatus
@@ -47,7 +48,15 @@ fun Race.withControlEndsAt(): Race = copy(controlEndsAt = controlEndsAt(startAt,
  * Without the moments it stays PUBLISHED (or RUNNING if only the start is known).
  * Rules use the same fields against request.time.
  */
-fun effectiveStatus(race: Race, now: Instant): RacePhase = when (race.status) {
+fun effectiveStatus(race: Race, now: Instant): RacePhase {
+    return when (race.cancellation) {
+        RaceCancellation.IN_PROGRESS -> RacePhase.CANCELLING
+        RaceCancellation.COMPLETED -> RacePhase.CANCELLED
+        null -> scheduledPhase(race, now)
+    }
+}
+
+private fun scheduledPhase(race: Race, now: Instant): RacePhase = when (race.status) {
     RaceStatus.DRAFT -> RacePhase.DRAFT
     RaceStatus.CLOSED -> RacePhase.CLOSED
     RaceStatus.PUBLISHED -> {

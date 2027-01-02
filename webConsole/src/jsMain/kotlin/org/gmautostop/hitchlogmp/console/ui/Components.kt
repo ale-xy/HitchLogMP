@@ -86,7 +86,7 @@ val RaceStatusChip = FC<RaceStatusChipProps> { props ->
                     backgroundColor = Color("#FFF0A0")
                     color = Color("#1A1400")
                 }
-                RacePhase.CLOSED -> {
+                RacePhase.CLOSED, RacePhase.CANCELLING, RacePhase.CANCELLED -> {
                     backgroundColor = Color("#fff")
                     color = Color("#44464F")
                     border = Border(1.px, LineStyle.solid, Color("#C4C5D0"))

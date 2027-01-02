@@ -24,7 +24,7 @@ data class RaceListItem(
     val arbiters: List<String>,
 ) {
     /** «Архив» = closed races; everything else is active. */
-    val archived: Boolean get() = phase == RacePhase.CLOSED
+    val archived: Boolean get() = phase in setOf(RacePhase.CLOSED, RacePhase.CANCELLING, RacePhase.CANCELLED)
 }
 
 sealed interface RaceListState {

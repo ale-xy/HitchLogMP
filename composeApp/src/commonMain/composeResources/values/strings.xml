@@ -282,6 +282,8 @@
     <string name="race_status_published">Опубликована</string>
     <string name="race_status_running">Идёт</string>
     <string name="race_status_judging">Судейство</string>
+    <string name="race_status_cancelling">Отмена гонки</string>
+    <string name="race_status_cancelled">Отменена</string>
     <string name="race_status_closed">Завершена</string>
     <string name="race_my_crew">Твой экипаж</string>
     <string name="race_tab_legend">Легенда</string>
