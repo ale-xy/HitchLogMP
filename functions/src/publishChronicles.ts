@@ -252,7 +252,7 @@ export async function publishDueRaceChronicles(
   let page = await races.get();
   while (!page.empty) {
     for (const race of page.docs) {
-      if (race.get("deleting") === true) continue;
+      if (!canPublishRace(race)) continue;
       try {
         if (race.get("chroniclesPublishedAt")) {
           if (race.get("chroniclesDirectoryRunId") !== race.get("chroniclesPublishedRunId")) {
@@ -313,7 +313,7 @@ export async function republishChronicle(
   return race.firestore.runTransaction(async (tx) => {
     const latest = await tx.get(race);
     requireAccess(latest);
-    if (latest.get("chroniclesPublishedRunId") !== runId) return "not-published";
+    if (!canPublishRace(latest) || latest.get("chroniclesPublishedRunId") !== runId) return "not-published";
     const published = race.collection(COLLECTION).doc(participantId);
     const directory = publicChronicleDirectory(race);
     const existingDirectory = await tx.get(directory);
