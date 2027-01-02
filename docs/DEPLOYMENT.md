@@ -100,3 +100,20 @@ and public directory. Existing races are reconciled on the next hourly sweep.
 The emulator suite uses a fake queue and disables automatic publication triggers for its
 fixtures. Real IAM, Eventarc and Cloud Tasks delivery require the dev check.
 Provision prod separately only after dev verification.
+
+### Dev callable functions
+
+After creating the dev CI account, an administrator runs
+`scripts/firebase-setup/dev-callable-iam.sh --env dev --apply` once. Omit `--apply`
+to verify the role and binding. This grants github-deploy permission to read and
+change IAM policies on **every Cloud Run service in dev**, including internal
+services. Keep this provisioning step outside CI. Production is unchanged.
+
+Firebase CLI configures invoker access on first deployment. A failed IAM update
+can leave a function deployed but unreachable, and later deploys can skip it.
+After deployment, `scripts/firebase-setup/check-dev-callables.sh` discovers the
+built callable exports and sends a request without the required data field.
+The Firebase SDK rejects it before invoking application code. Expect HTTP 400
+with INVALID_ARGUMENT. HTTP 403 can indicate missing Cloud Run invoker access.
+Inspect the affected service before granting public invocation. Only client
+callables should accept these requests. Verify user permissions separately.
