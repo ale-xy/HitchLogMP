@@ -185,7 +185,7 @@ fun NameDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.cancel)) } },
         confirmButton = {
-            TextButton(onClick = onSave, enabled = name.isNotBlank()) {
+            Button(onClick = onSave, enabled = name.isNotBlank()) {
                 Text(stringResource(Res.string.profile_name_save))
             }
         },
