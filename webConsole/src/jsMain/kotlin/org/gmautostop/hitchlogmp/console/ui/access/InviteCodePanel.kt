@@ -81,7 +81,9 @@ internal val InviteCodePanel = FC<InvitePanelProps> { props ->
                     profiles.observeProfile().collect { profile ->
                         when (profile) {
                             is Response.Success -> {
-                                val code = profile.data?.inviteCode
+                                val code = profile.data?.takeIf {
+                                    it.uid == uid && it.displayName.isNotBlank()
+                                }?.inviteCode
                                 setState(if (code == null) CodeState.Error else CodeState.Ready(InviteCode.format(code)))
                             }
                             is Response.Failure -> setState(CodeState.Error)
