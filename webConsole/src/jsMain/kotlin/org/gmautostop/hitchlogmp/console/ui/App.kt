@@ -23,6 +23,11 @@ import org.gmautostop.hitchlogmp.console.ui.publicrace.PublicChronicleScreen
 import org.gmautostop.hitchlogmp.console.ui.publicrace.PublicRaceScreen
 import org.gmautostop.hitchlogmp.console.ui.theme.consoleTheme
 import org.gmautostop.hitchlogmp.domain.model.race.Race
+import kotlinx.coroutines.delay
+import org.gmautostop.hitchlogmp.console.ui.access.AccessGrantedScreen
+import org.gmautostop.hitchlogmp.console.ui.access.useAccount
+import react.useEffect
+import react.useState
 import react.FC
 import react.Props
 
@@ -72,7 +77,7 @@ private val RouteGate = FC {
 external interface ConsoleScreenProps : Props {
     var managedRaces: List<Race>
     var userId: String
-    /** Shown in the top bar and «Вы вошли как …»: the email (no display name in the session yet). */
+    /** Display name, falling back to the email. */
     var userLabel: String
     var onSignOut: () -> Unit
     /** May create races. */
@@ -91,22 +96,34 @@ fun ConsoleScreenProps.copyFrom(other: ConsoleScreenProps) {
 private val AccessGate = FC<ConsoleScreenProps> { props ->
     val accessStore = inject<AccessStore>()
     val access = useFlow(props.userId, AccessState.Loading as AccessState) { accessStore.observe(props.userId) }
+    val account = useAccount()
+    val label = account.name ?: props.userLabel
+    val (wasDenied, setWasDenied) = useState(false)
+    useEffect(access is AccessState.Denied, access is AccessState.Granted) {
+        if (access is AccessState.Denied) setWasDenied(true)
+        if (access is AccessState.Granted && wasDenied) {
+            delay(1500)
+            setWasDenied(false)
+        }
+    }
     when (access) {
         AccessState.Loading -> FullScreenLoader()
-        AccessState.Denied -> NoAccessScreen {
-            userLabel = props.userLabel
+        AccessState.Denied, is AccessState.Error -> NoAccessScreen {
+            userLabel = label
+            email = account.email?.takeIf { it != label }
+            name = account.name
             onSignOut = props.onSignOut
-            error = null
+            error = (access as? AccessState.Error)?.let { Strings.consoleError(it.error) }
         }
-        is AccessState.Error -> NoAccessScreen {
-            userLabel = props.userLabel
-            onSignOut = props.onSignOut
-            error = Strings.consoleError(access.error)
-        }
-        is AccessState.Granted -> ConsoleScreen {
+        is AccessState.Granted -> if (wasDenied) {
+            AccessGrantedScreen {
+                userLabel = label
+                organizer = access.isOrganizer
+            }
+        } else ConsoleScreen {
             managedRaces = access.managedRaces
             userId = props.userId
-            userLabel = props.userLabel
+            userLabel = label
             onSignOut = props.onSignOut
             isOrganizer = access.isOrganizer
         }

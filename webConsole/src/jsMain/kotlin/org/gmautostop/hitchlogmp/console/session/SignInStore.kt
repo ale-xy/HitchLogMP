@@ -6,8 +6,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.gmautostop.hitchlogmp.console.access.AccountNameStore
+import org.gmautostop.hitchlogmp.domain.logic.CredentialError
+import org.gmautostop.hitchlogmp.domain.logic.EmailValidation
 
 enum class SignInError {
+    /** Registration needs a name (trimmed, not blank). */
+    EmptyName,
+    EmailTaken,
+    WeakPassword,
+    PasswordMismatch,
     EmptyEmail,
     EmptyPassword,
     InvalidEmail,
@@ -28,7 +36,11 @@ enum class SignInError {
 
 data class SignInFormState(
     val email: String = "",
+    /** Registration only: the organizer sees it when assigning by code. */
+    val name: String = "",
     val password: String = "",
+    val registering: Boolean = false,
+    val confirmation: String = "",
     val inProgress: Boolean = false,
     val error: SignInError? = null,
 )
@@ -47,6 +59,8 @@ fun signInErrorFromCode(code: String?): SignInError = when (code) {
     "auth/invalid-login-credentials",
     "auth/wrong-password",
     "auth/user-not-found" -> SignInError.InvalidCredentials
+    "auth/email-already-in-use" -> SignInError.EmailTaken
+    "auth/weak-password", "auth/password-does-not-meet-requirements" -> SignInError.WeakPassword
     "auth/invalid-email" -> SignInError.InvalidEmail
     "auth/user-disabled" -> SignInError.UserDisabled
     "auth/too-many-requests" -> SignInError.TooManyRequests
@@ -67,35 +81,78 @@ fun signInErrorFromCode(code: String?): SignInError = when (code) {
 /** Sign-in form: email/password or Google, validation, the request and its error. */
 class SignInStore(
     private val auth: ConsoleAuth,
+    private val names: AccountNameStore,
     private val scope: CoroutineScope,
 ) {
     val state: StateFlow<SignInFormState>
         field = MutableStateFlow(SignInFormState())
 
+    fun onNameChange(name: String) = state.update { it.copy(name = name, error = null) }
+
     fun onEmailChange(email: String) = state.update { it.copy(email = email, error = null) }
 
     fun onPasswordChange(password: String) = state.update { it.copy(password = password, error = null) }
+
+    fun onConfirmationChange(value: String) = state.update { it.copy(confirmation = value, error = null) }
+
+    fun toggleRegistration() = state.update {
+        if (it.inProgress) it else SignInFormState(email = it.email, name = it.name, registering = !it.registering)
+    }
 
     fun submit() {
         val form = state.value
         if (form.inProgress) return
         val email = form.email.trim()
-        val validationError = when {
-            email.isEmpty() -> SignInError.EmptyEmail
-            form.password.isEmpty() -> SignInError.EmptyPassword
-            else -> null
+        val name = form.name.trim()
+        val validationError = if (form.registering) {
+            if (name.isEmpty()) {
+                state.update { it.copy(error = SignInError.EmptyName) }
+                return
+            }
+            val error = EmailValidation.email(email)
+                ?: EmailValidation.password(form.password)
+                ?: EmailValidation.confirmation(form.password, form.confirmation)
+            when (error) {
+                CredentialError.EMPTY_EMAIL -> SignInError.EmptyEmail
+                CredentialError.INVALID_EMAIL -> SignInError.InvalidEmail
+                CredentialError.EMPTY_PASSWORD -> SignInError.EmptyPassword
+                CredentialError.WEAK_PASSWORD -> SignInError.WeakPassword
+                CredentialError.PASSWORD_MISMATCH -> SignInError.PasswordMismatch
+                null -> null
+            }
+        } else {
+            when {
+                email.isEmpty() -> SignInError.EmptyEmail
+                form.password.isEmpty() -> SignInError.EmptyPassword
+                else -> null
+            }
         }
         if (validationError != null) {
             state.update { it.copy(error = validationError) }
             return
         }
 
-        request(keepEmail = email) { auth.signIn(email, form.password) }
+        request(keepEmail = email) {
+            if (form.registering) register(email, form.password, name)
+            else auth.signIn(email, form.password)
+        }
     }
 
     fun signInWithGoogle() {
         if (state.value.inProgress) return
         request(keepEmail = state.value.email) { auth.signInWithGoogle() }
+    }
+
+    /** The name is saved right after the session exists and before the first code (3.17 p. 3). */
+    private suspend fun register(email: String, password: String, name: String) {
+        names.beginRegistration()
+        try {
+            auth.register(email, password)
+        } catch (e: Throwable) {
+            names.cancelRegistration()
+            throw e
+        }
+        names.completeRegistration(name)
     }
 
     private fun request(keepEmail: String, signIn: suspend () -> Unit) {
@@ -109,7 +166,12 @@ class SignInStore(
                 throw e
             } catch (e: Throwable) {
                 val error = signInErrorOf(e).takeIf { it != SignInError.Cancelled }
-                state.update { it.copy(inProgress = false, error = error) }
+                state.update {
+                    if (it.registering) {
+                        SignInFormState(email = keepEmail, name = it.name, registering = true, error = error)
+                    }
+                    else it.copy(inProgress = false, error = error)
+                }
             }
         }
     }
