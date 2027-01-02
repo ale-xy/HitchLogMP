@@ -29,9 +29,17 @@ must still be able to use their chronicles after the release.
   Do not merge into `master` if verification is incomplete or a regression remains.
 
 ## Web Deployment
-- CI: `.github/workflows/deploy.yml`, unit tests first, then by branch:
-  - push to `develop` → dev project: app (development build) https://hitchlog-test.web.app, console https://gma-gonki-test.web.app, Firestore rules + indexes, Cloud Functions;
-  - push to `master` → prod project: app https://hitchlog.web.app and console https://gma-gonki.web.app **only**. Firestore rules, indexes and functions go to prod by hand, after they ran in dev.
+On pushes to `develop`, [Deploy](../.github/workflows/deploy.yml) selects dev components independently.
+
+- The [app](https://hitchlog-test.web.app) uses a development build. The [console](https://gma-gonki-test.web.app) uses a production build with dev configuration. Each selected site waits for the shared and selected client JS tests.
+- Firestore rules, indexes and Cloud Functions can deploy independently of Kotlin tests. Functions still run lint, build and unit tests.
+- Documentation, tests and mobile-only sources normally require no publication. Shared web changes select both sites. Firebase configuration selects all components.
+- Preview the committed diff locally with `python3 -B .github/ci/select_deploy.py --base origin/develop`. This reads Git only. CI also considers previous runs so it can recover unpublished changes.
+- The planner looks back up to 20 completed develop runs. A successful run establishes a baseline for all components. Successful jobs in later partial runs advance only their component. Failed publications are retried even after a revert. Missing baselines select the affected components. API or Git errors stop the run.
+- Use **Run workflow** on the latest `develop` for a full dev deployment, including after secret changes. Older revisions are rejected.
+
+Pushes and manual runs on `master` retain all five unit test tasks and publish both [app](https://hitchlog.web.app) and [console](https://gma-gonki.web.app) together. Deploy production rules, indexes and functions manually after verification in dev.
+
 - CI signs in to Google Cloud without keys (Workload Identity Federation): service account `github-deploy@<project>`, trusted only for this repository and the project's branch. Set up and checked by `setup.sh --only ci`; GitHub environments `dev` / `prod` hold variables `GCP_WIF_PROVIDER`, `GCP_SERVICE_ACCOUNT` (from the `ci` section's INFO output). Missing permission in a deploy → add a role to `CI_ROLES` / `CI_ACT_AS` in `env/*.conf`, then `--apply --only ci`.
 - Manual: `./deploy-dev.sh` (dev project → https://hitchlog-test.web.app), `./deploy-prod.sh` (prod), `./deploy-both.sh` (both, one after another)
 - Console: `./deploy-console-dev.sh` (dev project → https://gma-gonki-test.web.app)
