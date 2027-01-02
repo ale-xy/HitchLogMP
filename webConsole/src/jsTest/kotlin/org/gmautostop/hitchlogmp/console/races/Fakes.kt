@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import org.gmautostop.hitchlogmp.domain.model.HitchLog
 import org.gmautostop.hitchlogmp.domain.model.race.ArbiterInfo
 import org.gmautostop.hitchlogmp.domain.model.race.Checkpoint
@@ -116,7 +117,7 @@ class FakeRaceRepository : RaceRepository {
     }
     override fun observePublicParticipants(raceId: String): Flow<Response<List<PublicParticipant>>> = publicParticipants
     override fun publishParticipants(raceId: String): Flow<Response<Unit>> = answer("publishParticipants:$raceId") { writeResult }
-    override fun observeRaceLogs(raceId: String): Flow<Response<List<HitchLog>>> = TODO()
+    override fun observeRaceLogs(raceId: String): Flow<Response<List<HitchLog>>> = flowOf(Response.Success(emptyList()))
     override fun observeMyRaceLogs(): Flow<Response<List<HitchLog>>> = TODO()
     override fun createRaceLog(race: Race, participant: Participant, name: String): Flow<Response<String>> = TODO()
     override fun attachLogToRace(logId: String, race: Race, participant: Participant): Flow<Response<Unit>> = TODO()
@@ -137,9 +138,26 @@ class FakeProfileRepository : ProfileRepository {
         emit(lookupFailure ?: Response.Success(codes[code]))
     }
 
-    override fun observeProfile(): Flow<Response<UserProfile?>> = TODO()
-    override fun saveDisplayName(displayName: String): Flow<Response<Unit>> = TODO()
-    override fun ensureInviteCode(): Flow<Response<String>> = TODO()
+    var profile: Response<UserProfile?> = Response.Success(null)
+    override fun observeProfile(): Flow<Response<UserProfile?>> = flowOf(profile)
+    /** Saved names in order; a failure leaves the name out. */
+    val savedNames = mutableListOf<String>()
+    var saveFailure: Response.Failure<Unit>? = null
+    var saveGate: CompletableDeferred<Unit>? = null
+
+    override fun saveDisplayName(displayName: String): Flow<Response<Unit>> = flow {
+        emit(Response.Loading())
+        saveGate?.await()
+        val failure = saveFailure
+        if (failure != null) emit(failure)
+        else {
+            savedNames += displayName
+            emit(Response.Success(Unit))
+        }
+    }
+
+    var ownCode: Response<String> = Response.Success("R4TA9KQX")
+    override fun ensureInviteCode(): Flow<Response<String>> = flow { emit(ownCode) }
     override fun reissueInviteCode(): Flow<Response<String>> = TODO()
 }
 

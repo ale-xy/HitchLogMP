@@ -109,6 +109,40 @@ class EditRecordFinishLockTest {
     }
 
     @Test
+    fun returnedChronicleClearsRaceLockAndKeepsTheDraft() = verifyEditor(raceId = "race") { vm, repository ->
+        vm.updateText("Черновик")
+        repository.records.value = Response.Success(listOf(lift, finish))
+        repository.race.value = Response.Success(Race(id = "race", chroniclesPublishedAt = publishedAt))
+        runCurrent()
+        assertTrue(vm.uiState.value.chroniclesPublished)
+        assertFalse(vm.uiState.value.canSave)
+        val original = (repository.chronicle.value as Response.Success).data
+        repository.chronicle.value = Response.Success(original.copy(raceId = ""))
+        runCurrent()
+        assertEquals("", vm.uiState.value.raceId)
+        assertFalse(vm.uiState.value.chroniclesPublished)
+        assertTrue(vm.uiState.value.canSave)
+        vm.save()
+        runCurrent()
+        assertEquals(listOf(lift.copy(text = "Черновик")), repository.saved)
+    }
+
+    @Test
+    fun anOpenEditorDisablesWritesWhenAccessIsRevoked() = verifyEditor(raceId = "race") { vm, repository ->
+        repository.chronicle.value = Response.Failure(AppError.NotFound)
+        runCurrent()
+        vm.updateText("Черновик")
+        vm.save()
+        vm.delete()
+        runCurrent()
+        assertFalse(vm.uiState.value.canSave)
+        assertFalse(vm.uiState.value.canEditFields)
+        assertFalse(vm.uiState.value.canDelete)
+        assertEquals(emptyList(), repository.saved)
+        assertEquals(emptyList(), repository.deleted)
+    }
+
+    @Test
     fun pendingWritePreventsAnotherSaveOrDelete() = verifyEditor(raceId = "race") { vm, repository ->
         repository.saveResult.value = Response.Loading()
         vm.save()
@@ -296,6 +330,7 @@ class EditRecordFinishLockTest {
                 verify(vm, repository)
             } finally {
                 vm.viewModelScope.cancel()
+                runCurrent()
             }
         } finally {
             Dispatchers.resetMain()
@@ -305,7 +340,9 @@ class EditRecordFinishLockTest {
     }
 
     private class RecordRepository(raceId: String, private val existing: HitchLogRecord?) : Repository {
-        private val log = HitchLog(id = "log", raceId = raceId, timeZone = "UTC")
+        val chronicle = MutableStateFlow<Response<HitchLog>>(
+            Response.Success(HitchLog(id = "log", raceId = raceId, timeZone = "UTC")),
+        )
         val race = MutableStateFlow<Response<Race>>(Response.Success(Race(id = raceId)))
         val records = MutableStateFlow<Response<List<HitchLogRecord>>>(Response.Success(listOf(lift)))
         val saved = mutableListOf<HitchLogRecord>()
@@ -314,7 +351,7 @@ class EditRecordFinishLockTest {
         var recordListReads = 0
             private set
 
-        override fun getLog(logId: String) = flowOf(Response.Success(log))
+        override fun getLog(logId: String) = chronicle
         override fun getLogRecords(logId: String) = records.also { recordListReads++ }
         override fun getRecord(logId: String, recordId: String) = flowOf(Response.Success(checkNotNull(existing)))
         override fun saveRecord(logId: String, record: HitchLogRecord) = saveResult.also { saved.add(record) }

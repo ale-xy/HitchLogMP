@@ -38,6 +38,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -74,7 +79,11 @@ import hitchlogmp.composeapp.generated.resources.profile_provider_email
 import hitchlogmp.composeapp.generated.resources.profile_race_code_error_hint
 import hitchlogmp.composeapp.generated.resources.profile_race_code_loading
 import hitchlogmp.composeapp.generated.resources.profile_set_name
-import hitchlogmp.composeapp.generated.resources.profile_sign_in_by_email
+import hitchlogmp.composeapp.generated.resources.profile_name_label
+import hitchlogmp.composeapp.generated.resources.profile_name_message
+import hitchlogmp.composeapp.generated.resources.profile_name_missing
+import hitchlogmp.composeapp.generated.resources.profile_name_prompt_title
+import hitchlogmp.composeapp.generated.resources.profile_name_save
 import hitchlogmp.composeapp.generated.resources.cancel
 import hitchlogmp.composeapp.generated.resources.ic_google
 import hitchlogmp.composeapp.generated.resources.logout_confirm
@@ -190,11 +199,22 @@ fun ProfileScreen(
                 LinkedEmailBanner(email = email, onDismiss = { onAction(ProfileAction.OnBannerDismiss) })
             }
             if (account != null) {
-                AccountRow(account, onAction)
-                if (account.isAnonymous) {
-                    AnonymousCodeCard(state = state, onLinkEmail = onLinkEmail, onAction = onAction)
-                } else {
-                    RaceCodeCard(code = state.raceCode, isReissuing = state.isReissuing, onAction = onAction)
+                AccountRow(
+                    account = account,
+                    showSetName = !state.showNamePrompt,
+                    onAction = onAction,
+                )
+                when {
+                    account.isAnonymous ->
+                        AnonymousCodeCard(state = state, onLinkEmail = onLinkEmail, onAction = onAction)
+                    state.showNamePrompt -> NamePromptCard(
+                        name = state.nameDraft,
+                        isSaving = state.isSavingName,
+                        onAction = onAction,
+                    )
+                    else -> {
+                        RaceCodeCard(code = state.raceCode, isReissuing = state.isReissuing, onAction = onAction)
+                    }
                 }
             }
             TextButton(
@@ -281,7 +301,7 @@ private fun ProfileHeader() {
 }
 
 @Composable
-private fun AccountRow(account: ProfileAccount, onAction: (ProfileAction) -> Unit) {
+private fun AccountRow(account: ProfileAccount, showSetName: Boolean, onAction: (ProfileAction) -> Unit) {
   val hasInitials = !account.isAnonymous && account.name != null
   Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(
@@ -321,18 +341,12 @@ private fun AccountRow(account: ProfileAccount, onAction: (ProfileAction) -> Uni
             } else {
                 stringResource(Res.string.profile_provider_email)
             }
-            val signInByEmail = stringResource(Res.string.profile_sign_in_by_email)
             if (account.isAnonymous) {
                 title = stringResource(Res.string.profile_anonymous_name)
                 subtitle = stringResource(Res.string.profile_anonymous_subtitle)
             } else {
-                // Design: name, then «email · Google / Email». Without a name: the email and «Вход по email».
-                title = account.name ?: account.email.orEmpty()
-                subtitle = if (account.name != null) {
-                    listOfNotNull(account.email, providerLabel).joinToString(" · ")
-                } else {
-                    signInByEmail
-                }
+                title = account.name ?: stringResource(Res.string.profile_name_missing)
+                subtitle = listOfNotNull(account.email, providerLabel).joinToString(" · ")
             }
             Text(
                 text = title,
@@ -361,7 +375,7 @@ private fun AccountRow(account: ProfileAccount, onAction: (ProfileAction) -> Uni
             }
         }
     }
-    if (account.needsName) {
+    if (account.needsName && showSetName) {
         OutlinedButton(
             onClick = { onAction(ProfileAction.OnNameClick) },
             modifier = Modifier.padding(start = 64.dp).height(40.dp),
@@ -537,6 +551,44 @@ private fun RaceCodeCard(code: ViewState<String>, isReissuing: Boolean, onAction
     }
 }
 
+/** «Как тебя называть?» before showing a code (designs m-AppNamePrompt, m-AppNameInput). */
+@Composable
+private fun NamePromptCard(name: String, isSaving: Boolean, onAction: (ProfileAction) -> Unit) {
+    ProfileCard {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = stringResource(Res.string.profile_name_prompt_title),
+                modifier = Modifier.semantics { heading() },
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            CardText(stringResource(Res.string.profile_name_message))
+        }
+        OutlinedTextField(
+            value = name,
+            onValueChange = { onAction(ProfileAction.OnNameChange(it)) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(Res.string.profile_name_label)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onAction(ProfileAction.OnNamePromptSave) }),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        ) {
+            Button(
+                onClick = { onAction(ProfileAction.OnNamePromptSave) },
+                enabled = name.isNotBlank() && !isSaving,
+            ) {
+                Text(stringResource(Res.string.profile_name_save))
+            }
+        }
+    }
+}
+
 /** «Аккаунт привязан, хроники сохранены» + the verification email notice, closed with the cross. */
 @Composable
 private fun LinkedEmailBanner(email: String, onDismiss: () -> Unit) {
@@ -658,10 +710,13 @@ private class ProfileStatePreviewProvider : PreviewParameterProvider<ProfileStat
         email = "ivan.petrov@gmail.com",
         isGoogle = true,
     )
+    private val noName = ProfileAccount(isAnonymous = false, email = "ivan.petrov@example.com")
     override val values: Sequence<ProfileState> = sequenceOf(
         ProfileState(account = regular, raceCode = ViewState.Show("K7QF-2MXA")),
         ProfileState(account = ProfileAccount(isAnonymous = true)),
         ProfileState(account = regular, raceCode = ViewState.Show("K7QF-2MXA"), showReissueDialog = true),
+        ProfileState(account = noName, showNamePrompt = true),
+        ProfileState(account = noName, showNamePrompt = true, nameDraft = "Иван"),
     )
 }
 

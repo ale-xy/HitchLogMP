@@ -21,6 +21,8 @@ interface ConsoleAuth {
      */
     val repositoryUserIds: Flow<String?>
 
+    suspend fun register(email: String, password: String)
+
     suspend fun signIn(email: String, password: String)
 
     /** Google account in a popup window. The project needs the Google provider enabled. */
@@ -34,6 +36,10 @@ class FirebaseConsoleAuth(private val authService: AuthService) : ConsoleAuth {
     override val users: Flow<User?> = authService.auth.authStateChanged.map { it?.toUser() }
 
     override val repositoryUserIds: Flow<String?> = authService.currentUser.map { it?.id }
+
+    override suspend fun register(email: String, password: String) {
+        authService.createUserWithEmailAndPassword(email, password)
+    }
 
     override suspend fun signIn(email: String, password: String) =
         authService.signInWithEmailAndPassword(email, password)

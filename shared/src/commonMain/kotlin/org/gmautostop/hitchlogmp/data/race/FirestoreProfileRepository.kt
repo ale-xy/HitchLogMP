@@ -6,6 +6,7 @@ import dev.gitlive.firebase.firestore.firestore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.gmautostop.hitchlogmp.data.FirestoreFlows
+import org.gmautostop.hitchlogmp.data.ProfileNameRequiredException
 import org.gmautostop.hitchlogmp.domain.logic.InviteCode
 import org.gmautostop.hitchlogmp.domain.model.race.InviteCodeOwner
 import org.gmautostop.hitchlogmp.domain.model.race.UserProfile
@@ -33,7 +34,7 @@ internal class FirestoreProfileRepository(
 
     override fun saveDisplayName(displayName: String) = flows.repositoryFlow(isWrite = true) {
         val uid = flows.requireAuth()
-        val name = displayName.trim()
+        val name = requiredProfileName(displayName)
         val profile = readProfile(uid)
         var batch = firestore.batch()
             .set(userRef(uid), FirestoreUserProfile(displayName = name, inviteCode = profile?.inviteCode))
@@ -43,16 +44,17 @@ internal class FirestoreProfileRepository(
         batch.commit()
     }
 
-    override fun ensureInviteCode() = flows.repositoryFlow(isWrite = true) {
-        val uid = flows.requireAccount().id
-        val profile = readProfile(uid)
-        profile?.inviteCode?.takeIf { ownsCode(uid, it) } ?: issueCode(uid, profile, oldCode = profile?.inviteCode)
-    }
+    override fun ensureInviteCode() = inviteCode(replace = false)
 
-    override fun reissueInviteCode() = flows.repositoryFlow(isWrite = true) {
+    override fun reissueInviteCode() = inviteCode(replace = true)
+
+    private fun inviteCode(replace: Boolean) = flows.repositoryFlow(isWrite = true) {
         val uid = flows.requireAccount().id
         val profile = readProfile(uid)
-        issueCode(uid, profile, oldCode = profile?.inviteCode)
+        val name = requiredProfileName(profile?.displayName)
+        val oldCode = profile?.inviteCode
+        if (!replace && oldCode != null && ownsCode(uid, oldCode)) oldCode
+        else issueCode(uid, name, oldCode)
     }
 
     override fun findUserByCode(code: String) = flows.repositoryFlow {
@@ -73,9 +75,8 @@ internal class FirestoreProfileRepository(
     }
 
     /** Takes a free code, drops [oldCode] (if it is ours) and stores the new one in the profile, in one batch. */
-    private suspend fun issueCode(uid: String, profile: UserProfile?, oldCode: String?): String {
+    private suspend fun issueCode(uid: String, name: String, oldCode: String?): String {
         val code = freeCode()
-        val name = profile?.displayName.orEmpty()
         var batch = firestore.batch()
         if (oldCode != null && oldCode != code && ownsCode(uid, oldCode)) {
             batch = batch.delete(codeRef(oldCode))
@@ -102,3 +103,6 @@ internal class FirestoreProfileRepository(
         const val MAX_ATTEMPTS = 5
     }
 }
+
+internal fun requiredProfileName(value: String?): String =
+    value?.trim()?.takeIf { it.isNotEmpty() } ?: throw ProfileNameRequiredException()
