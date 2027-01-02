@@ -20,6 +20,7 @@ import org.lighthousegames.logging.logging
 internal class NotAuthenticatedException : Exception("Not authenticated")
 internal class NotFoundException(id: String) : Exception("Document $id doesn't exist")
 internal class RaceRoleConflictException(val role: AppError.RaceRoleConflict.Role) : Exception()
+internal class ProfileNameRequiredException : Exception("Profile name required")
 internal class AccountRequiredException : Exception("An account with a sign-in method is required")
 
 /**
@@ -34,6 +35,7 @@ internal fun Throwable.isPermissionDenied(): Boolean =
 internal fun Throwable.toAppError(fallbackMessage: String = "Unknown error"): AppError = when (this) {
     is NotAuthenticatedException -> AppError.NotAuthenticated
     is NotFoundException -> AppError.NotFound
+    is ProfileNameRequiredException -> AppError.ProfileNameRequired
     is AccountRequiredException -> AppError.AccountRequired
     is RaceRoleConflictException -> AppError.RaceRoleConflict(role)
     else -> AppError.NetworkError(message ?: fallbackMessage)

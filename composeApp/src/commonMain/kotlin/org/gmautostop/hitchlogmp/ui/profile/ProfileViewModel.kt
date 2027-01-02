@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -60,18 +61,13 @@ data class ProfileState(
     val showNameDialog: Boolean = false,
     /** Draft of the name dialog and of the «Как тебя называть?» card. */
     val nameDraft: String = "",
-    /** «Как тебя называть?» instead of the code: an account without a name and without a code (3.19). */
+    /** «Как тебя называть?» instead of the code: an account without a name (3.19). */
     val showNamePrompt: Boolean = false,
     /** The prompt's name is being saved: «Сохранить» is disabled. */
     val isSavingName: Boolean = false,
     val showLogoutDialog: Boolean = false,
     val hasPendingWrites: Boolean = false,
-) {
-    /** «Арбитр не увидит твоё имя. Добавить имя» under the code. */
-    val showAddNameBanner: Boolean
-        get() = account != null && !account.isAnonymous && account.name == null &&
-            !showNamePrompt && raceCode is ViewState.Show
-}
+)
 
 sealed interface ProfileAction {
     data object OnShareClick : ProfileAction
@@ -92,8 +88,6 @@ sealed interface ProfileAction {
     data object OnNameSave : ProfileAction
     /** «Сохранить» on the «Как тебя называть?» card: saves the name, then issues the code. */
     data object OnNamePromptSave : ProfileAction
-    /** «Позже» on the card: issues the code without a name. */
-    data object OnNamePromptLater : ProfileAction
     class OnGoogleLink(
         val link: suspend () -> LinkResult,
         val signIn: suspend () -> Unit,
@@ -121,7 +115,6 @@ class ProfileViewModel(
     private val accountSession: AccountSession,
     private val profileRepository: ProfileRepository,
     hasPendingWrites: StateFlow<Boolean>,
-    private val namePromptPreferences: NamePromptPreferences,
 ) : ViewModel() {
 
     val state: StateFlow<ProfileState>
@@ -138,8 +131,10 @@ class ProfileViewModel(
     /** Bumped by «Повторить» to load the code again for the same account. */
     private val codeRequests = MutableStateFlow(0)
 
-    /** Choices on the currently shown name prompt; null when no prompt is shown. */
-    private var promptChoices: Channel<NamePromptChoice>? = null
+    /** Save requests for the current name prompt; null when no prompt is shown. */
+    private var promptSaves: Channel<Unit>? = null
+
+    private var reissueJob: Job? = null
 
     /** The account whose data the state holds; another account starts from a clean state. */
     private var shownUid: String? = null
@@ -148,6 +143,7 @@ class ProfileViewModel(
         viewModelScope.launch {
             accountSession.currentUser.collect { user ->
                 val sameAccount = user != null && user.id == shownUid
+                if (!sameAccount) reissueJob?.cancel()
                 shownUid = user?.id
                 state.update { current ->
                     val base = if (sameAccount) current else current.resetForAccountChange()
@@ -204,11 +200,8 @@ class ProfileViewModel(
             ProfileAction.OnNameSave -> saveName()
             ProfileAction.OnNamePromptSave -> {
                 if (state.value.nameDraft.isNotBlank() && !state.value.isSavingName) {
-                    promptChoices?.trySend(NamePromptChoice.SAVE)
+                    promptSaves?.trySend(Unit)
                 }
-            }
-            ProfileAction.OnNamePromptLater -> {
-                if (!state.value.isSavingName) promptChoices?.trySend(NamePromptChoice.LATER)
             }
             ProfileAction.OnLogoutClick -> state.update { it.copy(showLogoutDialog = true) }
             ProfileAction.OnLogoutDismiss -> state.update { it.copy(showLogoutDialog = false) }
@@ -227,7 +220,7 @@ class ProfileViewModel(
                 state.update { it.copy(account = user.toProfileAccount(name)) }
             }
             // Sync invite code from profile — another device may have reissued it.
-            val inviteCode = data?.inviteCode?.takeIf { it.isNotBlank() }
+            val inviteCode = data?.inviteCode?.takeIf { name != null && it.isNotBlank() }
             if (inviteCode != null) {
                 val formatted = InviteCode.format(inviteCode)
                 state.update { current ->
@@ -242,64 +235,63 @@ class ProfileViewModel(
     /**
      * Shows the code, creating it on first view. Arbiters see the name stored with the code, so a
      * profile without a name first gets the provider's name (Google). Without any name, an account
-     * without a code is asked «Как тебя называть?» before the code is issued (3.19).
+     * is asked «Как тебя называть?» before the code is issued (3.19).
      */
     private suspend fun loadCode(user: User) {
         state.update { it.copy(raceCode = ViewState.Loading, showNamePrompt = false, isSavingName = false) }
         val profile = profileRepository.observeProfile().firstResult()
+        if (profile is Response.Failure) {
+            state.update { it.copy(raceCode = ViewState.Error(profile.error)) }
+            return
+        }
         if (profile is Response.Success && profile.data?.displayName.isNullOrBlank()) {
             val providerName = user.displayName?.trim()?.takeIf { it.isNotEmpty() }
-            val hasCode = !profile.data?.inviteCode.isNullOrBlank()
             when {
                 providerName != null -> {
                     val saved = profileRepository.saveDisplayName(providerName).firstResult()
-                    if (saved is Response.Failure) log.w { "Could not save the profile name: ${saved.error}" }
+                    if (saved is Response.Failure) {
+                        state.update { it.copy(raceCode = ViewState.Error(saved.error)) }
+                        return
+                    }
                 }
-                !hasCode && !namePromptPreferences.isPostponed(user.id) -> askName(user)
+                else -> askName(user)
             }
         }
         val result = profileRepository.ensureInviteCode().firstResult()
         state.update { it.copy(raceCode = result.toCodeState()) }
     }
 
-    /** Shows the name prompt and returns once the name is saved or postponed. */
+    /** Shows the name prompt and returns once the name is saved. */
     private suspend fun askName(user: User) {
-        val choices = Channel<NamePromptChoice>(Channel.CONFLATED)
-        promptChoices = choices
+        val choices = Channel<Unit>(Channel.CONFLATED)
+        promptSaves = choices
         state.update { it.copy(showNamePrompt = true, nameDraft = "", isSavingName = false) }
         try {
             while (true) {
-                when (choices.receive()) {
-                    NamePromptChoice.LATER -> {
-                        namePromptPreferences.postpone(user.id)
-                        break
-                    }
-                    NamePromptChoice.SAVE -> {
-                        val name = state.value.nameDraft.trim()
-                        if (name.isEmpty()) continue
-                        state.update { it.copy(isSavingName = true) }
-                        val saved = profileRepository.saveDisplayName(name).firstResult()
-                        state.update { it.copy(isSavingName = false) }
-                        if (saved is Response.Success) {
-                            state.update { it.copy(account = user.toProfileAccount(name)) }
-                            send(ProfileEvent.ShowMessage(UiText.StringResourceRef(Res.string.profile_name_saved)))
-                            break
-                        }
-                        if (saved is Response.Failure) log.w { "Could not save the profile name: ${saved.error}" }
-                        send(ProfileEvent.ShowMessage(UiText.StringResourceRef(Res.string.error_unknown)))
-                    }
+                choices.receive()
+                val name = state.value.nameDraft.trim()
+                if (name.isEmpty()) continue
+                state.update { it.copy(isSavingName = true) }
+                val saved = profileRepository.saveDisplayName(name).firstResult()
+                state.update { it.copy(isSavingName = false) }
+                if (saved is Response.Success) {
+                    state.update { it.copy(account = user.toProfileAccount(name)) }
+                    send(ProfileEvent.ShowMessage(UiText.StringResourceRef(Res.string.profile_name_saved)))
+                    break
                 }
+                if (saved is Response.Failure) log.w { "Could not save the profile name: ${saved.error}" }
+                send(ProfileEvent.ShowMessage(UiText.StringResourceRef(Res.string.error_unknown)))
             }
         } finally {
-            if (promptChoices === choices) promptChoices = null
+            if (promptSaves === choices) promptSaves = null
         }
         state.update { it.copy(showNamePrompt = false, nameDraft = "") }
     }
 
     private fun reissue() {
-        if (state.value.isReissuing) return
+        if (state.value.isReissuing || state.value.raceCode !is ViewState.Show) return
         state.update { it.copy(showReissueDialog = false, isReissuing = true) }
-        viewModelScope.launch {
+        reissueJob = viewModelScope.launch {
             val result = profileRepository.reissueInviteCode().firstResult()
             state.update { current ->
                 current.copy(
@@ -409,7 +401,6 @@ internal fun avatarInitials(name: String?, email: String?): String {
     }
 }
 
-private enum class NamePromptChoice { SAVE, LATER }
 
 private fun ProfileState.resetForAccountChange(): ProfileState = copy(
     raceCode = ViewState.Loading,

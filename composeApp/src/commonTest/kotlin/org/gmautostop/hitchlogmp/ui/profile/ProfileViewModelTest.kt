@@ -55,7 +55,6 @@ class ProfileViewModelTest {
 
     private lateinit var session: FakeAccountSession
     private lateinit var profiles: FakeProfileRepository
-    private lateinit var prefs: FakeNamePromptPreferences
     private val emailUser = User(id = "u2", isAnonymous = false, email = "a@b.ru", providerIds = listOf(User.PROVIDER_PASSWORD))
 
     private val wasLoggingWarning = KmLogging.isLoggingWarning
@@ -67,7 +66,6 @@ class ProfileViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         session = FakeAccountSession()
         profiles = FakeProfileRepository()
-        prefs = FakeNamePromptPreferences()
     }
 
     @AfterTest
@@ -77,7 +75,7 @@ class ProfileViewModelTest {
     }
 
     private fun viewModel(pending: Boolean = false) =
-        ProfileViewModel(session, profiles, MutableStateFlow(pending), prefs)
+        ProfileViewModel(session, profiles, MutableStateFlow(pending))
 
     @Test
     fun regularAccountGetsFormattedCode() = runTest {
@@ -333,7 +331,6 @@ class ProfileViewModelTest {
         assertTrue(state.showNamePrompt)
         assertEquals("", state.nameDraft)
         assertIs<ViewState.Loading>(state.raceCode)
-        assertFalse(state.showAddNameBanner)
         assertTrue(profiles.savedNames.isEmpty())
         assertEquals(0, profiles.ensureCalls)
     }
@@ -345,56 +342,25 @@ class ProfileViewModelTest {
         val vm = viewModel()
 
         assertFalse(vm.state.value.showNamePrompt)
-        assertFalse(vm.state.value.showAddNameBanner)
         assertEquals(1, profiles.ensureCalls)
     }
 
     @Test
-    fun accountWithCodeButNoNameSeesTheCodeAndTheBanner() = runTest {
+    fun existingCodeStaysHiddenUntilNameIsSaved() = runTest {
         session.user.value = emailUser
-        profiles.profile.value = UserProfile(uid = "u2", inviteCode = "K7QF2MXA")
+        profiles.profile.value = UserProfile(uid = "u2", displayName = "  ", inviteCode = "K7QF2MXA")
         val vm = viewModel()
+        assertTrue(vm.state.value.showNamePrompt)
+        assertIs<ViewState.Loading>(vm.state.value.raceCode)
+        vm.onAction(ProfileAction.OnReissueConfirm)
+        assertEquals(0, profiles.reissueCalls)
+        assertEquals(0, profiles.ensureCalls)
 
+        vm.onAction(ProfileAction.OnNameChange("Иван"))
+        vm.onAction(ProfileAction.OnNamePromptSave)
         assertFalse(vm.state.value.showNamePrompt)
         assertEquals("K7QF-2MXA", (vm.state.value.raceCode as ViewState.Show).value)
-        assertTrue(vm.state.value.showAddNameBanner)
         assertEquals(1, profiles.ensureCalls)
-    }
-
-    @Test
-    fun laterIssuesTheCodeShowsTheBannerAndIsRemembered() = runTest {
-        session.user.value = emailUser
-        profiles.profile.value = null
-        val vm = viewModel()
-
-        vm.onAction(ProfileAction.OnNamePromptLater)
-
-        val state = vm.state.value
-        assertFalse(state.showNamePrompt)
-        assertEquals("K7QF-2MXA", (state.raceCode as ViewState.Show).value)
-        assertTrue(state.showAddNameBanner)
-        assertTrue(profiles.savedNames.isEmpty())
-        assertTrue(prefs.isPostponed("u2"))
-
-        // Reopening the profile (no code stored by the fake) does not ask again.
-        val again = viewModel()
-        assertFalse(again.state.value.showNamePrompt)
-        assertTrue(again.state.value.showAddNameBanner)
-    }
-
-    @Test
-    fun bannerDisappearsWhenTheNameIsSaved() = runTest {
-        session.user.value = emailUser
-        profiles.profile.value = UserProfile(uid = "u2", inviteCode = "K7QF2MXA")
-        val vm = viewModel()
-        assertTrue(vm.state.value.showAddNameBanner)
-
-        vm.onAction(ProfileAction.OnNameClick)
-        vm.onAction(ProfileAction.OnNameChange("Иван"))
-        vm.onAction(ProfileAction.OnNameSave)
-
-        assertEquals(listOf("Иван"), profiles.savedNames)
-        assertFalse(vm.state.value.showAddNameBanner)
     }
 
     @Test
@@ -415,8 +381,6 @@ class ProfileViewModelTest {
         assertEquals(1, profiles.ensureCalls)
         assertEquals("K7QF-2MXA", (state.raceCode as ViewState.Show).value)
         assertEquals("Иван Петров", state.account?.name)
-        assertFalse(state.showAddNameBanner)
-        assertFalse(prefs.isPostponed("u2"))
         assertEquals(Res.string.profile_name_saved, ((events.single() as ProfileEvent.ShowMessage).message as UiText.StringResourceRef).id)
     }
 
@@ -445,13 +409,11 @@ class ProfileViewModelTest {
         vm.onAction(ProfileAction.OnNamePromptSave)
         assertTrue(vm.state.value.isSavingName)
         vm.onAction(ProfileAction.OnNamePromptSave)
-        vm.onAction(ProfileAction.OnNamePromptLater)
         assertEquals(0, profiles.ensureCalls)
 
         profiles.saveGate!!.complete(Unit)
         assertEquals(listOf("Иван"), profiles.savedNames)
         assertFalse(vm.state.value.isSavingName)
-        assertFalse(prefs.isPostponed("u2"))
         assertEquals(1, profiles.ensureCalls)
     }
 
@@ -480,6 +442,46 @@ class ProfileViewModelTest {
     }
 
     @Test
+    fun failedProfileReadDoesNotBypassThePrompt() = runTest {
+        session.user.value = emailUser
+        profiles.profile.value = null
+        profiles.profileFailure = Response.Failure(AppError.NetworkError("offline"))
+        val vm = viewModel()
+        assertIs<ViewState.Error>(vm.state.value.raceCode)
+        profiles.profileFailure = null
+        vm.onAction(ProfileAction.OnRetryCode)
+        assertTrue(vm.state.value.showNamePrompt)
+        assertEquals(0, profiles.ensureCalls)
+    }
+
+    @Test
+    fun failedProviderNameSaveBlocksCodeUntilRetry() = runTest {
+        session.user.value = regular
+        profiles.profile.value = null
+        profiles.saveResult = Response.Failure(AppError.NetworkError("offline"))
+        val vm = viewModel()
+        assertIs<ViewState.Error>(vm.state.value.raceCode)
+        assertEquals(0, profiles.ensureCalls)
+        profiles.saveResult = null
+        vm.onAction(ProfileAction.OnRetryCode)
+        assertEquals(1, profiles.ensureCalls)
+    }
+
+    @Test
+    fun reissueCannotRevealThePreviousAccountsCode() = runTest {
+        session.user.value = regular
+        val vm = viewModel()
+        profiles.reissueGate = CompletableDeferred()
+        vm.onAction(ProfileAction.OnReissueConfirm)
+        profiles.profile.value = null
+        session.user.value = emailUser
+        profiles.reissueGate!!.complete(Unit)
+        assertTrue(vm.state.value.showNamePrompt)
+        assertIs<ViewState.Loading>(vm.state.value.raceCode)
+        assertFalse(vm.state.value.isReissuing)
+    }
+
+    @Test
     fun accountChangeResetsThePromptAndTheCode() = runTest {
         session.user.value = emailUser
         profiles.profile.value = null
@@ -496,13 +498,12 @@ class ProfileViewModelTest {
         assertEquals("Пётр", state.account?.name)
         assertEquals("K7QF-2MXA", (state.raceCode as ViewState.Show).value)
         assertTrue(profiles.savedNames.isEmpty())
-        assertFalse(prefs.isPostponed("u2"))
     }
 
     @Test
     fun nameDialogSavesTheNameAndShowsIt() = runTest {
         session.user.value = emailUser
-        profiles.profile.value = UserProfile(uid = "u2", inviteCode = "K7QF2MXA")
+        profiles.profile.value = UserProfile(uid = "u2", displayName = "Иван", inviteCode = "K7QF2MXA")
         val vm = viewModel()
         val events = mutableListOf<ProfileEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect { events += it } }
@@ -597,14 +598,6 @@ class ProfileViewModelTest {
         override suspend fun sendEmailVerification(): LinkResult = verificationResult
     }
 
-    private class FakeNamePromptPreferences : NamePromptPreferences {
-        private val postponed = mutableSetOf<String>()
-        override fun isPostponed(uid: String): Boolean = uid in postponed
-        override fun postpone(uid: String) {
-            postponed += uid
-        }
-    }
-
     private class FakeProfileRepository : ProfileRepository {
         val profile = MutableStateFlow<UserProfile?>(UserProfile(uid = "u1", displayName = "Иван Петров"))
         var ensureResult: Response<String> = Response.Success("K7QF2MXA")
@@ -617,7 +610,8 @@ class ProfileViewModelTest {
         var saveGate: CompletableDeferred<Unit>? = null
         var onEnsure: () -> Unit = {}
 
-        override fun observeProfile(): Flow<Response<UserProfile?>> = profile.map { Response.Success(it) }
+        var profileFailure: Response.Failure<UserProfile?>? = null
+        override fun observeProfile(): Flow<Response<UserProfile?>> = profile.map { profileFailure ?: Response.Success(it) }
 
         override fun saveDisplayName(displayName: String): Flow<Response<Unit>> = flow {
             emit(Response.Loading())

@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Person
@@ -42,13 +41,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.withLink
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -85,15 +79,11 @@ import hitchlogmp.composeapp.generated.resources.profile_provider_email
 import hitchlogmp.composeapp.generated.resources.profile_race_code_error_hint
 import hitchlogmp.composeapp.generated.resources.profile_race_code_loading
 import hitchlogmp.composeapp.generated.resources.profile_set_name
-import hitchlogmp.composeapp.generated.resources.profile_name_add
 import hitchlogmp.composeapp.generated.resources.profile_name_label
 import hitchlogmp.composeapp.generated.resources.profile_name_message
 import hitchlogmp.composeapp.generated.resources.profile_name_missing
-import hitchlogmp.composeapp.generated.resources.profile_name_prompt_hint
-import hitchlogmp.composeapp.generated.resources.profile_name_prompt_later
 import hitchlogmp.composeapp.generated.resources.profile_name_prompt_title
 import hitchlogmp.composeapp.generated.resources.profile_name_save
-import hitchlogmp.composeapp.generated.resources.profile_sign_in_by_email
 import hitchlogmp.composeapp.generated.resources.cancel
 import hitchlogmp.composeapp.generated.resources.ic_google
 import hitchlogmp.composeapp.generated.resources.logout_confirm
@@ -211,7 +201,7 @@ fun ProfileScreen(
             if (account != null) {
                 AccountRow(
                     account = account,
-                    showSetName = !state.showNamePrompt && !state.showAddNameBanner,
+                    showSetName = !state.showNamePrompt,
                     onAction = onAction,
                 )
                 when {
@@ -224,7 +214,6 @@ fun ProfileScreen(
                     )
                     else -> {
                         RaceCodeCard(code = state.raceCode, isReissuing = state.isReissuing, onAction = onAction)
-                        if (state.showAddNameBanner) AddNameBanner(onAddName = { onAction(ProfileAction.OnNameClick) })
                     }
                 }
             }
@@ -352,18 +341,12 @@ private fun AccountRow(account: ProfileAccount, showSetName: Boolean, onAction: 
             } else {
                 stringResource(Res.string.profile_provider_email)
             }
-            val signInByEmail = stringResource(Res.string.profile_sign_in_by_email)
             if (account.isAnonymous) {
                 title = stringResource(Res.string.profile_anonymous_name)
                 subtitle = stringResource(Res.string.profile_anonymous_subtitle)
             } else {
-                // Design: name, then «email · Google / Email». Without a name: the email and «Вход по email».
-                title = account.name ?: account.email.orEmpty()
-                subtitle = if (account.name != null) {
-                    listOfNotNull(account.email, providerLabel).joinToString(" · ")
-                } else {
-                    signInByEmail
-                }
+                title = account.name ?: stringResource(Res.string.profile_name_missing)
+                subtitle = listOfNotNull(account.email, providerLabel).joinToString(" · ")
             }
             Text(
                 text = title,
@@ -568,7 +551,7 @@ private fun RaceCodeCard(code: ViewState<String>, isReissuing: Boolean, onAction
     }
 }
 
-/** «Как тебя называть?» before the first code (designs m-AppNamePrompt, m-AppNameInput). */
+/** «Как тебя называть?» before showing a code (designs m-AppNamePrompt, m-AppNameInput). */
 @Composable
 private fun NamePromptCard(name: String, isSaving: Boolean, onAction: (ProfileAction) -> Unit) {
     ProfileCard {
@@ -596,9 +579,6 @@ private fun NamePromptCard(name: String, isSaving: Boolean, onAction: (ProfileAc
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         ) {
-            TextButton(onClick = { onAction(ProfileAction.OnNamePromptLater) }, enabled = !isSaving) {
-                Text(stringResource(Res.string.profile_name_prompt_later))
-            }
             Button(
                 onClick = { onAction(ProfileAction.OnNamePromptSave) },
                 enabled = name.isNotBlank() && !isSaving,
@@ -606,54 +586,6 @@ private fun NamePromptCard(name: String, isSaving: Boolean, onAction: (ProfileAc
                 Text(stringResource(Res.string.profile_name_save))
             }
         }
-    }
-    Text(
-        text = stringResource(Res.string.profile_name_prompt_hint),
-        modifier = Modifier.fillMaxWidth(),
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        textAlign = TextAlign.Center,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-/** «Арбитр не увидит твоё имя. Добавить имя» under the code after «Позже» (design m-AppNameLater). */
-@Composable
-private fun AddNameBanner(onAddName: () -> Unit) {
-    val missing = stringResource(Res.string.profile_name_missing)
-    val add = stringResource(Res.string.profile_name_add)
-    val linkColor = MaterialTheme.colorScheme.primary
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(
-            Icons.Default.Info,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.size(22.dp),
-        )
-        Text(
-            text = buildAnnotatedString {
-                append(missing)
-                append(" ")
-                withLink(
-                    LinkAnnotation.Clickable(
-                        tag = "add_name",
-                        styles = TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium)),
-                        linkInteractionListener = { onAddName() },
-                    )
-                ) { append(add) }
-            },
-            modifier = Modifier.weight(1f),
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-        )
     }
 }
 
@@ -785,7 +717,6 @@ private class ProfileStatePreviewProvider : PreviewParameterProvider<ProfileStat
         ProfileState(account = regular, raceCode = ViewState.Show("K7QF-2MXA"), showReissueDialog = true),
         ProfileState(account = noName, showNamePrompt = true),
         ProfileState(account = noName, showNamePrompt = true, nameDraft = "Иван"),
-        ProfileState(account = noName, raceCode = ViewState.Show("K7QF-2MXA")),
     )
 }
 

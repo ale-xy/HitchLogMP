@@ -54,6 +54,20 @@ and `asStateFlow()`. Avoid explicit backing fields for computed and delegated pr
 
 ## Firebase and deployment
 
+- Before merging into `master`, verify that the currently released app works with the
+  proposed backend, Firestore rules and data format. Follow the [release checklist](docs/DEPLOYMENT.md#before-merging-into-master)
+  and record the results in the release PR. Block the merge if this check is missing or fails.
+- Keep shared Firebase dev aligned with `develop`. Use local builds and emulators to preview feature branches.
+  When a UI depends on new Cloud Functions, submit the functions and their tests in a separate PR
+  to `develop` first. Let CI deploy after merge. Keep UI and Firestore rules out of that PR.
+- Check existing clients before splitting out rules. Ship compatible rules with emulator tests in
+  a separate PR. Coordinate incompatible rules with the client and migration. Check indexes,
+  IAM, callable access, region and trigger prerequisites before asking for review.
+- After CI deploys, verify the changed behavior with local feature clients against dev. Use
+  existing authorized test sessions and isolated fixtures. Never log credentials or tokens.
+  Check the affected roles, denied access and persistence after reload where relevant.
+  Report actual results, remaining blockers and the build URL or emulator. Reserve "ready for
+  acceptance" for a working build with the main scenarios verified. The user merges PRs.
 - Read [Firestore](docs/FIRESTORE.md) before changing queries, schema or rules. Rules must allow the entire query.
   Keep new collections closed until rules and tests are in place.
 - Read [Deployment](docs/DEPLOYMENT.md) for environment setup, CI, secrets and releases.
@@ -76,6 +90,8 @@ and `asStateFlow()`. Avoid explicit backing fields for computed and delegated pr
   required. After fixes, repeat affected checks only.
 - Autonomous batches (including overnight requests) — in Codex use `$autonomous-development`
   from `~/.codex/skills/autonomous-development/SKILL.md`. Delegate independent groups to workers
+  with at most two agents active at once. Prioritize prerequisites, CI and conflicts, then
+  integration of open PRs before new work. Start workers
   with fresh context, serialize overlapping changes and run one integrated regression. Continue
   unblocked tasks. If the skill is unavailable, follow these same grouping and verification rules.
 - In Codex, delegate each test batch to the `test_runner` agent using `gpt-6-luna` with `low`
