@@ -5,6 +5,11 @@ import mui.material.styles.ThemeProvider
 import org.gmautostop.hitchlogmp.console.Strings
 import org.gmautostop.hitchlogmp.console.access.AccessState
 import org.gmautostop.hitchlogmp.console.access.AccessStore
+import org.gmautostop.hitchlogmp.console.access.AccountNameStore
+import org.gmautostop.hitchlogmp.console.access.LoginName
+import org.gmautostop.hitchlogmp.console.ui.access.NameDialog
+import org.gmautostop.hitchlogmp.console.ui.access.accountDialog
+import org.gmautostop.hitchlogmp.console.ui.access.action
 import org.gmautostop.hitchlogmp.console.di.inject
 import org.gmautostop.hitchlogmp.console.routing.ConsoleRoute
 import org.gmautostop.hitchlogmp.console.routing.Router
@@ -23,6 +28,11 @@ import org.gmautostop.hitchlogmp.console.ui.publicrace.PublicChronicleScreen
 import org.gmautostop.hitchlogmp.console.ui.publicrace.PublicRaceScreen
 import org.gmautostop.hitchlogmp.console.ui.theme.consoleTheme
 import org.gmautostop.hitchlogmp.domain.model.race.Race
+import kotlinx.coroutines.delay
+import org.gmautostop.hitchlogmp.console.ui.access.AccessGrantedScreen
+import org.gmautostop.hitchlogmp.console.ui.access.useAccount
+import react.useEffect
+import react.useState
 import react.FC
 import react.Props
 
@@ -41,11 +51,44 @@ private val SessionGate = FC {
     when (val session = useStateFlow(sessionStore.state)) {
         SessionState.Initializing -> FullScreenLoader()
         SessionState.SignedOut -> SignInScreen()
-        is SessionState.SignedIn -> AccessGate {
+        is SessionState.SignedIn -> NameGate {
+            sessionInfo = session
             key = react.Key(session.userId)
+            onSignOut = sessionStore::signOut
+        }
+    }
+}
+
+private external interface NameGateProps : Props {
+    var sessionInfo: SessionState.SignedIn
+    var onSignOut: () -> Unit
+}
+
+private val NameGate = FC<NameGateProps> { props ->
+    val session = props.sessionInfo
+    val names = inject<AccountNameStore>()
+    val (status, setStatus) = useState<LoginName>(LoginName.Loading)
+    val (attempt, setAttempt) = useState(0)
+    useEffect(session.userId, attempt) {
+        setStatus(LoginName.Loading)
+        setStatus(names.checkLoginName(session.userId, session.displayName))
+    }
+    when (status) {
+        LoginName.Loading -> FullScreenLoader()
+        LoginName.Error -> accountDialog("name", Strings.profileLoadFailed, {}) {
+            react.dom.html.ReactHTML.h2 { +Strings.profileLoadFailed }
+            action(Strings.signOut, click = props.onSignOut)
+            action(Strings.retry, "btn fill") { setAttempt(attempt + 1) }
+        }
+        is LoginName.Required -> NameDialog {
+            current = status.draft
+            onSignOut = props.onSignOut
+            onClose = { setStatus(LoginName.Ready) }
+        }
+        LoginName.Ready -> AccessGate {
             userId = session.userId
             userLabel = session.email ?: session.userId
-            onSignOut = sessionStore::signOut
+            onSignOut = props.onSignOut
         }
     }
 }
@@ -72,7 +115,7 @@ private val RouteGate = FC {
 external interface ConsoleScreenProps : Props {
     var managedRaces: List<Race>
     var userId: String
-    /** Shown in the top bar and «Вы вошли как …»: the email (no display name in the session yet). */
+    /** Display name, falling back to the email. */
     var userLabel: String
     var onSignOut: () -> Unit
     /** May create races. */
@@ -91,22 +134,34 @@ fun ConsoleScreenProps.copyFrom(other: ConsoleScreenProps) {
 private val AccessGate = FC<ConsoleScreenProps> { props ->
     val accessStore = inject<AccessStore>()
     val access = useFlow(props.userId, AccessState.Loading as AccessState) { accessStore.observe(props.userId) }
+    val account = useAccount()
+    val label = account.name ?: props.userLabel
+    val (wasDenied, setWasDenied) = useState(false)
+    useEffect(access is AccessState.Denied, access is AccessState.Granted) {
+        if (access is AccessState.Denied) setWasDenied(true)
+        if (access is AccessState.Granted && wasDenied) {
+            delay(1500)
+            setWasDenied(false)
+        }
+    }
     when (access) {
         AccessState.Loading -> FullScreenLoader()
-        AccessState.Denied -> NoAccessScreen {
-            userLabel = props.userLabel
+        AccessState.Denied, is AccessState.Error -> NoAccessScreen {
+            userLabel = label
+            email = account.email?.takeIf { it != label }
+            name = account.name
             onSignOut = props.onSignOut
-            error = null
+            error = (access as? AccessState.Error)?.let { Strings.consoleError(it.error) }
         }
-        is AccessState.Error -> NoAccessScreen {
-            userLabel = props.userLabel
-            onSignOut = props.onSignOut
-            error = Strings.consoleError(access.error)
-        }
-        is AccessState.Granted -> ConsoleScreen {
+        is AccessState.Granted -> if (wasDenied) {
+            AccessGrantedScreen {
+                userLabel = label
+                organizer = access.isOrganizer
+            }
+        } else ConsoleScreen {
             managedRaces = access.managedRaces
             userId = props.userId
-            userLabel = props.userLabel
+            userLabel = label
             onSignOut = props.onSignOut
             isOrganizer = access.isOrganizer
         }

@@ -91,11 +91,13 @@ class AuthService(
         }
     }
 
-    suspend fun createUserWithEmailAndPassword(email: String, password: String) {
-        launchWithAwait {
-            auth.createUserWithEmailAndPassword(email, password)
-        }
-    }
+    /** A successful registration signs in the new account even if sending verification fails. */
+    suspend fun createUserWithEmailAndPassword(email: String, password: String): Boolean =
+        scope.async {
+            // Keep both steps in the service scope when the sign-in screen closes on auth change.
+            val created = auth.createUserWithEmailAndPassword(email, password).user
+            created != null && sendVerificationTo(created)
+        }.await()
 
     suspend fun sendPasswordResetEmail(email: String) {
         launchWithAwait {
@@ -106,15 +108,18 @@ class AuthService(
     override suspend fun sendEmailVerification(): LinkResult =
         scope.async {
             val user = auth.currentUser ?: throw IllegalStateException("Not signed in")
-            try {
-                user.sendEmailVerification()
-                log.d { "Email verification sent" }
-                LinkResult.LINKED
-            } catch (e: Exception) {
-                log.w(err = e) { "Email verification failed" }
-                LinkResult.ERROR
-            }
+            if (sendVerificationTo(user)) LinkResult.LINKED else LinkResult.ERROR
         }.await()
+
+    private suspend fun sendVerificationTo(user: FirebaseUser): Boolean = try {
+        user.sendEmailVerification()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log.w(err = e) { "Email verification failed" }
+        false
+    }
 
     override suspend fun linkAnonymousAccount(credential: AccountCredential): LinkResult =
         scope.async {

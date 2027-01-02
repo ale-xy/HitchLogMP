@@ -295,6 +295,13 @@ describe("unauthenticated", () => {
 });
 
 describe("roles", () => {
+  test("even an organizer cannot list roles or grant a role directly", async () => {
+    await seedRole(OWNER);
+    const db = signedIn(OWNER);
+    await assertFails(getDocs(collection(db, "roles")));
+    await assertFails(setDoc(doc(db, `roles/${STRANGER}`), { organizer: true }));
+  });
+
   test("a user can read their own role", async () => {
     await seedRole(OWNER);
     await assertSucceeds(getDoc(doc(signedIn(OWNER), `roles/${OWNER}`)));

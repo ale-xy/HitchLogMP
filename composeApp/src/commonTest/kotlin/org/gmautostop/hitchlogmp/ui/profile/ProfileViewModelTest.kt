@@ -1,6 +1,7 @@
 package org.gmautostop.hitchlogmp.ui.profile
 
 import hitchlogmp.composeapp.generated.resources.Res
+import hitchlogmp.composeapp.generated.resources.error_unknown
 import hitchlogmp.composeapp.generated.resources.profile_name_saved
 import hitchlogmp.composeapp.generated.resources.profile_linked
 import hitchlogmp.composeapp.generated.resources.profile_reissue_done
@@ -30,6 +31,7 @@ import org.gmautostop.hitchlogmp.domain.repository.ProfileRepository
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import org.gmautostop.hitchlogmp.ui.ViewState
 import org.gmautostop.hitchlogmp.ui.components.UiText
+import org.lighthousegames.logging.KmLogging
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -53,9 +55,14 @@ class ProfileViewModelTest {
 
     private lateinit var session: FakeAccountSession
     private lateinit var profiles: FakeProfileRepository
+    private val emailUser = User(id = "u2", isAnonymous = false, email = "a@b.ru", providerIds = listOf(User.PROVIDER_PASSWORD))
+
+    private val wasLoggingWarning = KmLogging.isLoggingWarning
 
     @BeforeTest
     fun setUp() {
+        // android.util.Log is not available in Android unit tests.
+        KmLogging.isLoggingWarning = false
         Dispatchers.setMain(UnconfinedTestDispatcher())
         session = FakeAccountSession()
         profiles = FakeProfileRepository()
@@ -64,6 +71,7 @@ class ProfileViewModelTest {
     @AfterTest
     fun tearDown() {
         Dispatchers.resetMain()
+        KmLogging.isLoggingWarning = wasLoggingWarning
     }
 
     private fun viewModel(pending: Boolean = false) =
@@ -312,22 +320,190 @@ class ProfileViewModelTest {
     }
 
     @Test
-    fun emailAccountWithoutNameOffersToSetIt() = runTest {
-        session.user.value = User(id = "u2", isAnonymous = false, email = "a@b.ru", providerIds = listOf(User.PROVIDER_PASSWORD))
+    fun accountWithoutNameAndCodeIsAskedForTheNameBeforeTheCode() = runTest {
+        session.user.value = emailUser
         profiles.profile.value = null
         val vm = viewModel()
 
-        val account = vm.state.value.account!!
-        assertTrue(account.needsName)
-        assertFalse(account.canRename)
+        val state = vm.state.value
+        assertTrue(state.account!!.needsName)
+        assertFalse(state.account!!.canRename)
+        assertTrue(state.showNamePrompt)
+        assertEquals("", state.nameDraft)
+        assertIs<ViewState.Loading>(state.raceCode)
         assertTrue(profiles.savedNames.isEmpty())
+        assertEquals(0, profiles.ensureCalls)
+    }
+
+    @Test
+    fun accountWithNameIsNotAskedForTheName() = runTest {
+        session.user.value = emailUser
+        profiles.profile.value = UserProfile(uid = "u2", displayName = "Ваня")
+        val vm = viewModel()
+
+        assertFalse(vm.state.value.showNamePrompt)
         assertEquals(1, profiles.ensureCalls)
     }
 
     @Test
-    fun nameDialogSavesTheNameAndShowsIt() = runTest {
-        session.user.value = User(id = "u2", isAnonymous = false, email = "a@b.ru", providerIds = listOf(User.PROVIDER_PASSWORD))
+    fun existingCodeStaysHiddenUntilNameIsSaved() = runTest {
+        session.user.value = emailUser
+        profiles.profile.value = UserProfile(uid = "u2", displayName = "  ", inviteCode = "K7QF2MXA")
+        val vm = viewModel()
+        assertTrue(vm.state.value.showNamePrompt)
+        assertIs<ViewState.Loading>(vm.state.value.raceCode)
+        vm.onAction(ProfileAction.OnReissueConfirm)
+        assertEquals(0, profiles.reissueCalls)
+        assertEquals(0, profiles.ensureCalls)
+
+        vm.onAction(ProfileAction.OnNameChange("Иван"))
+        vm.onAction(ProfileAction.OnNamePromptSave)
+        assertFalse(vm.state.value.showNamePrompt)
+        assertEquals("K7QF-2MXA", (vm.state.value.raceCode as ViewState.Show).value)
+        assertEquals(1, profiles.ensureCalls)
+    }
+
+    @Test
+    fun promptSaveTrimsTheNameAndSavesItBeforeTheCode() = runTest {
+        session.user.value = emailUser
         profiles.profile.value = null
+        profiles.onEnsure = { assertEquals(listOf("Иван Петров"), profiles.savedNames) }
+        val vm = viewModel()
+        val events = mutableListOf<ProfileEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect { events += it } }
+
+        vm.onAction(ProfileAction.OnNameChange("  Иван Петров "))
+        vm.onAction(ProfileAction.OnNamePromptSave)
+
+        val state = vm.state.value
+        assertFalse(state.showNamePrompt)
+        assertEquals(listOf("Иван Петров"), profiles.savedNames)
+        assertEquals(1, profiles.ensureCalls)
+        assertEquals("K7QF-2MXA", (state.raceCode as ViewState.Show).value)
+        assertEquals("Иван Петров", state.account?.name)
+        assertEquals(Res.string.profile_name_saved, ((events.single() as ProfileEvent.ShowMessage).message as UiText.StringResourceRef).id)
+    }
+
+    @Test
+    fun promptRejectsABlankName() = runTest {
+        session.user.value = emailUser
+        profiles.profile.value = null
+        val vm = viewModel()
+
+        vm.onAction(ProfileAction.OnNameChange("   "))
+        vm.onAction(ProfileAction.OnNamePromptSave)
+
+        assertTrue(vm.state.value.showNamePrompt)
+        assertTrue(profiles.savedNames.isEmpty())
+        assertEquals(0, profiles.ensureCalls)
+    }
+
+    @Test
+    fun promptSaveIsIgnoredWhileSaving() = runTest {
+        session.user.value = emailUser
+        profiles.profile.value = null
+        profiles.saveGate = CompletableDeferred()
+        val vm = viewModel()
+
+        vm.onAction(ProfileAction.OnNameChange("Иван"))
+        vm.onAction(ProfileAction.OnNamePromptSave)
+        assertTrue(vm.state.value.isSavingName)
+        vm.onAction(ProfileAction.OnNamePromptSave)
+        assertEquals(0, profiles.ensureCalls)
+
+        profiles.saveGate!!.complete(Unit)
+        assertEquals(listOf("Иван"), profiles.savedNames)
+        assertFalse(vm.state.value.isSavingName)
+        assertEquals(1, profiles.ensureCalls)
+    }
+
+    @Test
+    fun promptSaveErrorKeepsTheCardWithTheNameAndAllowsRetry() = runTest {
+        session.user.value = emailUser
+        profiles.profile.value = null
+        profiles.saveResult = Response.Failure(AppError.NetworkError("offline"))
+        val vm = viewModel()
+        val events = mutableListOf<ProfileEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect { events += it } }
+
+        vm.onAction(ProfileAction.OnNameChange("Иван"))
+        vm.onAction(ProfileAction.OnNamePromptSave)
+
+        assertTrue(vm.state.value.showNamePrompt)
+        assertFalse(vm.state.value.isSavingName)
+        assertEquals("Иван", vm.state.value.nameDraft)
+        assertEquals(0, profiles.ensureCalls)
+        assertEquals(Res.string.error_unknown, ((events.single() as ProfileEvent.ShowMessage).message as UiText.StringResourceRef).id)
+
+        profiles.saveResult = null
+        vm.onAction(ProfileAction.OnNamePromptSave)
+        assertFalse(vm.state.value.showNamePrompt)
+        assertEquals(1, profiles.ensureCalls)
+    }
+
+    @Test
+    fun failedProfileReadDoesNotBypassThePrompt() = runTest {
+        session.user.value = emailUser
+        profiles.profile.value = null
+        profiles.profileFailure = Response.Failure(AppError.NetworkError("offline"))
+        val vm = viewModel()
+        assertIs<ViewState.Error>(vm.state.value.raceCode)
+        profiles.profileFailure = null
+        vm.onAction(ProfileAction.OnRetryCode)
+        assertTrue(vm.state.value.showNamePrompt)
+        assertEquals(0, profiles.ensureCalls)
+    }
+
+    @Test
+    fun failedProviderNameSaveBlocksCodeUntilRetry() = runTest {
+        session.user.value = regular
+        profiles.profile.value = null
+        profiles.saveResult = Response.Failure(AppError.NetworkError("offline"))
+        val vm = viewModel()
+        assertIs<ViewState.Error>(vm.state.value.raceCode)
+        assertEquals(0, profiles.ensureCalls)
+        profiles.saveResult = null
+        vm.onAction(ProfileAction.OnRetryCode)
+        assertEquals(1, profiles.ensureCalls)
+    }
+
+    @Test
+    fun reissueCannotRevealThePreviousAccountsCode() = runTest {
+        session.user.value = regular
+        val vm = viewModel()
+        profiles.reissueGate = CompletableDeferred()
+        vm.onAction(ProfileAction.OnReissueConfirm)
+        profiles.profile.value = null
+        session.user.value = emailUser
+        profiles.reissueGate!!.complete(Unit)
+        assertTrue(vm.state.value.showNamePrompt)
+        assertIs<ViewState.Loading>(vm.state.value.raceCode)
+        assertFalse(vm.state.value.isReissuing)
+    }
+
+    @Test
+    fun accountChangeResetsThePromptAndTheCode() = runTest {
+        session.user.value = emailUser
+        profiles.profile.value = null
+        val vm = viewModel()
+        vm.onAction(ProfileAction.OnNameChange("Иван"))
+        assertTrue(vm.state.value.showNamePrompt)
+
+        profiles.profile.value = UserProfile(uid = "u3", displayName = "Пётр")
+        session.user.value = User(id = "u3", isAnonymous = false, email = "p@b.ru", providerIds = listOf(User.PROVIDER_PASSWORD))
+
+        val state = vm.state.value
+        assertFalse(state.showNamePrompt)
+        assertEquals("", state.nameDraft)
+        assertEquals("Пётр", state.account?.name)
+        assertEquals("K7QF-2MXA", (state.raceCode as ViewState.Show).value)
+        assertTrue(profiles.savedNames.isEmpty())
+    }
+
+    @Test
+    fun nameDialogSavesTheNameAndShowsIt() = runTest {
+        session.user.value = emailUser
+        profiles.profile.value = UserProfile(uid = "u2", displayName = "Иван", inviteCode = "K7QF2MXA")
         val vm = viewModel()
         val events = mutableListOf<ProfileEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect { events += it } }
@@ -430,17 +606,28 @@ class ProfileViewModelTest {
         var reissueCalls = 0
         var reissueGate: CompletableDeferred<Unit>? = null
         val savedNames = mutableListOf<String>()
+        var saveResult: Response.Failure<Unit>? = null
+        var saveGate: CompletableDeferred<Unit>? = null
+        var onEnsure: () -> Unit = {}
 
-        override fun observeProfile(): Flow<Response<UserProfile?>> = profile.map { Response.Success(it) }
+        var profileFailure: Response.Failure<UserProfile?>? = null
+        override fun observeProfile(): Flow<Response<UserProfile?>> = profile.map { profileFailure ?: Response.Success(it) }
 
-        override fun saveDisplayName(displayName: String): Flow<Response<Unit>> {
+        override fun saveDisplayName(displayName: String): Flow<Response<Unit>> = flow {
+            emit(Response.Loading())
+            saveGate?.await()
+            saveResult?.let {
+                emit(it)
+                return@flow
+            }
             savedNames += displayName
             profile.value = (profile.value ?: UserProfile(uid = "u1")).copy(displayName = displayName)
-            return flowOf(Response.Loading(), Response.Success(Unit))
+            emit(Response.Success(Unit))
         }
 
         override fun ensureInviteCode(): Flow<Response<String>> {
             ensureCalls++
+            onEnsure()
             return flowOf(Response.Loading(), ensureResult)
         }
 

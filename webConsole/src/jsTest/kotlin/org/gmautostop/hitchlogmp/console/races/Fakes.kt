@@ -138,9 +138,26 @@ class FakeProfileRepository : ProfileRepository {
         emit(lookupFailure ?: Response.Success(codes[code]))
     }
 
-    override fun observeProfile(): Flow<Response<UserProfile?>> = TODO()
-    override fun saveDisplayName(displayName: String): Flow<Response<Unit>> = TODO()
-    override fun ensureInviteCode(): Flow<Response<String>> = TODO()
+    var profile: Response<UserProfile?> = Response.Success(null)
+    override fun observeProfile(): Flow<Response<UserProfile?>> = flowOf(profile)
+    /** Saved names in order; a failure leaves the name out. */
+    val savedNames = mutableListOf<String>()
+    var saveFailure: Response.Failure<Unit>? = null
+    var saveGate: CompletableDeferred<Unit>? = null
+
+    override fun saveDisplayName(displayName: String): Flow<Response<Unit>> = flow {
+        emit(Response.Loading())
+        saveGate?.await()
+        val failure = saveFailure
+        if (failure != null) emit(failure)
+        else {
+            savedNames += displayName
+            emit(Response.Success(Unit))
+        }
+    }
+
+    var ownCode: Response<String> = Response.Success("R4TA9KQX")
+    override fun ensureInviteCode(): Flow<Response<String>> = flow { emit(ownCode) }
     override fun reissueInviteCode(): Flow<Response<String>> = TODO()
 }
 

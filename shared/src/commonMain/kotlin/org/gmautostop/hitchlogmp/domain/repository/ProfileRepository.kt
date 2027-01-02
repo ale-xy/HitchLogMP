@@ -6,6 +6,8 @@ import org.gmautostop.hitchlogmp.domain.model.race.UserProfile
 
 /**
  * Own profile and invite codes (docs/RACE_SERVICE_ARCHITECTURE.md §5.1).
+ * Saving a blank name, issuing, returning or replacing a code without a saved name fails with
+ * [org.gmautostop.hitchlogmp.domain.AppError.ProfileNameRequired].
  * Codes need an account with a sign-in method: for an anonymous user the code operations fail
  * with [org.gmautostop.hitchlogmp.domain.AppError.AccountRequired] (rules forbid them too).
  */
