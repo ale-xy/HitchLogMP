@@ -38,7 +38,9 @@ class SelectionTest(unittest.TestCase):
         git.return_value = b"functions/deleted.ts\0webConsole/new file.kt\0docs/a.md\0"
         self.assertEqual(detect(), {"functions", "console"})
         git.side_effect = subprocess.CalledProcessError(1, "git")
-        self.assertEqual(detect(), ALL)
+        with patch("builtins.print") as warning:
+            self.assertEqual(detect(), ALL)
+            warning.assert_called_once()
 
     def test_full(self):
         for event, base in [("workflow_dispatch", ""), ("pull_request", "master")]:
