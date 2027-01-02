@@ -138,7 +138,8 @@ class FakeProfileRepository : ProfileRepository {
         emit(lookupFailure ?: Response.Success(codes[code]))
     }
 
-    override fun observeProfile(): Flow<Response<UserProfile?>> = TODO()
+    var profile: Response<UserProfile?> = Response.Success(null)
+    override fun observeProfile(): Flow<Response<UserProfile?>> = flowOf(profile)
     /** Saved names in order; a failure leaves the name out. */
     val savedNames = mutableListOf<String>()
     var saveFailure: Response.Failure<Unit>? = null

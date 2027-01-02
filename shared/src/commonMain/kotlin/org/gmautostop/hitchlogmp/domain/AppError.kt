@@ -13,6 +13,9 @@ sealed class AppError {
     data object AccountRequired : AppError() {
         override val displayMessage = "Account required"
     }
+    data object ProfileNameRequired : AppError() {
+        override val displayMessage = "Profile name required"
+    }
     /** A unique constraint was violated (e.g., duplicate crew number). */
     data object AlreadyExists : AppError() {
         override val displayMessage = "Already exists"

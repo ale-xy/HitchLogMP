@@ -5,6 +5,11 @@ import mui.material.styles.ThemeProvider
 import org.gmautostop.hitchlogmp.console.Strings
 import org.gmautostop.hitchlogmp.console.access.AccessState
 import org.gmautostop.hitchlogmp.console.access.AccessStore
+import org.gmautostop.hitchlogmp.console.access.AccountNameStore
+import org.gmautostop.hitchlogmp.console.access.LoginName
+import org.gmautostop.hitchlogmp.console.ui.access.NameDialog
+import org.gmautostop.hitchlogmp.console.ui.access.accountDialog
+import org.gmautostop.hitchlogmp.console.ui.access.action
 import org.gmautostop.hitchlogmp.console.di.inject
 import org.gmautostop.hitchlogmp.console.routing.ConsoleRoute
 import org.gmautostop.hitchlogmp.console.routing.Router
@@ -46,11 +51,44 @@ private val SessionGate = FC {
     when (val session = useStateFlow(sessionStore.state)) {
         SessionState.Initializing -> FullScreenLoader()
         SessionState.SignedOut -> SignInScreen()
-        is SessionState.SignedIn -> AccessGate {
+        is SessionState.SignedIn -> NameGate {
+            sessionInfo = session
             key = react.Key(session.userId)
+            onSignOut = sessionStore::signOut
+        }
+    }
+}
+
+private external interface NameGateProps : Props {
+    var sessionInfo: SessionState.SignedIn
+    var onSignOut: () -> Unit
+}
+
+private val NameGate = FC<NameGateProps> { props ->
+    val session = props.sessionInfo
+    val names = inject<AccountNameStore>()
+    val (status, setStatus) = useState<LoginName>(LoginName.Loading)
+    val (attempt, setAttempt) = useState(0)
+    useEffect(session.userId, attempt) {
+        setStatus(LoginName.Loading)
+        setStatus(names.checkLoginName(session.userId, session.displayName))
+    }
+    when (status) {
+        LoginName.Loading -> FullScreenLoader()
+        LoginName.Error -> accountDialog("name", Strings.profileLoadFailed, {}) {
+            react.dom.html.ReactHTML.h2 { +Strings.profileLoadFailed }
+            action(Strings.signOut, click = props.onSignOut)
+            action(Strings.retry, "btn fill") { setAttempt(attempt + 1) }
+        }
+        is LoginName.Required -> NameDialog {
+            current = status.draft
+            onSignOut = props.onSignOut
+            onClose = { setStatus(LoginName.Ready) }
+        }
+        LoginName.Ready -> AccessGate {
             userId = session.userId
             userLabel = session.email ?: session.userId
-            onSignOut = sessionStore::signOut
+            onSignOut = props.onSignOut
         }
     }
 }

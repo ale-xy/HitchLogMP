@@ -35,8 +35,10 @@ object Strings {
     const val changeName = "Изменить имя"
     const val nameDialogTitle = "Твоё имя"
     const val nameLabel = "Имя"
-    const val nameHint = "Организатор увидит имя, когда будет назначать тебя по коду"
+    const val nameHint = "Это имя увидят при назначении организатором или арбитром. Имя арбитра также появится в легенде гонки"
     const val nameDialogHint = "$nameHint."
+    const val profileLoadFailed = "Не удалось загрузить профиль"
+    const val nameSaveFailed = "Не удалось сохранить имя. Попробуй ещё раз."
     const val nameRequired = "Укажи имя"
     val codeSteps = listOf(
         "Скопируй код и отправь его действующему организатору — в мессенджере или как удобно.",

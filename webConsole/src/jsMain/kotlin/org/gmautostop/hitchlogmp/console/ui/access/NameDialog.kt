@@ -22,6 +22,7 @@ import web.cssom.ClassName
 internal external interface NameDialogProps : Props {
     /** Current name; empty field when there is none. */
     var current: String?
+    var onSignOut: (() -> Unit)?
     var onClose: () -> Unit
 }
 
@@ -40,9 +41,11 @@ internal val NameDialog = FC<NameDialogProps> { props ->
     val form = useStateFlow(store.state)
     val (draft, changeDraft) = useDraftText(form.value)
     useEffect(form.done) { if (form.done) props.onClose() }
-    val close = { if (!form.saving) props.onClose() }
+    val signOut = props.onSignOut
+    val close = { if (signOut == null && !form.saving) props.onClose() }
     accountDialog("name", Strings.nameDialogTitle, close) {
-        panelTitle(Strings.nameDialogTitle, desktop, close)
+        if (signOut == null) panelTitle(Strings.nameDialogTitle, desktop, close)
+        else react.dom.html.ReactHTML.h2 { className = ClassName("dt"); +Strings.nameDialogTitle }
         div {
             className = ClassName("dc")
             p { className = ClassName("dp"); +Strings.nameDialogHint }
@@ -73,6 +76,11 @@ internal val NameDialog = FC<NameDialogProps> { props ->
                         }
                     }
                 }
+                if (form.failed) div {
+                    className = ClassName("help bad")
+                    asDynamic().role = "alert"
+                    +Strings.nameSaveFailed
+                }
                 if (form.blank) div {
                     className = ClassName("help bad")
                     asDynamic().role = "alert"
@@ -82,7 +90,8 @@ internal val NameDialog = FC<NameDialogProps> { props ->
         }
         div {
             className = ClassName("da")
-            if (desktop) action(Strings.cancel, blocked = form.saving, click = close)
+            if (signOut != null) action(Strings.signOut, blocked = form.saving, click = signOut)
+            else if (desktop) action(Strings.cancel, blocked = form.saving, click = close)
             action(
                 Strings.save,
                 if (desktop) "btn fill" else "btn fill lg",

@@ -22,6 +22,13 @@ sealed interface NameSetup {
     data class Failed(val uid: String, val name: String) : NameSetup
 }
 
+sealed interface LoginName {
+    data object Loading : LoginName
+    data object Ready : LoginName
+    data object Error : LoginName
+    data class Required(val draft: String? = null) : LoginName
+}
+
 /** Account name: the registration name before the code and the «Твоё имя» dialog. One per page. */
 class AccountNameStore(
     private val auth: ConsoleAuth,
@@ -30,6 +37,22 @@ class AccountNameStore(
 ) {
     val setup: StateFlow<NameSetup>
         field = MutableStateFlow<NameSetup>(NameSetup.Idle)
+
+    /** Wait for registration and the repository session before opening private routes. */
+    suspend fun checkLoginName(uid: String, providerName: String?): LoginName {
+        val registration = setup.first { it != NameSetup.Saving }
+        auth.repositoryUserIds.first { it == uid }
+        if (registration is NameSetup.Failed && registration.uid == uid) {
+            return LoginName.Required(registration.name)
+        }
+        val result = profiles.observeProfile().first { it !is Response.Loading }
+        if (result !is Response.Success) return LoginName.Error
+        val profile = result.data
+        if (profile != null && profile.uid != uid) return LoginName.Error
+        if (!profile?.displayName.isNullOrBlank()) return LoginName.Ready
+        val name = providerName?.trim()?.takeIf { it.isNotEmpty() } ?: return LoginName.Required()
+        return if (save(name)) LoginName.Ready else LoginName.Required(name)
+    }
 
     /** Called before the account is created: the session switches the screen before the name is saved. */
     fun beginRegistration() {

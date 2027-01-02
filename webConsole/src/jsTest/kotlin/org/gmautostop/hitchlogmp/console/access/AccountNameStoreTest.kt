@@ -8,6 +8,7 @@ import org.gmautostop.hitchlogmp.console.races.FakeProfileRepository
 import org.gmautostop.hitchlogmp.console.session.FakeConsoleAuth
 import org.gmautostop.hitchlogmp.domain.AppError
 import org.gmautostop.hitchlogmp.domain.User
+import org.gmautostop.hitchlogmp.domain.model.race.UserProfile
 import org.gmautostop.hitchlogmp.domain.repository.Response
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,6 +20,31 @@ class AccountNameStoreTest {
     private val profiles = FakeProfileRepository()
 
     private fun TestScope.names() = AccountNameStore(auth, profiles, backgroundScope)
+
+    @Test
+    fun loginRequiresANameEvenForLegacyCodes() = runTest {
+        auth.repositoryUserIdsFlow.value = "u1"
+        val names = names()
+        assertEquals(LoginName.Required(), names.checkLoginName("u1", null))
+        profiles.profile = Response.Success(UserProfile("u1", " ", "K7QF2MXA"))
+        assertEquals(LoginName.Required(), names.checkLoginName("u1", " "))
+        assertEquals(LoginName.Ready, names.checkLoginName("u1", " Иван "))
+        assertEquals(listOf("Иван"), profiles.savedNames)
+        profiles.profile = Response.Success(UserProfile("u1", "Пётр"))
+        assertEquals(LoginName.Ready, names.checkLoginName("u1", "Google"))
+        assertEquals(listOf("Иван"), profiles.savedNames)
+    }
+
+    @Test
+    fun loginCannotProceedOnReadOrWriteError() = runTest {
+        auth.repositoryUserIdsFlow.value = "u1"
+        val names = names()
+        profiles.profile = Response.Failure(AppError.NetworkError("offline"))
+        assertEquals(LoginName.Error, names.checkLoginName("u1", "Иван"))
+        profiles.profile = Response.Success(null)
+        profiles.saveFailure = Response.Failure(AppError.NetworkError("offline"))
+        assertEquals(LoginName.Required("Иван"), names.checkLoginName("u1", "Иван"))
+    }
 
     @Test
     fun dialogIsPrefilledAndRejectsBlankName() = runTest(UnconfinedTestDispatcher()) {
